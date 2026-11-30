@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import contextlib
 import json
+import random
+import time
 from string import Template
 from urllib.parse import parse_qs, quote, quote_plus, unquote, urlparse
 
@@ -14,7 +16,7 @@ from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import QMenu
+from PySide6.QtWidgets import QLabel, QMenu, QPushButton, QVBoxLayout, QWidget
 
 from .theme import palette as _theme_palette
 
@@ -32,6 +34,17 @@ class WebPage(QWebEnginePage):
         self._crash_overlay_pending = False
         self._showing_crash_overlay = False
         self._crash_timer: QTimer | None = None
+        # Crash-loop circuit breaker: timestamps per URL plus the URLs that
+        # have crossed the threshold. A deterministic renderer crash must not
+        # be retried in a tight loop.
+        self._renderer_crash_times: dict[str, list[float]] = {}
+        self._crash_circuit_open: set[str] = set()
+        # HTTPS-Only downgrade state: (upgraded_https, original_http) for the
+        # current main-frame navigation, the one-shot use marker, and hosts
+        # already downgraded so a user click does not re-upgrade forever.
+        self._https_fallback: tuple[str, str] | None = None
+        self._https_fallback_used: set[str] = set()
+        self._https_downgraded: set[str] = set()
         with contextlib.suppress(Exception):
             self.featurePermissionRequested.connect(self._on_feature_permission)
         with contextlib.suppress(Exception):
@@ -42,10 +55,15 @@ class WebPage(QWebEnginePage):
             self._mw.open_internal_page(url.host() or url.path())
             return False
         if is_main_frame and bool(self._mw.settings.get("https_only", True)):
-            upgraded = upgrade_url(url.toString())
-            if upgraded and upgraded != url.toString():
-                QTimer.singleShot(0, lambda u=upgraded: self.setUrl(QUrl(u)))
-                return False
+            original = url.toString()
+            if original not in self._https_downgraded:
+                upgraded = upgrade_url(original)
+                if upgraded and upgraded != original:
+                    # Remember the original so a failed https:// load can
+                    # fall back to http:// exactly once (see WebView).
+                    self._https_fallback = (upgraded, original)
+                    QTimer.singleShot(0, lambda u=upgraded: self.setUrl(QUrl(u)))
+                    return False
         return super().acceptNavigationRequest(url, nav_type, is_main_frame)
 
     def _on_feature_permission(self, origin, feature) -> None:
@@ -85,12 +103,16 @@ class WebPage(QWebEnginePage):
     def _on_render_terminated(self, status, exit_code) -> None:
         """Dead-tab overlay + toast when the renderer process dies.
 
-        The overlay is shown on the next event-loop turn: Qt is still tearing
-        down the renderer inside this signal, and calling setHtml() from the
-        termination callback can race the teardown. The crashed URL is also
-        recorded so the transient-failure retry path cannot replace the crash
-        overlay with "Connecting…" and retry a page that deterministically
-        crashes this engine build.
+        The overlay is shown after a short delay: Qt is still tearing down the
+        renderer inside this signal, and calling setHtml() immediately can
+        race the teardown (the Windows 0xC0000409 crash loop). The crashed URL
+        is recorded so the transient-failure retry path cannot replace the
+        crash overlay with "Connecting…" and retry a page that
+        deterministically crashes this engine build.
+
+        Repeated crashes for the same URL open a circuit: after the threshold
+        the recovery UI is a native Qt widget, not another renderer page, so
+        the browser cannot keep spawning renderers to display the crash notice.
         """
         if self._is_normal_termination(status):
             return
@@ -100,9 +122,27 @@ class WebPage(QWebEnginePage):
             crashed = ""
         if not crashed or crashed in ("about:blank", "chrome-error://chromewebdata/"):
             crashed = ""
+        crash_key = crashed or "<unknown>"
         if crashed:
             self._renderer_crashed_urls.add(crashed)
         self._log_renderer_termination(status, exit_code, crashed)
+
+        # Record the crash and prune old timestamps. A deterministic crash
+        # must not spawn a fresh renderer once per second.
+        history_map = getattr(self, "_renderer_crash_times", None)
+        if not isinstance(history_map, dict):
+            history_map = {}
+            self._renderer_crash_times = history_map
+        circuit = getattr(self, "_crash_circuit_open", None)
+        if not isinstance(circuit, set):
+            circuit = set()
+            self._crash_circuit_open = circuit
+        now = time.monotonic()
+        history = history_map.setdefault(crash_key, [])
+        history[:] = [t for t in history if now - t <= _CRASH_WINDOW_SECONDS]
+        history.append(now)
+        if len(history) >= _MAX_CRASHES_PER_URL:
+            circuit.add(crash_key)
 
         # Cancel any pending auto-retry for the dead renderer.
         try:
@@ -118,15 +158,44 @@ class WebPage(QWebEnginePage):
         if self._crash_overlay_pending:
             return
         self._crash_overlay_pending = True
+        old_timer = getattr(self, "_crash_timer", None)
+        if old_timer is not None:
+            with contextlib.suppress(Exception):
+                old_timer.stop()
         # Unparented single-shot timer, stored on the page. Parenting it to
         # self is not possible in every embedding (and a page may be torn
         # down before it fires); the callback validates the C++ object and
         # bails out quietly if the tab is gone.
         timer = QTimer()
         timer.setSingleShot(True)
-        timer.timeout.connect(lambda: self._show_crash_overlay(crashed))
+        timer.timeout.connect(lambda: self._deliver_crash_overlay(crashed, crash_key))
         self._crash_timer = timer
-        timer.start(0)
+        delay = _CRASH_OVERLAY_DELAY_MS
+        if crash_key in circuit:
+            delay *= 4
+        timer.start(delay)
+
+    def _deliver_crash_overlay(self, crashed: str, crash_key: str) -> None:
+        """Show recovery UI once the renderer teardown has settled."""
+        self._crash_overlay_pending = False
+        circuit = getattr(self, "_crash_circuit_open", set())
+        if crash_key in circuit:
+            try:
+                view = self.view()
+            except Exception:
+                view = None
+            if view is not None and hasattr(view, "_show_native_crash_overlay"):
+                try:
+                    if view._show_native_crash_overlay(crashed):
+                        with contextlib.suppress(Exception):
+                            self._mw.toasts.show(
+                                "Tab crashed repeatedly — use Reload in the tab",
+                                kind="error",
+                            )
+                        return
+                except Exception:
+                    pass
+        self._show_crash_overlay(crashed)
 
     def _show_crash_overlay(self, crashed: str) -> None:
         """Render the post-crash recovery page (safe to call directly)."""
@@ -178,6 +247,49 @@ class WebPage(QWebEnginePage):
 
 _RETRY_DELAYS_MS = (1200, 2500, 4000)
 _MAX_ATTEMPTS = 3
+_RETRY_JITTER_RATIO = 0.2
+
+# Renderer teardown is still in flight inside renderProcessTerminated. A 0ms
+# setHtml() raced that teardown on Windows; deferring a little keeps the
+# recovery page from becoming another crash.
+_CRASH_OVERLAY_DELAY_MS = 150
+_CRASH_WINDOW_SECONDS = 60.0
+_MAX_CRASHES_PER_URL = 3
+
+
+def _retry_delay_ms(attempt: int) -> int:
+    """Backoff for a transient load failure (1-based attempt), with jitter.
+
+    Jitter stops restored tabs from retrying in lockstep after a network
+    blip. The ladder is capped so a permanently failing URL cannot pin a
+    renderer forever.
+    """
+    index = min(max(int(attempt), 1), len(_RETRY_DELAYS_MS)) - 1
+    base = _RETRY_DELAYS_MS[index]
+    jitter = int(base * _RETRY_JITTER_RATIO)
+    return base + (random.randint(0, jitter) if jitter else 0)
+
+
+def _https_fallback_url(page, key: str) -> str | None:
+    """Return the original http:// URL when an upgraded https:// load failed.
+
+    One fallback per upgraded URL: if http:// also fails, the normal retry
+    ladder takes over. Pure helper so the decision is unit-testable without
+    a Qt runtime.
+    """
+    fallback = getattr(page, "_https_fallback", None)
+    if not fallback:
+        return None
+    try:
+        https_url, http_url = fallback
+    except (TypeError, ValueError):
+        return None
+    if key != https_url:
+        return None
+    used = getattr(page, "_https_fallback_used", None)
+    if isinstance(used, set) and key in used:
+        return None
+    return http_url
 
 
 def _is_google_sorry_url(url_str: str) -> bool:
@@ -403,11 +515,17 @@ class WebView(QWebEngineView):
         self._load_attempts: dict[str, int] = {}
         self._connecting_for: QUrl | None = None
         self._retry_timer: QTimer | None = None
+        # Native (browser-process) recovery UI, shown only when the HTML
+        # crash overlay itself would spawn yet another renderer.
+        self._native_crash_overlay: QWidget | None = None
         self.loadFinished.connect(self._on_load_finished)
         self.loadStarted.connect(self._on_load_started)
 
     # ── transient-failure auto-retry ─────────────────────────────────
     def _on_load_started(self) -> None:
+        # Any fresh navigation means the user is leaving the dead tab —
+        # remove the native crash notice so it cannot cover the new page.
+        self._dismiss_native_crash_overlay()
         if self._connecting_for is not None and self.url() != self._connecting_for:
             self._connecting_for = None  # user navigated away — cancel retry
 
@@ -422,8 +540,20 @@ class WebView(QWebEngineView):
                 # real site recovered — keep the URL marked until a genuine
                 # reload succeeds.
                 page._showing_crash_overlay = False
-            elif isinstance(crashed, set):
-                crashed.discard(key)
+            else:
+                if isinstance(crashed, set):
+                    crashed.discard(key)
+                # A real successful load proves the URL works: close the
+                # crash-loop circuit and forget its failure history.
+                circuit = getattr(page, "_crash_circuit_open", None)
+                if isinstance(circuit, set):
+                    circuit.discard(key)
+                history = getattr(page, "_renderer_crash_times", None)
+                if isinstance(history, dict):
+                    history.pop(key, None)
+                fallback = getattr(page, "_https_fallback", None)
+                if fallback and isinstance(fallback, tuple) and key in fallback:
+                    page._https_fallback = None
             # Don't count our own "Connecting…" placeholder as a success —
             # only a real page load resets the attempt counter.
             if self._connecting_for != url:
@@ -438,14 +568,35 @@ class WebView(QWebEngineView):
             # recovery path; auto-retrying would loop the crash.
             self._connecting_for = None
             return
+        # HTTPS-Only upgraded this navigation; the TLS/host failure may be
+        # because the site is plain http. Fall back exactly once, then let
+        # the normal retry ladder handle a real outage.
+        fallback_url = _https_fallback_url(page, key)
+        if fallback_url:
+            used = getattr(page, "_https_fallback_used", None)
+            if isinstance(used, set):
+                used.add(key)
+            downgraded = getattr(page, "_https_downgraded", None)
+            if isinstance(downgraded, set):
+                downgraded.add(fallback_url)
+            page._https_fallback = None
+            self._connecting_for = None
+            self.load(QUrl(fallback_url))
+            return
         if len(self._load_attempts) > 20:
             self._load_attempts.clear()
         attempts = self._load_attempts.get(key, 0) + 1
         self._load_attempts[key] = attempts
         if attempts > _MAX_ATTEMPTS:
-            self.setHtml(
-                _offline_html(_theme_palette(self._mw.settings)), url
-            )  # give up gracefully
+            # Give up gracefully: clear the retry marker so the offline page
+            # is not mistaken for a pending navigation (which used to keep
+            # the tab stuck in a Connecting…/offline loop).
+            self._connecting_for = None
+            timer = self._retry_timer
+            if timer is not None:
+                with contextlib.suppress(Exception):
+                    timer.stop()
+            self.setHtml(_offline_html(_theme_palette(self._mw.settings)), url)
             return
         self._connecting_for = url
         self.setHtml(_connecting_html(_theme_palette(self._mw.settings), attempts + 1), url)
@@ -459,7 +610,7 @@ class WebView(QWebEngineView):
         timer.setSingleShot(True)
         timer.timeout.connect(lambda u=url: self._retry(u))
         self._retry_timer = timer
-        timer.start(_RETRY_DELAYS_MS[attempts - 1])
+        timer.start(_retry_delay_ms(attempts))
 
     def _retry(self, url: QUrl) -> None:
         try:
@@ -468,6 +619,114 @@ class WebView(QWebEngineView):
                 self.load(url)
         except RuntimeError:
             pass  # view torn down between scheduling and firing — nothing to do
+
+    # ── native crash recovery (circuit breaker) ──────────────────────
+    def _dismiss_native_crash_overlay(self) -> None:
+        overlay = getattr(self, "_native_crash_overlay", None)
+        self._native_crash_overlay = None
+        if overlay is None:
+            return
+        with contextlib.suppress(Exception):
+            overlay.hide()
+        with contextlib.suppress(Exception):
+            overlay.deleteLater()
+
+    def _show_native_crash_overlay(self, crashed: str) -> bool:
+        """Show the crash notice as a Qt widget, without a renderer.
+
+        The HTML overlay is itself a page, so on a build where a URL crashes
+        the renderer deterministically it can crash again while rendering the
+        notice. This overlay lives entirely in the browser process, so the
+        crash loop stops even when every renderer dies.
+        """
+        try:
+            palette = _theme_palette(self._mw.settings)
+        except Exception:
+            palette = _theme_palette(None)
+        try:
+            self._dismiss_native_crash_overlay()
+            overlay = QWidget(self)
+            overlay.setObjectName("ldNativeCrashOverlay")
+            overlay.setStyleSheet(
+                "QWidget#ldNativeCrashOverlay {"
+                f"background: {palette['window']};"
+                "}"
+                f"QLabel {{ color: {palette['text']}; }}"
+                f"QLabel#ldCrashDetail {{ color: {palette['muted']}; font-size: 12px; }}"
+                "QPushButton {"
+                f"background: {palette['accent']}; color: #ffffff; border: 0;"
+                "border-radius: 8px; padding: 10px 24px; font-weight: 600;"
+                "}"
+                f"QPushButton:hover {{ background: {palette['accent2']}; }}"
+            )
+            layout = QVBoxLayout(overlay)
+            layout.setContentsMargins(48, 48, 48, 48)
+            layout.setSpacing(10)
+            layout.addStretch(1)
+            title = QLabel("Tab crashed repeatedly")
+            title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            title.setStyleSheet(
+                f"color: {palette['danger']}; font-size: 20px; font-weight: 700;"
+            )
+            layout.addWidget(title)
+            body = QLabel(
+                "This page keeps killing its renderer. The recovery notice is "
+                "shown natively so it cannot crash again."
+            )
+            body.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            body.setWordWrap(True)
+            layout.addWidget(body)
+            detail = QLabel(crashed or "(unknown URL)")
+            detail.setObjectName("ldCrashDetail")
+            detail.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            detail.setWordWrap(True)
+            detail.setTextInteractionFlags(
+                Qt.TextInteractionFlag.TextSelectableByMouse
+            )
+            layout.addWidget(detail)
+            button = QPushButton("Reload tab")
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.clicked.connect(
+                lambda _checked=False, u=crashed: self._recover_from_native_crash(u)
+            )
+            layout.addWidget(button, 0, Qt.AlignmentFlag.AlignHCenter)
+            layout.addStretch(1)
+            overlay.setGeometry(self.rect())
+            overlay.show()
+            overlay.raise_()
+            self._native_crash_overlay = overlay
+            return True
+        except Exception:
+            return False
+
+    def _recover_from_native_crash(self, crashed: str) -> None:
+        """User-initiated retry from the native overlay: reset the breaker."""
+        self._dismiss_native_crash_overlay()
+        key = crashed or "<unknown>"
+        try:
+            page = self.page()
+        except Exception:
+            page = None
+        if page is not None:
+            for attr in ("_crash_circuit_open", "_renderer_crashed_urls"):
+                values = getattr(page, attr, None)
+                if isinstance(values, set):
+                    values.discard(key)
+            history = getattr(page, "_renderer_crash_times", None)
+            if isinstance(history, dict):
+                history.pop(key, None)
+            if getattr(page, "_showing_crash_overlay", False):
+                page._showing_crash_overlay = False
+        if crashed and crashed not in ("about:blank", "<unknown>"):
+            with contextlib.suppress(Exception):
+                self.load(QUrl(crashed))
+
+    def resizeEvent(self, event):  # noqa: N802 (Qt API name)
+        super().resizeEvent(event)
+        overlay = getattr(self, "_native_crash_overlay", None)
+        if overlay is not None:
+            with contextlib.suppress(Exception):
+                overlay.setGeometry(self.rect())
 
     def _handle_google_sorry(self, url) -> None:
         """Recover from Google's "unusual traffic" bot page instead of stranding the user.
