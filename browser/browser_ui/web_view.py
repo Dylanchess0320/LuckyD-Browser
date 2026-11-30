@@ -665,9 +665,7 @@ class WebView(QWebEngineView):
             layout.addStretch(1)
             title = QLabel("Tab crashed repeatedly")
             title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            title.setStyleSheet(
-                f"color: {palette['danger']}; font-size: 20px; font-weight: 700;"
-            )
+            title.setStyleSheet(f"color: {palette['danger']}; font-size: 20px; font-weight: 700;")
             layout.addWidget(title)
             body = QLabel(
                 "This page keeps killing its renderer. The recovery notice is "
@@ -680,9 +678,7 @@ class WebView(QWebEngineView):
             detail.setObjectName("ldCrashDetail")
             detail.setAlignment(Qt.AlignmentFlag.AlignCenter)
             detail.setWordWrap(True)
-            detail.setTextInteractionFlags(
-                Qt.TextInteractionFlag.TextSelectableByMouse
-            )
+            detail.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             layout.addWidget(detail)
             button = QPushButton("Reload tab")
             button.setCursor(Qt.CursorShape.PointingHandCursor)

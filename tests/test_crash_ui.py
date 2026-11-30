@@ -149,21 +149,15 @@ class TestCrashCircuitBreaker:
         page.view = MagicMock(return_value=view)
         for _ in range(3):
             page._on_render_terminated(MagicMock(), 1)
-        page._deliver_crash_overlay(
-            "https://example.com/crash-me", "https://example.com/crash-me"
-        )
-        view._show_native_crash_overlay.assert_called_once_with(
-            "https://example.com/crash-me"
-        )
+        page._deliver_crash_overlay("https://example.com/crash-me", "https://example.com/crash-me")
+        view._show_native_crash_overlay.assert_called_once_with("https://example.com/crash-me")
         # No second renderer is spawned just to display the crash notice.
         page.setHtml.assert_not_called()
 
     def test_single_crash_keeps_the_html_overlay(self):
         page = _page()
         page._on_render_terminated(MagicMock(), 1)
-        page._deliver_crash_overlay(
-            "https://example.com/crash-me", "https://example.com/crash-me"
-        )
+        page._deliver_crash_overlay("https://example.com/crash-me", "https://example.com/crash-me")
         assert "Tab crashed" in page.setHtml.call_args[0][0]
 
 

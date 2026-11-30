@@ -202,9 +202,7 @@ def test_consent_hosts_never_blocked_even_when_listed(tmp_path: Path) -> None:
     """Consent pages gate sign-in/playback; an old installed list must not
     strand the redirect just because it still contains the host."""
     p = tmp_path / "adblock.txt"
-    p.write_text(
-        "consent.youtube.com\nfundingchoicesmessages.google.com\n", encoding="utf-8"
-    )
+    p.write_text("consent.youtube.com\nfundingchoicesmessages.google.com\n", encoding="utf-8")
     i = AdBlockInterceptor(enabled=True, list_path=p)
     for url in (
         "https://consent.youtube.com/m?continue=x",
