@@ -3,4 +3,4 @@
 __version__ = "10.9.6"
 
 # Shown once after an update (first launch with a new version).
-WHATS_NEW = "LuckyD v10.9.5 - Agent task review safety gate and interactive /apikey provider setup "
+WHATS_NEW = ("LuckyD v10.9.6 - Crash-loop protection, safer site recovery, and unified 10.9.6 runtime ")
