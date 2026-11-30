@@ -43,10 +43,8 @@ googleads.g.doubleclick.net
 securepubads.g.doubleclick.net
 ad.doubleclick.net
 static.doubleclick.net
-fundingchoicesmessages.google.com
 googletagmanager.com
 googleoptimize.com
 imasdk.googleapis.com
 partneradserver.dailymotion.com
 2mdn.net
-consent.youtube.com

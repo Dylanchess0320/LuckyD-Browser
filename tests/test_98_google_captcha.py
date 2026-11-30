@@ -178,6 +178,43 @@ def test_url_matches_ad_pattern_true_for_real_youtube_ad(tmp_path: Path) -> None
     assert i._url_matches_ad_pattern("https://imasdk.googleapis.com/js/sdkloader/x.js")
 
 
+def test_youtube_content_urls_never_match_ad_patterns(tmp_path: Path) -> None:
+    """Overbroad "ad" substring patterns broke playback, captions and the API.
+
+    The player API, account/playback, timedtext captions, the player JS
+    bundle and ordinary videoplayback URLs are content, not ads. Blocking
+    them made YouTube stall at 0:00 or show a broken player.
+    """
+    i = AdBlockInterceptor(enabled=True, list_path=tmp_path / "nope.txt")
+    for url in (
+        "https://www.youtube.com/youtubei/v1/player?key=AIza&prettyPrint=false",
+        "https://www.youtube.com/youtubei/v1/next?key=AIza",
+        "https://www.youtube.com/youtubei/v1/account/playback?key=AIza",
+        "https://www.youtube.com/api/timedtext?v=abc&lang=en",
+        "https://www.youtube.com/s/player/abc123/player_ias.vflset/en_US/base.js",
+        "https://rr1---sn-abc.googlevideo.com/videoplayback?expire=1&id=o-abc"
+        "&itag=18&mime=video%2Fmp4&ctier=L&ad=0",
+    ):
+        assert not i._url_matches_ad_pattern(url), url
+
+
+def test_consent_hosts_never_blocked_even_when_listed(tmp_path: Path) -> None:
+    """Consent pages gate sign-in/playback; an old installed list must not
+    strand the redirect just because it still contains the host."""
+    p = tmp_path / "adblock.txt"
+    p.write_text(
+        "consent.youtube.com\nfundingchoicesmessages.google.com\n", encoding="utf-8"
+    )
+    i = AdBlockInterceptor(enabled=True, list_path=p)
+    for url in (
+        "https://consent.youtube.com/m?continue=x",
+        "https://fundingchoicesmessages.google.com/i/pub-1",
+    ):
+        info = _Info(url)
+        i.interceptRequest(info)
+        assert not info.blocked, url
+
+
 def test_real_tracker_still_blocked(tmp_path: Path) -> None:
     i = _aggressive_interceptor(tmp_path)
     info = _Info("https://ads.example.com/banner.js")
