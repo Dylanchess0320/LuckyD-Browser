@@ -178,7 +178,7 @@ class WebPage(QWebEnginePage):
     def _deliver_crash_overlay(self, crashed: str, crash_key: str) -> None:
         """Show recovery UI once the renderer teardown has settled."""
         self._crash_overlay_pending = False
-        circuit = getattr(self, "_crash_circuit_open", set())
+        circuit: set[str] = getattr(self, "_crash_circuit_open", set())
         if crash_key in circuit:
             try:
                 view = self.view()
