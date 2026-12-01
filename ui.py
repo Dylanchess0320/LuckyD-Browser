@@ -109,6 +109,7 @@ ANSI = {
     "magenta": "\033[35m",
     "white": "\033[37m",
     "bright_white": "\033[97m",
+    "bright_green": "\033[92m",
     "gray": "\033[90m",
     "bright_blue": "\033[94m",
 }
@@ -123,9 +124,10 @@ BRAND = {
     "error": "#F87171",
     "warn": "#FBBF24",
     "surface": "#1E293B",
-    # Readability scheme: reasoning in blue, answers in clean white.
+    # Readability scheme: reasoning in blue, prompts in white, results in brand blue.
     "think": "#6CB6FF",
     "answer": "#FFFFFF",
+    "result": "#5B9DFF",
 }
 
 if _RICH_AVAILABLE:
@@ -432,9 +434,9 @@ class TerminalUI:
         self.stop_spinner()
         if self._thinking:
             self.end_thinking()
-        if not self._stream_buffer and not self.rich:
-            # First answer token — switch the stream to clean white.
-            sys.stdout.write(ANSI["bright_white"])
+        if not self._stream_buffer:
+            # First answer token — switch the stream to the result blue.
+            sys.stdout.write(ANSI["bright_blue"])
         self._stream_buffer += token
         sys.stdout.write(token)
         sys.stdout.flush()
@@ -457,10 +459,9 @@ class TerminalUI:
         if self.rich and self._live:
             self._live.stop()
             self._live = None
-        # Reset the white answer color started by the first streamed token.
-        if not self.rich:
-            sys.stdout.write(ANSI["reset"])
-            sys.stdout.flush()
+        # Reset the result color started by the first streamed token.
+        sys.stdout.write(ANSI["reset"])
+        sys.stdout.flush()
         print()
         print()
 
@@ -469,9 +470,9 @@ class TerminalUI:
         if self._streaming:
             return
         if full_text and self.rich:
-            self._console.print(_get_markdown()(full_text), style=BRAND["answer"])
+            self._console.print(_get_markdown()(full_text), style=BRAND["result"])
         elif full_text:
-            self._ansi_markdown(full_text)
+            self._ansi_markdown(full_text, color="bright_blue")
 
     # ── Markdown ───────────────────────────────────────────────────
 
@@ -483,7 +484,7 @@ class TerminalUI:
         else:
             self._ansi_markdown(text)
 
-    def _ansi_markdown(self, text: str) -> None:
+    def _ansi_markdown(self, text: str, color: str = "bright_white") -> None:
         lines = text.split("\n")
         in_code_block = False
         for line in lines:
@@ -499,32 +500,32 @@ class TerminalUI:
                 print(f"  {ANSI['cyan']}{line}{ANSI['reset']}")
                 continue
             if line.startswith("### "):
-                print(f"\n{ANSI['bold']}{ANSI['bright_white']}{line[4:]}{ANSI['reset']}")
+                print(f"\n{ANSI['bold']}{ANSI[color]}{line[4:]}{ANSI['reset']}")
             elif line.startswith("## "):
-                print(f"\n{ANSI['bold']}{ANSI['bright_white']}{line[3:]}{ANSI['reset']}")
+                print(f"\n{ANSI['bold']}{ANSI[color]}{line[3:]}{ANSI['reset']}")
             elif line.startswith("# "):
                 print(f"\n{ANSI['bold']}{ANSI['cyan']}{line[2:]}{ANSI['reset']}")
             elif "**" in line:
                 line = re.sub(
                     r"\*\*(.*?)\*\*",
-                    f"{ANSI['bold']}\\1{ANSI['reset']}{ANSI['bright_white']}",
+                    f"{ANSI['bold']}\\1{ANSI['reset']}{ANSI[color]}",
                     line,
                 )
-                print(f"{ANSI['bright_white']}{line}{ANSI['reset']}")
+                print(f"{ANSI[color]}{line}{ANSI['reset']}")
             elif "`" in line:
                 line = re.sub(
                     r"`(.*?)`",
-                    f"{ANSI['cyan']}\\1{ANSI['bright_white']}",
+                    f"{ANSI['cyan']}\\1{ANSI[color]}",
                     line,
                 )
-                print(f"{ANSI['bright_white']}{line}{ANSI['reset']}")
+                print(f"{ANSI[color]}{line}{ANSI['reset']}")
             elif line.strip().startswith("- "):
                 print(
                     f"  {ANSI['dim']}•{ANSI['reset']} "
-                    f"{ANSI['bright_white']}{line.strip()[2:]}{ANSI['reset']}"
+                    f"{ANSI[color]}{line.strip()[2:]}{ANSI['reset']}"
                 )
             else:
-                print(f"{ANSI['bright_white']}{line}{ANSI['reset']}")
+                print(f"{ANSI[color]}{line}{ANSI['reset']}")
 
     # ── Tool calls ─────────────────────────────────────────────────
 

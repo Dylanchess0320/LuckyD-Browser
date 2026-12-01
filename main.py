@@ -1903,7 +1903,7 @@ async def run_one_shot(agent: CodingAgent, message: str):
         ui.stop_spinner()
         ui.end_streaming()
     if result and not ui.streamed_chars:
-        ui.markdown(result)
+        ui.finish_response(result)
     ui.play_done_sound()
 
 
@@ -2058,7 +2058,7 @@ async def run_repl(agent: CodingAgent):
             ui.stop_spinner()
             ui.end_streaming()
         if result and not ui.streamed_chars:
-            ui.markdown(result)
+            ui.finish_response(result)
         ui.play_done_sound()
 
 

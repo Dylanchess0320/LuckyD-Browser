@@ -93,7 +93,7 @@ export default function Chat() {
               className={`relative max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
                 m.role === 'user'
                   ? 'whitespace-pre-wrap rounded-br-md bg-ld-accent text-white'
-                  : 'rounded-bl-md border border-ld-border bg-ld-panel text-ld-text'
+                  : 'rounded-bl-md border border-ld-border bg-ld-panel text-ld-accent'
               }`}
             >
               {m.role === 'user' ? (

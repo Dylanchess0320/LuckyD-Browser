@@ -13,7 +13,7 @@
   --error: #f87171;
   --warn: #fbbf24;
   --think: #7fb2ff;
-  --answer: #f4f7fc;
+  --answer: #5b9dff;
   --surface: #1e293b;
   --radius: 12px;
   --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter",
@@ -102,7 +102,7 @@ button.ghost:hover { color: var(--primary); border-color: var(--primary); }
 }
 .msg.agent:empty { display: none; }
 
-/* streamed / rendered answer text — always crisp white, separated from thinking */
+/* streamed / rendered answer text — final results in blue, separated from thinking */
 .answer {
   color: var(--answer);
   font-size: 15px;
