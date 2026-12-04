@@ -154,13 +154,48 @@ _YT_AD_PATTERNS: list[re.Pattern] = [
 ]
 
 
+#: Qt WebEngine resource type for a top-level document navigation.
+#: Qt exposes no ``isMainFrame()`` on QWebEngineUrlRequestInfo, and the enum
+#: value is stable (``ResourceTypeMainFrame == 0``).
+_MAIN_FRAME_RESOURCE_TYPE = 0
+
+
+def _resource_type_value(info: object) -> int | None:
+    """Return a request's resource type as an int, or None if unavailable.
+
+    PySide6 enums are not ``int`` subclasses - ``int(ResourceTypeMainFrame)``
+    raises ``TypeError`` - so read ``.value`` first. Lightweight test doubles
+    return plain integers, which fall through unchanged.
+    """
+    getter = getattr(info, "resourceType", None)
+    if not callable(getter):
+        return None
+    try:
+        resource_type = getter()
+    except Exception:
+        return None
+    value = getattr(resource_type, "value", resource_type)
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 class AdBlockInterceptor(QWebEngineUrlRequestInterceptor):
     """Blocks ad/tracker requests by domain suffix or known ad URL patterns.
 
     Three-layer approach:
-      1. Domain-suffix blocklist (text file) — cheap, catches most trackers
-      2. URL path patterns — catch YouTube/Google ads co-located on content domains
-      3. Query-param stripping — removes ad params from allowed URLs (googlevideo.com)
+      1. Domain-suffix blocklist (text file) - cheap, catches most trackers
+      2. URL path patterns - catch YouTube/Google ads co-located on content domains
+      3. Query-param stripping - removes ad params from allowed URLs (googlevideo.com)
+
+    Top-level document navigations are never cancelled here. Qt WebEngine
+    6.11.3 can hit a fatal ``CHECK`` in
+    ``RenderFrameHostManager::GetSiteInstanceForNavigation`` when a request
+    in a redirect chain is blocked (Windows exception 0x80000003); that is
+    the browser-process crash users saw after clicking sponsored search
+    results with the ad blocker on. Subresources on the resulting page are
+    still filtered as usual.
     """
 
     def __init__(self, enabled: bool = True, list_path: Path = LIST_PATH):
@@ -220,6 +255,13 @@ class AdBlockInterceptor(QWebEngineUrlRequestInterceptor):
         host = url.host()
         url_str = url.toString()
         if not host or not url_str:
+            return
+
+        # Never cancel a top-level navigation. Cancelling one (especially in
+        # a redirect chain) trips a Qt WebEngine CHECK and kills the whole
+        # browser process (0x80000003); see the class docstring. Older test
+        # doubles without resourceType() keep the pre-fix behaviour.
+        if _resource_type_value(info) == _MAIN_FRAME_RESOURCE_TYPE:
             return
 
         # Google sign-in hosts: pass through BEFORE the enabled check and

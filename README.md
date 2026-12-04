@@ -23,7 +23,7 @@
 
 Most AI browsers rent you a chatbot. LuckyD runs the AI where you do — on your machine with Ollama, on free gateways when they're available, or on your own keys. No account required to start. No telemetry. MIT licensed.
 
-**By the numbers (v10.9.6):** **122 tools** · **17 provider entries** · **3,500+ tests** · **90% coverage** · **11 permission scopes** · **16 mesh backends**
+**By the numbers (v10.9.7):** **122 tools** · **17 provider entries** · **3,500+ tests** · **90% coverage** · **11 permission scopes** · **16 mesh backends**
 
 - 🆓 **Free AI, no catch** — no account, no API key, no subscription. The first-run setup installs Ollama and a local model, so the assistant works without an account or key.
 - 🌐 **A real browser** — Chromium engine, tabs, bookmarks, workspaces, built-in ad blocking, private mode.
@@ -165,20 +165,19 @@ Element indices in `/snapshot` and `/act` are the same ones the sidebar agent us
 - Installs to `%LOCALAPPDATA%\Programs\LuckyDBrowser`
 - Start Menu shortcut, optional desktop icon, **Settings > Apps** uninstall entry
 - Portable ZIP available on the releases page
-- Silent install: `LuckyDBrowserSetup-10.9.6.exe /VERYSILENT /NORESTART`
+- Silent install: `LuckyDBrowserSetup-10.9.7.exe /VERYSILENT /NORESTART`
 - Data folder: `%LOCALAPPDATA%\LuckyDBrowser` (settings, history/bookmarks DB, userscripts)
 
 ---
 
-## 🆕 What's new in 10.9.5
+## 🆕 What's new in 10.9.7
 
-**Agent task review safety gate and interactive `/apikey` provider setup.**
+**Search-page stability release: the ad blocker can no longer take the browser down with it.**
 
-- **AI Sidebar Task Review** — autonomous browser runs now show a pre-execution review of the plan before driving open tabs.
-- **Interactive `/apikey`** — paste, save, and activate provider keys with masked input, aliases, and atomic `.env` management.
-- **Unified 10.9.5 runtime** — browser, LuckyD Code REPL, and Multi-Agent Terminal backend all report the same version.
-- **10.9.3 hardening** — approval gates wired once at every entry point, `Edit` gated like `Write`/`Bash`, retries capped at two with a 120s limit, circuit breaker for stuck tool loops.
-- **10.9.2** — `/key` saves to the shared `.env`, so OpenRouter and every provider connect without manual edits.
+- **Search-result crash fixed** - top-level navigations are never cancelled by the ad blocker anymore. Cancelling a main-frame request inside a redirect chain (common on sponsored search results) could trip a fatal Qt WebEngine check (`0x80000003`) and kill the whole browser process. Subresources are still filtered normally.
+- **Full 10.9.7 unification** - browser, installer, HUD, LuckyD Code REPL, ACP server, web harness and docs all report the same version.
+- **Test suite back to green** - version-consistency docs are current and the browser-use tests no longer depend on what happens to be installed on the developer's machine.
+- **10.9.6 included** - crashed-tab recovery overlay, HTTPS-Only fallback, and YouTube ad-block rules that no longer break playback.
 
 Older changes: [full changelog](CHANGELOG.md) · [all releases](https://github.com/Dylanchess0320/LuckyD-Browser/releases).
 
@@ -218,7 +217,7 @@ The installer script (`browser\installer\LuckyDBrowser.iss`) and the AI bootstra
 
 ---
 
-## ⚠ Current limitations (v10.9.6)
+## ⚠ Current limitations (v10.9.7)
 
 - **Windows 10/11 x64 only** for the browser. The coding-agent CLI is cross-platform Python.
 - **No Chrome Web Store extensions.** Built-in userscripts are supported under Tools → Extensions.

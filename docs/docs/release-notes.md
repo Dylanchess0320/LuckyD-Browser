@@ -1,5 +1,25 @@
 # LuckyD Browser - Release Notes
 
+## [10.9.7] - Search-result crash fix, version unification - 2026-12-04
+
+**[`LuckyDBrowserSetup-10.9.7.exe`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v10.9.7/LuckyDBrowserSetup-10.9.7.exe)** - Windows 10/11 x64 - per-user install - no admin needed.
+**[`LuckyDBrowser-Portable-10.9.7.zip`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v10.9.7/LuckyDBrowser-Portable-10.9.7.zip)** - unzip and run, for locked-down PCs.
+
+- **Search-result crash fixed** - the ad/tracker interceptor no longer cancels top-level navigation requests. Cancelling a main-frame request in a redirect chain (typical for sponsored search results) could trip a fatal Qt WebEngine check (`0x80000003`) and terminate the browser process. Subresources are still filtered normally.
+- **Version unification** - browser, installer, HUD, LuckyD Code REPL, ACP server, web harness, package metadata, and docs all report 10.9.7.
+- **Test and docs hygiene** - version-consistency docs now match the installer this build produces, and the browser-use availability test is hermetic.
+
+Includes everything from 10.9.6 below.
+
+## [10.9.6] - Crash recovery, HTTPS fallback, YouTube fix - 2026-11-30
+
+**[`LuckyDBrowserSetup-10.9.6.exe`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v10.9.6/LuckyDBrowserSetup-10.9.6.exe)** - Windows 10/11 x64 - per-user install - no admin needed.
+
+- **Repeated page crashes** - a native overlay with a Reload button replaces the retry loop after a URL crashes repeatedly within 60 seconds.
+- **HTTPS-Only fallback** - one-time fallback to HTTP when an upgraded navigation fails.
+- **YouTube playback** - removed over-broad ad-block rules that broke the player, captions, and video playback; real ad blocking is kept.
+- **Consent pages** - Google and YouTube consent pages are no longer blocked.
+
 ## [10.9.4] - Sidebar fullscreen fix, version unification - 2026-11-26
 
 **[`LuckyDBrowserSetup-10.9.4.exe`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v10.9.4/LuckyDBrowserSetup-10.9.4.exe)** - Windows 10/11 x64 - per-user install - no admin needed.

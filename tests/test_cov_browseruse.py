@@ -77,9 +77,12 @@ def _no_api_key(monkeypatch):
 
 
 def test_check_browser_use_unavailable_and_cached(fresh_availability, monkeypatch):
-    monkeypatch.delitem(sys.modules, "browser_use", raising=False)
-    monkeypatch.delitem(sys.modules, "browser_use.browser", raising=False)
-    monkeypatch.delitem(sys.modules, "browser_use.browser.views", raising=False)
+    # A None entry in sys.modules makes `import browser_use` raise
+    # ImportError, so the test stays hermetic even on a developer machine
+    # with the real package installed (CI does not install it).
+    monkeypatch.setitem(sys.modules, "browser_use", None)
+    monkeypatch.setitem(sys.modules, "browser_use.browser", None)
+    monkeypatch.setitem(sys.modules, "browser_use.browser.views", None)
     assert bu._check_browser_use() is False
     # cached: second call does not re-import
     assert bu._check_browser_use() is False

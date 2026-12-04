@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [10.9.7] - 2026-12-04
+
+Search-page stability and full version unification.
+
+### Fixed
+
+- **Search-result crash (`0x80000003`)** - the ad/tracker interceptor no longer
+  cancels top-level navigation requests. Cancelling a main-frame request inside
+  a redirect chain (typical for sponsored search results) could trip a fatal Qt
+  WebEngine check and terminate the browser process. Subresources on the
+  resulting page are still filtered as usual.
+- **Version consistency** - every runtime surface and the docs now report
+  10.9.7, and the installer link names the file this build produces.
+- **Hermetic browser-use test** - the unavailable-library test forces
+  `ImportError` instead of depending on the developer's installed packages.
+
+## [10.9.6] - 2026-11-30
+
+### Fixed
+
+- **Repeated page crashes** - a native overlay with a Reload button replaces
+  the retry loop after a URL crashes repeatedly within 60 seconds.
+- **HTTPS-Only fallback** - one-time fallback to HTTP when an upgraded
+  navigation fails.
+- **YouTube playback** - removed over-broad ad-block rules that broke the
+  player, captions, and video playback.
+- **Consent pages** - Google and YouTube consent pages are no longer blocked.
+
 ## [10.9.5] - 2026-11-26
 
 Agent task review safety gate and interactive /apikey provider setup.

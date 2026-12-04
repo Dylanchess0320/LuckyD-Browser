@@ -306,11 +306,13 @@ def _interceptor_with_list(tmp_path: Path, lines: list[str]) -> AdBlockIntercept
 
 
 class _Info:
-    def __init__(self, url: str):
+    # 6 == ResourceTypeSubResource, the default for existing tests.
+    def __init__(self, url: str, resource_type: int = 6):
         self._url = url
+        self._resource_type = resource_type
         self.blocked = False
 
-    def requestUrl(self):  # noqa: N802 — mirrors QWebEngine API
+    def requestUrl(self):  # noqa: N802 - mirrors QWebEngine API
         class _U:
             def __init__(self, url):
                 self._url = url
@@ -318,10 +320,13 @@ class _Info:
             def host(self):
                 return self._url.split("://", 1)[1].split("/", 1)[0].split(":")[0]
 
-            def toString(self):  # noqa: N802 — mirrors QWebEngine API
+            def toString(self):  # noqa: N802 - mirrors QWebEngine API
                 return self._url
 
         return _U(self._url)
+
+    def resourceType(self):  # noqa: N802 - mirrors QWebEngine API
+        return self._resource_type
 
     def block(self, b: bool):
         self.blocked = b
@@ -361,6 +366,63 @@ def test_adblock_intercept_request(tmp_path: Path) -> None:
     i.interceptRequest(good)
     assert bad.blocked and not good.blocked
     assert i.blocked_count == 1
+
+
+class _QtLikeEnum:
+    """Mimics a PySide6 enum: ``.value`` works, ``int(enum)`` raises."""
+
+    def __init__(self, value: int):
+        self.value = value
+
+    def __int__(self):
+        raise TypeError("int() argument must be ... not 'ResourceType'")
+
+
+def test_adblock_detects_pyside_enum_main_frame(tmp_path: Path) -> None:
+    """The guard must work with real PySide6 enums, not just int test doubles.
+
+    PySide6's ResourceType is not an int subclass; reading ``.value`` is the
+    only reliable way to recognise a main-frame request. If this regresses,
+    the 0x80000003 crash guard silently stops working in production.
+    """
+    i = _interceptor_with_list(tmp_path, ["ads.example.com"])
+    navigation = _Info("https://ads.example.com/redirect", resource_type=_QtLikeEnum(0))
+    i.interceptRequest(navigation)
+    assert not navigation.blocked
+    assert i.blocked_count == 0
+
+    subresource = _Info("https://ads.example.com/banner.js", resource_type=_QtLikeEnum(6))
+    i.interceptRequest(subresource)
+    assert subresource.blocked
+    assert i.blocked_count == 1
+
+
+def test_adblock_never_blocks_main_frame_navigation(tmp_path: Path) -> None:
+    """Top-level navigations are passed through to Qt WebEngine.
+
+    Blocking a main-frame request that is part of a redirect chain makes
+    Chromium hit a fatal CHECK (browser crash 0x80000003). The sponsored
+    search-result crash is gone only while this path never calls block().
+    """
+    i = _interceptor_with_list(tmp_path, ["ads.example.com"])
+    navigation = _Info("https://ads.example.com/redirect", resource_type=0)
+    i.interceptRequest(navigation)
+    assert not navigation.blocked
+    assert i.blocked_count == 0
+
+    # The same URL as a subresource is still filtered.
+    subresource = _Info("https://ads.example.com/banner.js", resource_type=6)
+    i.interceptRequest(subresource)
+    assert subresource.blocked
+    assert i.blocked_count == 1
+
+
+def test_adblock_never_blocks_main_frame_ad_pattern(tmp_path: Path) -> None:
+    i = _interceptor_with_list(tmp_path, [])
+    navigation = _Info("https://www.youtube.com/pagead/ads?x=1", resource_type=0)
+    i.interceptRequest(navigation)
+    assert not navigation.blocked
+    assert i.blocked_count == 0
 
 
 def test_adblock_disabled_never_blocks(tmp_path: Path) -> None:

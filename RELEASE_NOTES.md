@@ -1,58 +1,68 @@
-# LuckyD Browser v10.9.3 - Release Notes
+# LuckyD Browser v10.9.7 - Release Notes
 
-> **The hardening release: approval gates that actually gate, retries that
-> stop, and terminals that can't impersonate an agent.**
+> **The stability release: the ad blocker can no longer take the browser
+> down with it.**
 
-**[`LuckyDBrowserSetup-10.9.3.exe`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v10.9.3/LuckyDBrowserSetup-10.9.3.exe)** - Windows 10/11 x64 - per-user install - no admin needed
+**[`LuckyDBrowserSetup-10.9.7.exe`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v10.9.7/LuckyDBrowserSetup-10.9.7.exe)** - Windows 10/11 x64 - per-user install - no admin needed
 
-**[`LuckyDBrowser-Portable-10.9.3.zip`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v10.9.3/LuckyDBrowser-Portable-10.9.3.zip)** - unzip and run, for locked-down PCs.
+**[`LuckyDBrowser-Portable-10.9.7.zip`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v10.9.7/LuckyDBrowser-Portable-10.9.7.zip)** - unzip and run, for locked-down PCs.
 
 ---
 
-## What's new in 10.9.3
+## What's new in 10.9.7
 
-### Approval gates work everywhere
+### The search-result crash is fixed
 
-- **One configured hook per entry point.** The CLI, HQ web server, and ACP
-  server each register the approval hook with the right callback. The agent
-  no longer installs a second bare hook that parked every Write/Bash/Edit in
-  the pending queue and blocked for five minutes.
-- **Edit asks like Write and Bash.** `Edit` is now `REQUIRES_APPROVAL`, so an
-  agent can't rewrite a file through the edit path while the write path is
-  gated.
-- **ACP is deny-by-default.** ACP has no interactive approval UI, so
-  approval-requiring tools are denied with a clear message instead of running
-  ungated. Opt in explicitly with `LUCKYD_ACP_AUTO_APPROVE=1`, or allow the
-  relevant scope in the Trust policy.
+The known `0x80000003` crash on some search result pages came from the
+ad/tracker interceptor cancelling a **top-level navigation**. Sponsored
+search links frequently go through a redirect chain, and cancelling the
+main-frame request in that chain could trip a fatal Qt WebEngine check and
+terminate the entire browser process - taking every tab with it.
 
-### Retries and turn limits are consistent
+The interceptor now never cancels a main-frame navigation. Requests for
+images, scripts, frames, and other subresources are still filtered exactly
+as before, so ad blocking keeps working; the browser just no longer risks
+its own life to block a document load.
 
-- **Two retries, 120 seconds.** `_with_retry`, `LLMClient`, and the agent all
-  use the same 2-retry (3-attempt) policy with a 120s elapsed cap. No more
-  hidden 3-retry path in the agent loop.
-- **Circuit breaker.** Four consecutive turns where every tool call fails stop
-  the run instead of spinning to the turn ceiling.
-- **10,000-turn ceiling for long autonomous runs.** `CODING_AGENT_MAX_TURNS`
-  now defaults to 10000. The one-shot cost preview estimates a typical
-  30-turn task rather than printing a meaningless 10,000-turn price.
+### Full 10.9.7 version unification
 
-### Terminal and test isolation
+Browser, installer, in-browser terminal HUD, LuckyD Code REPL, ACP server,
+web harness, package metadata, and docs all report **10.9.7**. The version
+shown in the title bar, the terminal, and the installer now match the tag.
 
-- **No agent identity leak.** Spawning a plain PowerShell/CMD terminal now
-  strips inherited `LUCKYD_AGENT_*` and `LUCKYD_HUB_URL` variables, so a
-  browser opened from an agent shell doesn't label every tab as Agent 1/2.
-- **Hermetic tests.** Local settings files, a logged-in Cline session, a
-  running Ollama daemon, and an installed `jedi` no longer change test
-  results. The no-jedi, rotation, provider, and version tests force their own
-  environment.
+### Everything from 10.9.6, included
 
-### Version unification
+- **Crashed-tab recovery** - after a URL crashes repeatedly in 60 seconds, a
+  native overlay with a Reload button replaces the retry loop.
+- **HTTPS-Only fallback** - a one-time HTTP fallback when an upgraded
+  navigation fails, instead of a dead end.
+- **YouTube fixed** - over-broad ad-block rules that broke the player,
+  captions, and playback are gone; real ad blocking remains.
+- **Consent pages** - Google and YouTube consent pages are no longer blocked.
 
-- Browser, installer, UI labels, package metadata, and documentation all
-  report **10.9.3**.
+### Test and release hygiene
+
+- The version-consistency test now checks docs against the installer this
+  build actually produces.
+- The browser-use availability test is hermetic: it forces `ImportError`
+  instead of depending on what the developer has installed.
+- Full suite: **3,588 passed, 29 skipped, 0 failed** at release time.
 
 ## Upgrading
 
-Run `LuckyDBrowserSetup-10.9.3.exe` over your existing install - profiles,
-tabs, settings, workspaces, and stored keys are preserved automatically. The
+Run `LuckyDBrowserSetup-10.9.7.exe` over your existing install - profiles,
+tabs, settings, workspaces, and stored keys carry over automatically. The
 portable ZIP is the same build with no installer.
+
+## Known limitations
+
+- **Windows 10/11 x64 only** for the browser. The coding-agent CLI is
+  cross-platform Python.
+- **No Chrome Web Store extensions.** Built-in userscripts are supported
+  under Tools -> Extensions.
+- **No H.264/AAC decoders** in the bundled Qt WebEngine build, so some
+  video and game-audio sites will not play.
+- **The installer is not code-signed yet**, so Windows SmartScreen may
+  warn. Upgrades are manual (or one-click from the in-app update prompt).
+- **Chromium 140** is pinned via PySide6 6.11.3 for rendering stability;
+  security patches follow Qt's release cadence.
