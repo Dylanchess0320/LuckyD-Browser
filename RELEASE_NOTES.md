@@ -46,7 +46,7 @@ shown in the title bar, the terminal, and the installer now match the tag.
   build actually produces.
 - The browser-use availability test is hermetic: it forces `ImportError`
   instead of depending on what the developer has installed.
-- Full suite: **3,588 passed, 29 skipped, 0 failed** at release time.
+- Full suite: **3,593 passed, 29 skipped, 0 failed** at release time.
 
 ## Upgrading
 
