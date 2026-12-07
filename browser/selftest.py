@@ -1,7 +1,7 @@
 """Automated functional smoke test for LuckyD Browser (dev tool, not shipped).
 
 Launches the real app, drives it with timers, prints PASS/FAIL per check,
-and exits non-zero if any check fails. Currently runs 111 checks.
+and exits non-zero if any check fails. Currently runs 112 checks.
 
 Run:  python browser/selftest.py
 """
@@ -15,6 +15,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -81,7 +82,10 @@ probe._configs = {
     "d": ("deepseek-v4-flash", "", "", "openai"),
     "l": ("gemma3:4b", "", "", "openai"),
     "t": ("llama3.2", "", "", "openai"),
-    "k": ("cline-pass/kimi-k3", "", "", "openai"),
+    # Kimi K3 gained native vision on 2026-09-24 (see _VISION_HINTS), so the
+    # old "cline-pass/kimi-k3" probe no longer models a text-only endpoint.
+    # deepseek-v4-pro is the genuinely text-only sibling.
+    "k": ("cline-pass/deepseek-v4-pro", "", "", "openai"),
 }
 check("vision detect gemini", probe.supports_vision("g"))
 check("vision detect local gemma3", probe.supports_vision("l"))
@@ -287,8 +291,12 @@ check(
 )
 check(
     "updater version compare",
-    is_newer("9.9.9", _browser_pkg.__version__)
+    # Build the "newer"/"older" releases from the CURRENT version so the
+    # assertion survives version bumps (the old hardcoded "9.9.9" went
+    # stale the day the browser shipped 10.x and started failing here).
+    is_newer(f"{parse_version(_browser_pkg.__version__)[0] + 1}.0.0", _browser_pkg.__version__)
     and not is_newer(_browser_pkg.__version__, _browser_pkg.__version__)
+    and not is_newer(f"{parse_version(_browser_pkg.__version__)[0]}.0.0", _browser_pkg.__version__)
     and parse_version("v1.5") == (1, 5),
 )
 
@@ -399,19 +407,37 @@ def _api_checks(port: int) -> None:
     except Exception as exc:
         API_RESULTS.append(("control API /tabs", False, str(exc)))
     try:
-        with urllib.request.urlopen(base + "/dashboard", timeout=10) as r:  # nosec B310
+        # Nav pages authenticate with the session cookie inside the browser;
+        # outside callers (like this selftest) must present the bearer token
+        # since 4.0. Serving WITH auth + rejecting WITHOUT = both required.
+        req = urllib.request.Request(base + "/dashboard")
+        req.add_header("Authorization", f"Bearer {token}")
+        with urllib.request.urlopen(req, timeout=10) as r:  # nosec B310
             dash = r.read().decode("utf-8", errors="replace")
+        rejected = False
+        try:
+            urllib.request.urlopen(base + "/dashboard", timeout=10)  # nosec B310
+        except urllib.error.HTTPError as e:
+            rejected = e.code == 401
         API_RESULTS.append(
             (
                 "control API /dashboard",
-                "Coding Agent" in dash and "ask-box" not in dash,
-                "",
+                # The old "Coding Agent" tile was retired (see
+                # tests/test_retired_tools.py) — the dashboard's agent entry
+                # is "AI Assistant" now.
+                "AI Assistant" in dash
+                and "Coding Agent" not in dash
+                and "ask-box" not in dash
+                and rejected,
+                f"unauth={'401' if rejected else 'ALLOWED'}",
             )
         )
     except Exception as exc:
         API_RESULTS.append(("control API /dashboard", False, str(exc)))
     try:
-        with urllib.request.urlopen(base + "/mesh", timeout=10) as r:  # nosec B310
+        req = urllib.request.Request(base + "/mesh")
+        req.add_header("Authorization", f"Bearer {token}")
+        with urllib.request.urlopen(req, timeout=10) as r:  # nosec B310
             mesh = r.read().decode("utf-8", errors="replace")
         API_RESULTS.append(
             (
@@ -476,24 +502,35 @@ def _api_checks(port: int) -> None:
     except Exception as exc:
         API_RESULTS.append(("netmon lifecycle", False, str(exc)))
 
-    # v1.9.0 — schedules API: set 60m → listed → off
+    # v1.9.0 schedules API was retired (routes removed). The guided-setup
+    # surface (10.9.x) replaces this block: onboarding status + /setup page.
     try:
-        r = post("/schedule", {"name": "selftest-demo", "every_min": 60})
-        API_RESULTS.append(("schedule set", r.get("every_min") == 60, str(r)))
-        lst = get("/schedules")
+        ob = get("/onboarding/status")
         API_RESULTS.append(
             (
-                "schedule listed",
-                any(
-                    s.get("name") == "selftest-demo" and s.get("every_min") == 60
-                    for s in lst.get("schedules", [])
-                ),
-                "",
+                "onboarding status",
+                isinstance(ob.get("ready"), bool)
+                and isinstance(ob.get("faq_topics"), list)
+                and bool(ob.get("recommended_model")),
+                f"ready={ob.get('ready')} provider={ob.get('default_provider', '')}",
             )
         )
-        post("/schedule", {"name": "selftest-demo", "every_min": 0})
     except Exception as exc:
-        API_RESULTS.append(("schedule API", False, str(exc)))
+        API_RESULTS.append(("onboarding status", False, str(exc)))
+    try:
+        req = urllib.request.Request(base + "/setup")
+        req.add_header("Authorization", f"Bearer {token}")
+        with urllib.request.urlopen(req, timeout=10) as r:  # nosec B310
+            setup = r.read().decode("utf-8", errors="replace")
+        API_RESULTS.append(
+            (
+                "setup page serves",
+                "Get started" in setup and "PROVIDERS = [" in setup,
+                f"{len(setup)} bytes",
+            )
+        )
+    except Exception as exc:
+        API_RESULTS.append(("setup page serves", False, str(exc)))
 
 
 app = BrowserApp(sys.argv)
@@ -727,6 +764,12 @@ def finish(api_thread=None) -> None:
         ),
     )
     win._enter_video_fullscreen()
+    # With the AI sidebar visible, _enter_video_fullscreen defers the actual
+    # showFullScreen() one event-loop turn (QTimer.singleShot(0)) so hiding
+    # the dock settles first — pump the loop before asserting, or the check
+    # races the deferral and reports a false failure.
+    for _ in range(8):
+        app.qapp.processEvents()
     check(
         "video fullscreen hides chrome",
         win.isFullScreen()
@@ -735,6 +778,8 @@ def finish(api_thread=None) -> None:
         and not win.tabs.tabBar().isVisible(),
     )
     win._exit_video_fullscreen()
+    for _ in range(8):
+        app.qapp.processEvents()
     check(
         "video fullscreen restores chrome",
         # The menu bar is permanently hidden since 2026-10-22 (menus live
