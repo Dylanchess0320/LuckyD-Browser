@@ -70,6 +70,13 @@ def availability() -> dict[str, object]:
 
 async def _run(args: list[str], cwd: str) -> tuple[int, str]:
     """Run a diagnostic CLI; returns (exit_code, stdout+stderr text)."""
+    # npm ships pyright/tsc as .cmd shims, and Windows CreateProcess can't
+    # spawn those by bare name (WinError 2) — resolve the binary to the full
+    # path. No-op for real executables (mypy's sys.executable); a which()
+    # miss leaves args untouched, so unavailability behavior is unchanged.
+    resolved = shutil.which(args[0])
+    if resolved is not None:
+        args = [resolved, *args[1:]]
     proc = await asyncio.create_subprocess_exec(
         *args,
         cwd=cwd,
