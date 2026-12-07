@@ -12,6 +12,7 @@ Supports: OpenRouter, Anthropic, OpenAI, local models via Ollama.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -191,8 +192,14 @@ MODEL_CATALOG: dict[str, ModelConfig] = {
         name="DeepSeek V4.1 Flash (paid)",
         provider="openrouter",
         model_id="deepseek/deepseek-v4.1-flash-1017",
-        cost_per_1k_input=0.000006,
-        cost_per_1k_output=0.0005,
+        # Official DeepSeek off-peak rates, verified 2026-12-07: $0.15/1M
+        # input, $0.60/1M output (peak hours are 2x). The old
+        # $0.006/1M input was the peak *cache-hit* price, not input.
+        # OpenRouter endpoints range from $0.006 to $0.60/1M input; this
+        # uses the official rate so budget checks don't massively
+        # under-count a paid model.
+        cost_per_1k_input=0.00015,
+        cost_per_1k_output=0.0006,
         avg_latency_ms=1200,
         strengths=["code", "reasoning", "speed"],
         context_window=1_000_000,
@@ -272,11 +279,13 @@ class ComplexityEstimator:
             return TaskComplexity.FRONTIER
         elif complex_hits >= 2:
             return TaskComplexity.COMPLEX
-        elif complex_hits >= 1 or (complex_hits == 0 and simple_hits == 0):
+        elif complex_hits >= 1:
             return TaskComplexity.MODERATE
         elif simple_hits >= 1:
             return TaskComplexity.SIMPLE
         else:
+            # No signals either way — a bare request like "hi" is trivial,
+            # not moderate (the old logic made TRIVIAL unreachable).
             return TaskComplexity.TRIVIAL
 
 
@@ -289,10 +298,14 @@ class ModelRouter:
     Usage:
         router = ModelRouter(
             models=list(MODEL_CATALOG.values()),
-            default_model="kimi-k3.1-pro",
+            default_model="moonshotai/kimi-k3.1-pro",  # a model_id key
         )
         decision = router.route("Fix the auth bug in login.py")
         result = await router.execute("Fix the auth bug", llm_caller=my_fn)
+
+    Note: ``default_model`` must be a ``model_id`` (e.g.
+    "moonshotai/kimi-k3.1-pro") — ``self.models`` is keyed by
+    ``model_id``, not by the catalog key.
     """
 
     def __init__(
@@ -382,7 +395,10 @@ class ModelRouter:
                     decision=decision,
                     output=output,
                     actual_latency_ms=latency,
-                    actual_cost=model.estimate_cost(2000, 1000),
+                    # Real sizes, not a hardcoded 2000/1000 baseline: the
+                    # rough chars-per-token estimate keeps this honest for
+                    # budget accounting.
+                    actual_cost=model.estimate_cost(len(request) // 4, len(output) // 4),
                     model_used=model.name,
                     fallback_used=(i > 0),
                     success=True,
@@ -499,6 +515,3 @@ def get_router() -> ModelRouter:
     if _router is None:
         _router = ModelRouter()
     return _router
-
-
-import asyncio

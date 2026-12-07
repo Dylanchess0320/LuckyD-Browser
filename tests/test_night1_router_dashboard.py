@@ -44,9 +44,14 @@ def test_estimate_complex_and_frontier() -> None:
     )
 
 
-def test_estimate_no_signals_defaults_moderate() -> None:
-    assert ComplexityEstimator.estimate("") == TaskComplexity.MODERATE
-    assert ComplexityEstimator.estimate("hello") == TaskComplexity.MODERATE
+def test_estimate_no_signals_is_trivial() -> None:
+    """N1 regression: TRIVIAL used to be unreachable — every no-signal
+    request fell into the MODERATE branch. Bare requests are trivial."""
+    assert ComplexityEstimator.estimate("") == TaskComplexity.TRIVIAL
+    assert ComplexityEstimator.estimate("hello") == TaskComplexity.TRIVIAL
+    # anything with a signal still classifies as before
+    assert ComplexityEstimator.estimate("read the config file") == TaskComplexity.SIMPLE
+    assert ComplexityEstimator.estimate("debug the slow query") == TaskComplexity.MODERATE
 
 
 def test_estimate_context_size_raises_complexity() -> None:
