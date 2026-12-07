@@ -8,6 +8,8 @@ the web content without stealing focus.
 
 from __future__ import annotations
 
+import contextlib
+
 from PySide6.QtCore import (
     QEasingCurve,
     QPoint,
@@ -121,8 +123,14 @@ class ToastManager:
         x = self._win.width() - _Toast.WIDTH - self.MARGIN
         y = self._win.height() - self.MARGIN
         for toast in reversed(self._items):
-            y -= toast.height()
-            toast.move(QPoint(x, y))
+            try:
+                y -= toast.height()
+                toast.move(QPoint(x, y))
+            except RuntimeError:
+                # Toast C++ object gone mid-teardown — drop it from the list.
+                with contextlib.suppress(ValueError):
+                    self._items.remove(toast)
+                continue
             y -= self.GAP
 
     def _animate_in(self, toast: _Toast) -> None:
@@ -135,9 +143,17 @@ class ToastManager:
         toast._fade = fade  # keep alive
 
     def _animate_out(self, toast: _Toast) -> None:
-        if toast not in self._items:
+        # The hold timer can outlive the toast's C++ object during window
+        # teardown (app quit while a toast is showing) — a RuntimeError
+        # there would surface as an unhandled slot exception.
+        try:
+            if toast not in self._items:
+                return
+            fade = QPropertyAnimation(toast._opacity, b"opacity", toast)
+        except RuntimeError:
+            with contextlib.suppress(ValueError):
+                self._items.remove(toast)
             return
-        fade = QPropertyAnimation(toast._opacity, b"opacity", toast)
         fade.setDuration(self.SLIDE_MS)
         fade.setStartValue(1.0)
         fade.setEndValue(0.0)
@@ -147,11 +163,13 @@ class ToastManager:
         toast._fade = fade
 
     def _drop(self, toast: _Toast) -> None:
-        if toast in self._items:
+        with contextlib.suppress(ValueError):
             self._items.remove(toast)
-        toast.hide()
-        toast.deleteLater()
-        self._layout()
+        with contextlib.suppress(RuntimeError):
+            toast.hide()
+            toast.deleteLater()
+        with contextlib.suppress(RuntimeError):
+            self._layout()
 
     def relayout(self) -> None:
         """Re-anchor on window resize."""
