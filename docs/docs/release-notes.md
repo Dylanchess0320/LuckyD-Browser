@@ -1,5 +1,15 @@
 # LuckyD Browser - Release Notes
 
+## [10.9.8] - OpenCode Go provider - 2026-12-07
+
+**[`LuckyDBrowserSetup-10.9.8.exe`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v10.9.8/LuckyDBrowserSetup-10.9.8.exe)** - Windows 10/11 x64 - per-user install - no admin needed.
+**[`LuckyDBrowser-Portable-10.9.8.zip`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v10.9.8/LuckyDBrowser-Portable-10.9.8.zip)** - unzip and run, for locked-down PCs.
+
+- **OpenCode Go (`opencode-go`)** - the $10/mo OpenCode subscription gateway is now a first-class provider in the AI assistant, LuckyD Code (`/model opencode-go <model>`), and Deep Research (`DRS_PROVIDER=opencode-go`). Shares `OPENCODE_API_KEY` with Zen, separate gateway and curated coding catalog, required stable `x-opencode-session` header sent automatically; a key without an active Go plan is reported as exactly that.
+- **Hermetic test suite on dev machines** - the suite no longer reads the developer's real saved keys or home-dir free-detection cache, so actively-running installs can no longer flip provider-rotation results.
+- **Version unification** - every runtime surface reports 10.9.8.
+- Full suite: **3,611 passed, 29 skipped, 0 failed** at release time.
+
 ## [10.9.7] - Search-result crash fix, version unification - 2026-12-04
 
 **[`LuckyDBrowserSetup-10.9.7.exe`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v10.9.7/LuckyDBrowserSetup-10.9.7.exe)** - Windows 10/11 x64 - per-user install - no admin needed.

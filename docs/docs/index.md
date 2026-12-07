@@ -5,7 +5,7 @@
 <p class="tagline">The AI browser that runs <em>your</em> models — local, unlimited, offline — plus a full coding agent and real terminals in one window.</p>
 
 <div class="cta-row" markdown>
-[⬇ Download v10.9.7](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v10.9.7/LuckyDBrowserSetup-10.9.7.exe){ .luckyd-btn }
+[⬇ Download v10.9.8](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v10.9.8/LuckyDBrowserSetup-10.9.8.exe){ .luckyd-btn }
 [Getting started](getting-started.md){ .luckyd-btn-ghost }
 [What's new](release-notes.md){ .luckyd-btn-ghost }
 </div>
@@ -76,12 +76,12 @@
 
 ## Install in 10 seconds
 
-1. Get [**LuckyDBrowserSetup-10.9.7.exe**](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v10.9.7/LuckyDBrowserSetup-10.9.7.exe)
+1. Get [**LuckyDBrowserSetup-10.9.8.exe**](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v10.9.8/LuckyDBrowserSetup-10.9.8.exe)
 2. Run it — per-user, **no admin**, installs to `%LOCALAPPDATA%\Programs\LuckyDBrowser`
 3. Optional: run `ollama_setup.ps1` from the install folder → Ollama + `llama3.2:3b` (~2 GB, one time)
 4. `Ctrl+Shift+A` → chat offline. Or bring your own keys (Gemini, Groq, DeepSeek, OpenAI, Anthropic, Z.ai, OpenRouter, Cline, OpenCode)
 
-Windows 10/11 x64 only. Silent install: `LuckyDBrowserSetup-10.9.7.exe /VERYSILENT /NORESTART`
+Windows 10/11 x64 only. Silent install: `LuckyDBrowserSetup-10.9.8.exe /VERYSILENT /NORESTART`
 
 ## Why LuckyD
 
@@ -97,6 +97,10 @@ Most "AI browsers" rent you a chatbot behind an account. LuckyD is a **real Chro
 | Open source MIT · no admin to install | ✅ | ❌ | ❌ | ❌ |
 
 > The others rent you their AI. **LuckyD runs yours.**
+
+## New in 10.9.8 - OpenCode Go Provider
+
+OpenCode Go (`opencode-go`) — the $10/mo OpenCode subscription gateway — is now a first-class provider in the AI assistant, LuckyD Code (`/model opencode-go <model>`), and Deep Research (`DRS_PROVIDER=opencode-go`). It shares `OPENCODE_API_KEY` with OpenCode Zen but is a separate gateway with its own curated coding catalog; LuckyD sends the required `x-opencode-session` header automatically, and a key without an active Go plan is reported as exactly that. Every runtime surface now reports 10.9.8.
 
 ## New in 10.9.7 - Search-Page Crash Fix
 
@@ -254,6 +258,6 @@ A hardened foundation: every local service now authenticates with HttpOnly sessi
 
 <p align="center">
   <b>MIT © LuckyD</b> · Chromium · Ollama · Qt · xterm.js · pywinpty · PyInstaller · Inno Setup<br>
-  <a href="https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v10.9.7/LuckyDBrowserSetup-10.9.7.exe">Download v10.9.7</a>
+  <a href="https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v10.9.8/LuckyDBrowserSetup-10.9.8.exe">Download v10.9.8</a>
   · <a href="https://www.youtube.com/@LuckyDYoutube">YouTube</a>
 </p>
