@@ -82,6 +82,7 @@ from browser_core.luckyd_services import (
     puck_state,
 )
 from browser_core.netmon import NetMonitor, to_har
+from browser_core.setup_page import setup_html
 from browser_core.terminal_page import STATIC_DIR, mesh_html, terminal_html
 from browser_core.terminal_server import mesh_doctor
 
@@ -157,6 +158,7 @@ _ROUTES = (
     ("GET  /chat/task?id=", "one Claw task incl. its result receipt when finished (JSON)"),
     ("POST /chat/task/cancel", '{"id": "…"} — cancel a queued/running Claw task'),
     ("GET  /onboarding/status", "first-run Ollama & provider onboarding status + FAQ"),
+    ("GET  /setup", "guided first-run page: one-click Ollama pull + paste-a-key (10.9.x)"),
     ("POST /onboarding/ollama-pull", '{"model": "llama3.2:3b"} — pull local Ollama model'),
     (
         "POST /onboarding/ollama-setup",
@@ -443,6 +445,7 @@ def make_handler(
             "/dashboard",
             "/mesh",
             "/chat",
+            "/setup",
             "/terminal",
             "/network",
         )
@@ -473,6 +476,8 @@ def make_handler(
                     return self._send_html(mesh_html())
                 if path == "/chat":
                     return self._send_html(chat_html(settings))
+                if path == "/setup":
+                    return self._send_html(setup_html(settings))
                 if path == "/chat/state":
                     # Status for the optional services. Probes use the short
                     # status timeout so the endpoint stays under ~1s even

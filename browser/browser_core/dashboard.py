@@ -308,6 +308,22 @@ function render() {
 }
 function save() { localStorage.setItem('ld_shortcuts', JSON.stringify(shortcuts)); }
 
+// 10.9.x guided first run: ONE extra tile — only for profiles with no AI
+// provider yet (onboarding/status.ready === false). Configured users never
+// see it, honoring the flavor-only homepage rule (Dylan 2026-10-22).
+function maybeFirstRunTile() {
+  fetch('/onboarding/status').then(r => r.json()).then(s => {
+    if (s && s.ready === false) {
+      const g = document.getElementById('apps');
+      const a = document.createElement('a');
+      a.className = 'tile'; a.href = '/setup';
+      a.innerHTML = '<span class="ico">🚀</span><span class="tname"></span>';
+      a.querySelector('span:last-child').textContent = 'Get Started';
+      g.insertBefore(a, g.firstChild);
+    }
+  }).catch(() => {});
+}
+
 document.getElementById('searchform').addEventListener('submit', ev => {
   ev.preventDefault();
   const q = document.getElementById('q').value.trim();
@@ -326,7 +342,7 @@ document.getElementById('addbtn').addEventListener('click', () => {
   document.getElementById('newname').value = '';
   document.getElementById('newurl').value = '';
 });
-renderApps(); render();
+renderApps(); render(); maybeFirstRunTile();
 </script>
 </body>
 </html>
