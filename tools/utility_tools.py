@@ -51,6 +51,7 @@ class DiffTool(ToolBase):
     name = "Diff"
     description = "Show a unified diff between two versions of content without writing files."
     aliases = ["ShowDiff", "Compare"]
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     parameters = {
         "mode": {
             "type": "string",
@@ -148,6 +149,7 @@ class ProcessTool(ToolBase):
     name = "Process"
     description = "Start a background process and read its output later. Use for dev servers, build watchers, log tailers."
     aliases = ["Background", "Daemon"]
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     parameters = {
         "op": {
             "type": "string",
@@ -310,6 +312,7 @@ class NotifyTool(ToolBase):
     name = "Notify"
     description = "Send a desktop notification to alert the user that something finished."
     aliases = ["Alert", "Toast"]
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     parameters = {
         "message": {"type": "string", "description": "The notification body text (1-2 sentences)"},
         "title": {"type": "string", "description": "Notification title (default: 'LuckyD Code')"},

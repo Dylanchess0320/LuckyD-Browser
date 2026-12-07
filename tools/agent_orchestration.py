@@ -252,6 +252,7 @@ class ReceiveMessageTool(ToolBase):
     name = "ReceiveMessage"
     description = "Read pending messages from your agent inbox."
     aliases = ["CheckMessages", "Inbox"]
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     parameters = {
         "agent_name": {"type": "string", "description": "Your agent name (default: main_agent)"},
     }
@@ -280,6 +281,7 @@ class ListAgentsTool(ToolBase):
     name = "ListAgents"
     description = "List all known agents and teams."
     aliases = ["Agents", "Teams"]
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     parameters = {}
 
     async def execute(self) -> ToolOutput:

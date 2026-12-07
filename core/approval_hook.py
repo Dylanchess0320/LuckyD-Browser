@@ -92,7 +92,6 @@ _TOOL_PERMISSIONS: dict[str, ToolPermissionLevel] = {
     "DesktopPosition": ToolPermissionLevel.ALWAYS_ALLOW,
     "DesktopWindow": ToolPermissionLevel.ALWAYS_ALLOW,
     # ---- Normal (auto-approved) ----
-    "Edit": ToolPermissionLevel.NORMAL,
     "SubAgent": ToolPermissionLevel.NORMAL,
     "TodoWrite": ToolPermissionLevel.NORMAL,
     "MemoryRemember": ToolPermissionLevel.NORMAL,
@@ -105,7 +104,7 @@ _TOOL_PERMISSIONS: dict[str, ToolPermissionLevel] = {
     "SkillRun": ToolPermissionLevel.NORMAL,
     "SkillDelete": ToolPermissionLevel.NORMAL,
     "SkillPublish": ToolPermissionLevel.NORMAL,
-    # ---- Requires approval ----
+    # ---- Normal (auto-approved): plan / session / task / messaging plumbing ----
     "Plan": ToolPermissionLevel.NORMAL,
     "PlanApprove": ToolPermissionLevel.NORMAL,
     "EnterPlanMode": ToolPermissionLevel.NORMAL,
@@ -119,6 +118,7 @@ _TOOL_PERMISSIONS: dict[str, ToolPermissionLevel] = {
     "DesktopClipboard": ToolPermissionLevel.NORMAL,
     # ---- Requires approval (write, execute, destructive) ----
     "Write": ToolPermissionLevel.REQUIRES_APPROVAL,
+    "Edit": ToolPermissionLevel.REQUIRES_APPROVAL,  # file edits ask, like Write
     "Bash": ToolPermissionLevel.REQUIRES_APPROVAL,
     "PowerShell": ToolPermissionLevel.REQUIRES_APPROVAL,
     "BrowserNavigate": ToolPermissionLevel.REQUIRES_APPROVAL,
@@ -173,6 +173,63 @@ _TOOL_PERMISSIONS: dict[str, ToolPermissionLevel] = {
 
 #: Public view of tool -> permission-level mapping (used by tests and UI).
 TOOL_PERMISSIONS: dict[str, ToolPermissionLevel] = _TOOL_PERMISSIONS
+
+
+def lookup_permission(tool_name: str) -> ToolPermissionLevel | None:
+    """Case-insensitive ``_TOOL_PERMISSIONS`` lookup; None when not listed.
+
+    The registry resolves names case-insensitively, and the model may emit
+    a tool name in any case ("bash" vs "Bash") — the approval table must
+    agree, or a lowercase name silently gets the UNKNOWN-tool default.
+    """
+    if not tool_name:
+        return None
+    level = _TOOL_PERMISSIONS.get(tool_name)
+    if level is not None:
+        return level
+    lowered = tool_name.lower()
+    for name, lvl in _TOOL_PERMISSIONS.items():
+        if name.lower() == lowered:
+            return lvl
+    return None
+
+
+def canonical_tool_name(tool_name: str) -> str:
+    """Canonical PascalCase table key for ``tool_name`` (input if unlisted)."""
+    if tool_name in _TOOL_PERMISSIONS:
+        return tool_name
+    lowered = (tool_name or "").lower()
+    for name in _TOOL_PERMISSIONS:
+        if name.lower() == lowered:
+            return name
+    return tool_name
+
+
+def resolve_permission_level(tool_name: str, tool: Any = None) -> ToolPermissionLevel:
+    """Single source of truth for a tool's effective permission level.
+
+    The approval table wins when the tool is listed (case-insensitively);
+    unlisted tools (dynamic MCP adapters, unknown names) fall back to the
+    level declared on the tool object, defaulting to NORMAL. The agent
+    loop's permission-mode gate consults this so the gate and the approval
+    hook can never disagree about a tool's level again.
+    """
+    listed = lookup_permission(tool_name)
+    if listed is not None:
+        return listed
+    raw = getattr(tool, "permission_level", None)
+    if raw is None:
+        return ToolPermissionLevel.NORMAL
+    if isinstance(raw, ToolPermissionLevel):
+        return raw
+    # Tool objects declare levels as plain strings ("REQUIRES_APPROVAL", ...).
+    try:
+        return ToolPermissionLevel(str(raw).strip().lower())
+    except ValueError:
+        try:
+            return ToolPermissionLevel[str(raw).strip().upper()]
+        except KeyError:
+            return ToolPermissionLevel.NORMAL
 
 
 class ApprovalHook(AgentPlugin):
@@ -278,7 +335,9 @@ class ApprovalHook(AgentPlugin):
         if not approved:
             return
         if remember == "session":
-            self._session_allow.add(tool_name)
+            # Stored lowercased: session memory must survive the model
+            # emitting the tool name in a different case.
+            self._session_allow.add(tool_name.lower())
         elif remember == "always":
             self.policy.set_scope_policy(scope_of(tool_name), "allow")
         elif remember == "site" and scope_of(tool_name) == "browser":
@@ -303,7 +362,8 @@ class ApprovalHook(AgentPlugin):
         _TOOL_PERMISSIONS[tool_name] = level
 
     def get_permission(self, tool_name: str) -> ToolPermissionLevel:
-        return _TOOL_PERMISSIONS.get(tool_name, ToolPermissionLevel.NORMAL)
+        """Case-insensitive so "bash" and "Bash" get the same level."""
+        return lookup_permission(tool_name) or ToolPermissionLevel.NORMAL
 
     def evaluate_policy(self, tool_name: str, tool_args: dict, ctx: HookContext) -> tuple[str, str]:
         """Evaluate the trust policy for a tool call without asking anyone.
@@ -324,6 +384,9 @@ class ApprovalHook(AgentPlugin):
         level = self.get_permission(tool_name)
         clean_args = {k: v for k, v in tool_args.items() if not k.startswith("_")}
         scope = scope_of(tool_name)
+        # Canonical table casing: lookups (config tool_policies, ...) key on
+        # the PascalCase name even when the model emitted "bash".
+        canonical = canonical_tool_name(tool_name)
 
         if level == ToolPermissionLevel.BLOCKED:
             self._audit_decision(tool_name, clean_args, "blocked", "Tool is blocked")
@@ -344,8 +407,9 @@ class ApprovalHook(AgentPlugin):
             self._audit_decision(tool_name, clean_args, "auto", "trust policy mode: auto")
             return "approved", "trust policy mode: auto"
 
-        # "Approve for this session" memory.
-        if tool_name in self._session_allow:
+        # "Approve for this session" memory (case-insensitive: approving
+        # "Bash" also covers a later "bash" call).
+        if tool_name.lower() in self._session_allow:
             self._audit_decision(tool_name, clean_args, "approved", "Allowed for session")
             return "approved", "Allowed for session"
 
@@ -368,13 +432,22 @@ class ApprovalHook(AgentPlugin):
                     self._audit_decision(tool_name, clean_args, "denied", reason)
                     return "denied", reason
 
-        # Per-scope policy.
+        # Per-scope policy. An *explicit* user rule (set via the Trust
+        # dashboard or "remember: always") always wins, both directions.
+        # But a scope's *default* allow must not silently pre-approve a
+        # tool the approval table explicitly marks REQUIRES_APPROVAL
+        # (Secrets / SQLite / CSV / Graphify / LspRename sit in scopes
+        # whose default is allow): the table is the baseline, defaults
+        # only fill the gaps for NORMAL tools.
         scope_policy = self.policy.scope_policy(scope)
         if scope_policy == "deny":
             reason = f"Tool execution denied: scope '{scope}' is denied in trust policy."
             self._audit_decision(tool_name, clean_args, "denied", reason)
             return "denied", reason
-        if scope_policy == "allow":
+        if scope_policy == "allow" and not (
+            level == ToolPermissionLevel.REQUIRES_APPROVAL
+            and not self.policy.is_scope_policy_set(scope)
+        ):
             reason = f"Scope '{scope}' allowed by trust policy."
             self._audit_decision(tool_name, clean_args, "auto", reason)
             return "approved", reason
@@ -388,7 +461,9 @@ class ApprovalHook(AgentPlugin):
         # NORMAL: check policy
         if ctx.config:
             policies = ctx.config.get("tool_policies", {})
-            tp = policies.get(tool_name, policies.get("*", {}))
+            # Match the name as given, then the canonical table casing, so
+            # "bash" still finds a {"Bash": {...}} user policy.
+            tp = policies.get(tool_name, policies.get(canonical, policies.get("*", {})))
             if tp.get("auto_approve", False):
                 reason = "auto-approved by tool policy"
                 self._audit_decision(tool_name, clean_args, "auto", reason)

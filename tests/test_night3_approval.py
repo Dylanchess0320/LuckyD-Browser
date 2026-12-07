@@ -140,17 +140,19 @@ def test_site_remember_records_site_policy(hook):
 
 
 def test_tool_policy_auto_approve_and_block(hook, ctx):
-    ctx.config = {"tool_policies": {"Edit": {"auto_approve": True}}}
-    decision, _ = hook.evaluate_policy("Edit", {"path": "a.py"}, ctx)
+    # SubAgent is NORMAL in the approval table (agents scope asks by
+    # default), so the decision reaches the tool_policies config branch.
+    ctx.config = {"tool_policies": {"SubAgent": {"auto_approve": True}}}
+    decision, _ = hook.evaluate_policy("SubAgent", {"task": "x"}, ctx)
     assert decision == "approved"
-    ctx.config = {"tool_policies": {"Edit": {"block": True}}}
-    decision, _ = hook.evaluate_policy("Edit", {"path": "a.py"}, ctx)
+    ctx.config = {"tool_policies": {"SubAgent": {"block": True}}}
+    decision, _ = hook.evaluate_policy("SubAgent", {"task": "x"}, ctx)
     assert decision == "denied"
 
 
 def test_tool_policy_wildcard(hook, ctx):
     ctx.config = {"tool_policies": {"*": {"auto_approve": True}}}
-    decision, _ = hook.evaluate_policy("Edit", {"path": "a.py"}, ctx)
+    decision, _ = hook.evaluate_policy("SubAgent", {"task": "x"}, ctx)
     assert decision == "approved"
 
 
@@ -235,8 +237,8 @@ def test_queued_approval_resolved_from_ui(trust_tmp):
     t.join(timeout=10)
     assert outcome["res"] is None  # approved → tool proceeds
     assert hook.pending_requests() == []
-    # remember=session recorded
-    assert "Bash" in hook._session_allow
+    # remember=session recorded (stored lowercased so any casing counts)
+    assert "bash" in hook._session_allow
 
 
 def test_queued_approval_denied_from_ui(trust_tmp):

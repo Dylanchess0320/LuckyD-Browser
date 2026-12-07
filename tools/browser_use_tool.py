@@ -65,6 +65,7 @@ class BrowserUseTool(ToolBase):
         "Returns a summary of what was done and any extracted data."
     )
     aliases = ["WebAgent", "WebTask", "BrowseWithAI"]
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     timeout_sec = 150.0
     parameters = {
         "task": {
@@ -197,6 +198,7 @@ class BrowserUseCloseTool(ToolBase):
     name = "BrowserUseClose"
     description = "Close the browser-use browser session and free resources."
     aliases = ["CloseWebAgent"]
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     parameters = {}
 
     async def execute(self) -> ToolOutput:

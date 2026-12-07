@@ -19,6 +19,7 @@ class SQLiteTool(ToolBase):
 
     name = "SQLite"
     description = "Query or inspect a local SQLite database file."
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     parameters = {
         "op": {
             "type": "string",
@@ -137,6 +138,7 @@ class CSVTool(ToolBase):
 
     name = "CSV"
     description = "Read and parse a CSV file."
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     parameters = {
         "file_path": {"type": "string", "description": "Path to the CSV file"},
         "delimiter": {"type": "string", "description": "Field delimiter (default: comma)"},
@@ -189,6 +191,7 @@ class SecretsTool(ToolBase):
 
     name = "Secrets"
     description = "Read API keys and secrets safely without dumping to terminal."
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     parameters = {
         "op": {
             "type": "string",

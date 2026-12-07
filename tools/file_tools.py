@@ -55,6 +55,7 @@ def _is_sensitive_path(path: Path) -> bool:
 class ReadTool(ToolBase):
     name = "Read"
     description = "Read the contents of a file. Supports line offsets and limits."
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     parameters = {
         "file_path": {"type": "string", "description": "Absolute path to the file to read"},
         "offset": {
@@ -232,6 +233,7 @@ class EditTool(ToolBase):
 class GlobTool(ToolBase):
     name = "Glob"
     description = "Find files matching a glob pattern. Supports ** and * wildcards."
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     parameters = {
         "pattern": {
             "type": "string",
@@ -267,6 +269,7 @@ class GlobTool(ToolBase):
 class GrepTool(ToolBase):
     name = "Grep"
     description = "Search for a regex pattern in file contents."
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     parameters = {
         "pattern": {"type": "string", "description": "Regular expression pattern to search for"},
         "path": {"type": "string", "description": "Directory or file to search in"},

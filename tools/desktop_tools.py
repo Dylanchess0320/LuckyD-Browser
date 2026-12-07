@@ -17,6 +17,7 @@ class DesktopScreenshotTool(ToolBase):
     name = "DesktopScreenshot"
     description = "Capture the full desktop screen and save to a file."
     aliases = ["ScreenShot", "CaptureScreen", "DesktopCapture"]
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     parameters = {
         "path": {
             "type": "string",
@@ -63,6 +64,7 @@ class DesktopMouseTool(ToolBase):
     name = "DesktopMouse"
     description = "Control the mouse: move, click, double-click, right-click, drag."
     aliases = ["Mouse", "MouseControl"]
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     parameters = {
         "action": {
             "type": "string",
@@ -126,6 +128,7 @@ class DesktopKeyboardTool(ToolBase):
     name = "DesktopKeyboard"
     description = "Type text or press keys on the keyboard."
     aliases = ["Keyboard", "TypeText", "PressKey"]
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     parameters = {
         "action": {"type": "string", "description": "Action: type, press, hotkey"},
         "text": {
@@ -160,6 +163,7 @@ class DesktopPositionTool(ToolBase):
     name = "DesktopPosition"
     description = "Get current mouse position, screen size, or locate an image on screen."
     aliases = ["MousePos", "ScreenSize"]
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     parameters = {
         "query": {
             "type": "string",
@@ -220,6 +224,7 @@ class DesktopWindowTool(ToolBase):
     name = "DesktopWindow"
     description = "List, focus, or manipulate desktop windows."
     aliases = ["Window", "Windows"]
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     parameters = {
         "action": {
             "type": "string",
@@ -287,6 +292,7 @@ class DesktopClipboardTool(ToolBase):
     name = "DesktopClipboard"
     description = "Read or write the system clipboard."
     aliases = ["Clipboard", "Copy", "Paste"]
+    permission_level = "NORMAL"  # matches the approval-hook table
     parameters = {
         "action": {
             "type": "string",

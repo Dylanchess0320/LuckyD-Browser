@@ -964,14 +964,21 @@ class CodingAgent:
     def _permission_mode_decision(self, tool, tool_name: str) -> tuple[str, str]:
         """Permission-mode gate for _execute_tool; evaluated BEFORE the approval hook.
 
+        The tool's permission level comes from the approval hook's table
+        (``resolve_permission_level`` — the single source of truth) instead
+        of the tool object's declared level: the two drifted before, letting
+        table-REQUIRES_APPROVAL tools (Bash, browser, git push, ...) run
+        pre-approved because their objects said NORMAL.
+
         Returns (decision, reason) where decision is one of:
           - "allow": the mode pre-approved the call; the approval hook is skipped.
           - "defer": the mode has no opinion; before_tool hooks (incl. approval) run.
           - "block": the mode denied the call; _execute_tool returns an error.
         """
         mode = self.permission_mode
-        level = getattr(tool, "permission_level", "NORMAL")
-        level = level.value.upper() if hasattr(level, "value") else str(level or "NORMAL").upper()
+        from core.approval_hook import resolve_permission_level
+
+        level = resolve_permission_level(tool_name, tool).value.upper()
         lname = (tool_name or "").lower()
 
         if level == "BLOCKED":
@@ -1045,17 +1052,14 @@ class CodingAgent:
         # Plan-approval gate: after ExitPlanMode, writes stay blocked until
         # the user approves and the agent calls ApprovePlan. Reads and plan
         # tools keep working so the plan can still be refined.
-        if tool_name not in ("EnterPlanMode", "ExitPlanMode", "ApprovePlan"):
+        if (tool_name or "").lower() not in ("enterplanmode", "exitplanmode", "approveplan"):
             try:
                 from tools.plan_tools import is_awaiting_approval
 
                 if is_awaiting_approval():
-                    level = getattr(tool, "permission_level", "NORMAL")
-                    level = (
-                        level.value.upper()
-                        if hasattr(level, "value")
-                        else str(level or "NORMAL").upper()
-                    )
+                    from core.approval_hook import resolve_permission_level
+
+                    level = resolve_permission_level(tool_name, tool).value.upper()
                     if level == "REQUIRES_APPROVAL":
                         return {
                             "role": "tool",

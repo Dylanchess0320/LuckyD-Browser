@@ -36,6 +36,7 @@ class GitStatus(ToolBase):
     name = "GitStatus"
     description = "Show git working tree status."
     aliases = ["gits", "status"]
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     parameters = {}
 
     async def execute(self) -> ToolOutput:
@@ -51,6 +52,7 @@ class GitDiff(ToolBase):
     name = "GitDiff"
     description = "Show git diff of changes."
     aliases = ["gitd", "diff"]
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     parameters = {
         "staged": {"type": "boolean", "description": "Show staged changes only"},
     }
@@ -73,6 +75,7 @@ class GitLog(ToolBase):
     name = "GitLog"
     description = "Show recent commit history."
     aliases = ["gitl", "log"]
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     parameters = {
         "count": {"type": "integer", "description": "Number of commits to show"},
     }
@@ -88,6 +91,7 @@ class GitCommit(ToolBase):
     name = "GitCommit"
     description = "Create a git commit with a message."
     aliases = ["gitc", "commit"]
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     parameters = {
         "message": {"type": "string", "description": "Commit message"},
     }
@@ -103,6 +107,7 @@ class GitAdd(ToolBase):
     name = "GitAdd"
     description = "Stage files for commit."
     aliases = ["gita", "add"]
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     parameters = {
         "files": {
             "type": "array",
@@ -127,6 +132,7 @@ class GitPush(ToolBase):
     name = "GitPush"
     description = "Push commits to remote."
     aliases = ["gitp", "push"]
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     parameters = {
         "branch": {"type": "string", "description": "Branch to push"},
     }
@@ -145,6 +151,7 @@ class GitBranch(ToolBase):
     name = "GitBranch"
     description = "List and manage git branches."
     aliases = ["gitb", "branch"]
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     parameters = {}
 
     async def execute(self) -> ToolOutput:
@@ -158,6 +165,7 @@ class GitPR(ToolBase):
     name = "GitPR"
     description = "Push current branch and create a DRAFT pull request on GitHub."
     aliases = ["pr"]
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     parameters = {
         "title": {"type": "string", "description": "PR title"},
         "body": {"type": "string", "description": "PR body/description"},

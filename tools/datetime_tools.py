@@ -16,6 +16,7 @@ class DateTimeTool(ToolBase):
     description = (
         "Get the current local date and time. Use instead of running 'date' or 'time' in a shell."
     )
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     aliases = ["Now", "CurrentTime"]
     parameters = {
         "format": {
@@ -34,6 +35,7 @@ class SleepTool(ToolBase):
     name = "Sleep"
     description = "Pause the agent for a specified number of seconds. Use for polling loops, rate limiting, or waiting for background processes."
     aliases = ["Wait", "Pause"]
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     parameters = {
         "seconds": {
             "type": "number",

@@ -94,14 +94,16 @@ class TestPermissionModes:
 
     async def test_bypass_permissions_allows_all_but_blocked(self, agent):
         agent.permission_mode = "bypassPermissions"
-        for level, expect_ok in [
-            ("ALWAYS_ALLOW", True),
-            ("NORMAL", True),
-            ("REQUIRES_APPROVAL", True),
-            ("BLOCKED", False),
+        # "Evil" is not in the approval table, so its object level is the
+        # resolver's fallback — exactly what a BLOCKED fake should test.
+        for name, level, expect_ok in [
+            ("Bash", "ALWAYS_ALLOW", True),
+            ("Bash", "NORMAL", True),
+            ("Bash", "REQUIRES_APPROVAL", True),
+            ("Evil", "BLOCKED", False),
         ]:
-            tool, result = await _run_tool(agent, "Bash", level)
-            assert tool.executed is expect_ok, level
+            tool, result = await _run_tool(agent, name, level)
+            assert tool.executed is expect_ok, (name, level)
             assert result["content"].startswith("Error") is not expect_ok
 
     async def test_bypass_permissions_skips_approval_hook(self, agent):

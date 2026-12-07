@@ -14,6 +14,7 @@ class BriefTool(ToolBase):
     name = "Brief"
     description = "Get a concise summary of a file, directory, or any text. Use for quick orientation on unfamiliar code."
     aliases = ["Summarize", "Overview"]
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     parameters = {
         "file_path": {"type": "string", "description": "Absolute path to a file to summarise."},
         "dir_path": {"type": "string", "description": "Absolute path to a directory to summarise."},

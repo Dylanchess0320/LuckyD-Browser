@@ -71,6 +71,7 @@ class SkillListTool(ToolBase):
     name = "SkillList"
     description = "List all available skills from the skills/ directory."
     aliases = ["ListSkills", "Skills"]
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     parameters = {}
 
     async def execute(self) -> ToolOutput:

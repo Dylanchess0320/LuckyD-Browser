@@ -235,11 +235,19 @@ _SCOPE_PREFIXES: tuple[tuple[str, str], ...] = (
 
 
 def scope_of(tool_name: str) -> str:
-    """Return the permission scope id for a tool name."""
-    if tool_name in _TOOL_SCOPE_OVERRIDES:
-        return _TOOL_SCOPE_OVERRIDES[tool_name]
+    """Return the permission scope id for a tool name.
+
+    Lookup is case-insensitive: tool names arrive from the model in any
+    case, but the override/prefix tables use PascalCase keys. ``bash`` and
+    ``Bash`` must resolve to the same scope, or a lowercased name silently
+    falls through to the "system" scope (whose default policy is allow).
+    """
+    lowered = (tool_name or "").lower()
+    for key, scope in _TOOL_SCOPE_OVERRIDES.items():
+        if key.lower() == lowered:
+            return scope
     for prefix, scope in _SCOPE_PREFIXES:
-        if tool_name.startswith(prefix):
+        if lowered.startswith(prefix.lower()):
             return scope
     return "system"
 
@@ -247,10 +255,11 @@ def scope_of(tool_name: str) -> str:
 def risk_of(tool_name: str) -> str:
     """low / medium / high — derived from the approval permission level."""
     try:
-        from core.approval_hook import _TOOL_PERMISSIONS
+        from core.approval_hook import lookup_permission
         from core.types import ToolPermissionLevel
 
-        level = _TOOL_PERMISSIONS.get(tool_name, ToolPermissionLevel.NORMAL)
+        # Case-insensitive so "bash" and "Bash" share a risk level.
+        level = lookup_permission(tool_name) or ToolPermissionLevel.NORMAL
     except Exception:
         return "medium"
     if level.name == "ALWAYS_ALLOW":
@@ -463,6 +472,10 @@ class TrustPolicy:
     def scope_policy(self, scope: str) -> str:
         return self._data.get("scopes", {}).get(scope, _DEFAULT_SCOPE_POLICIES.get(scope, "ask"))
 
+    def is_scope_policy_set(self, scope: str) -> bool:
+        """True when the user explicitly set this scope's policy (vs default)."""
+        return scope in self._data.get("scopes", {})
+
     def set_scope_policy(self, scope: str, policy: str) -> None:
         if scope not in SCOPES:
             raise ValueError(f"unknown scope: {scope}")
@@ -525,24 +538,25 @@ def host_of_url(url: str) -> str | None:
 def describe_decision(tool: str, args: dict[str, Any]) -> str:
     """One-line human summary of what a tool call would do (for approval UI)."""
     scope = scope_of(tool)
-    if tool == "BrowserNavigate":
+    lname = (tool or "").lower()
+    if lname == "browsernavigate":
         return f"Navigate to {args.get('url', '?')}"
-    if tool == "BrowserClick":
+    if lname == "browserclick":
         return f"Click {args.get('selector', '?')}"
-    if tool == "BrowserType":
+    if lname == "browsertype":
         text = str(args.get("text", ""))
         return f"Type into {args.get('selector', '?')}: {text[:60]!r}"
-    if tool in ("Bash", "PowerShell"):
+    if lname in ("bash", "powershell"):
         cmd = str(args.get("command", args.get("script", "")))
         return f"Run command: {cmd[:90]}"
-    if tool == "Write":
+    if lname == "write":
         return f"Write file {args.get('path', args.get('file', '?'))}"
-    if tool == "Edit":
+    if lname == "edit":
         return f"Edit file {args.get('path', args.get('file', '?'))}"
-    if tool in ("GitCommit",):
+    if lname == "gitcommit":
         return f"Git commit: {str(args.get('message', ''))[:80]}"
-    if tool == "GitPush":
+    if lname == "gitpush":
         return "Push commits to remote"
-    if tool == "DesktopMouse":
+    if lname == "desktopmouse":
         return f"Mouse {args.get('action', 'move')} at ({args.get('x', '?')}, {args.get('y', '?')})"
     return f"{tool} ({scope})"

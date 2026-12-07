@@ -30,6 +30,7 @@ def _resolve_path(file_path: str) -> Path:
 
 class LspDefinitionTool(ToolBase):
     name = "LspDefinition"
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     description = "Go to the definition of a symbol. Returns file, line, and definition text."
     aliases = ["GoToDef", "FindDef"]
     parameters = {
@@ -72,6 +73,7 @@ class LspDefinitionTool(ToolBase):
 
 class LspReferencesTool(ToolBase):
     name = "LspReferences"
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     description = (
         "Find all references to a symbol. Returns every file and line number that uses it."
     )
@@ -117,6 +119,7 @@ class LspReferencesTool(ToolBase):
 
 class LspHoverTool(ToolBase):
     name = "LspHover"
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     description = "Get type, docstring, and signature for a symbol at a given position."
     aliases = ["Hover", "TypeInfo"]
     parameters = {
@@ -158,6 +161,7 @@ class LspHoverTool(ToolBase):
 
 class LspRenameTool(ToolBase):
     name = "LspRename"
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     description = (
         "Safely rename a symbol across all files in the project using LSP reference finding."
     )
@@ -231,6 +235,7 @@ class LspRenameTool(ToolBase):
 
 class LspDocumentSymbolsTool(ToolBase):
     name = "LspDocumentSymbols"
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     description = (
         "Get the full symbol outline of a file — all classes, functions, methods, variables."
     )
@@ -269,6 +274,7 @@ class LspDocumentSymbolsTool(ToolBase):
 
 class LspWorkspaceSymbolsTool(ToolBase):
     name = "LspWorkspaceSymbols"
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     description = "Search for symbols across the entire project. Returns matches from all files."
     aliases = ["SearchSymbols", "FindSymbol"]
     parameters = {
@@ -319,6 +325,7 @@ class LspWorkspaceSymbolsTool(ToolBase):
 
 class LspImplementationTool(ToolBase):
     name = "LspImplementation"
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     description = "Find concrete implementations of an abstract method or interface."
     aliases = ["FindImpl", "Implementations"]
     parameters = {
@@ -384,6 +391,7 @@ class LspImplementationTool(ToolBase):
 
 class LspIncomingCallsTool(ToolBase):
     name = "LspIncomingCalls"
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     description = "Find everything that calls this function (who calls this)."
     aliases = ["Callers", "WhoCalls"]
     parameters = {
@@ -437,6 +445,7 @@ class LspIncomingCallsTool(ToolBase):
 
 class LspOutgoingCallsTool(ToolBase):
     name = "LspOutgoingCalls"
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     description = "Find every function called by this function (what this calls)."
     aliases = ["Callees", "WhatCalls"]
     parameters = {

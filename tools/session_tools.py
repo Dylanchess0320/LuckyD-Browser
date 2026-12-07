@@ -102,6 +102,7 @@ class TodoReadTool(ToolBase):
     name = "TodoRead"
     description = "Read the current session todo list. Shows what you're currently tracking."
     aliases = ["ShowTodos", "CheckTodos"]
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     parameters = {}
 
     async def execute(self) -> ToolOutput:
@@ -133,6 +134,7 @@ class ShellHistoryTool(ToolBase):
     description = (
         "Review shell commands (Bash + PowerShell) run during this session. Supports filtering."
     )
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     aliases = ["CmdHistory", "History"]
     parameters = {
         "last_n": {

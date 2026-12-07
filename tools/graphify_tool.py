@@ -53,6 +53,7 @@ class GraphifyTool(ToolBase):
         "info (graph stats)."
     )
     aliases = ["Graph", "DepGraph", "CodeGraph"]
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     timeout_sec = 65.0
     parameters = {
         "subcommand": {

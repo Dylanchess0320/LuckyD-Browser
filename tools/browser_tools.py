@@ -153,6 +153,7 @@ def _extract_text_from_html(html: str) -> str:
 
 class BrowserNavigateTool(ToolBase):
     name = "BrowserNavigate"
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     description = "Navigate the browser to a URL. Returns page title and summary of elements."
     aliases = ["Navigate", "GoTo"]
     parameters = {
@@ -207,6 +208,7 @@ class BrowserNavigateTool(ToolBase):
 
 class BrowserClickTool(ToolBase):
     name = "BrowserClick"
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     description = "Click an element on the page by CSS selector."
     aliases = ["Click"]
     parameters = {
@@ -232,6 +234,7 @@ class BrowserClickTool(ToolBase):
 
 class BrowserTypeTool(ToolBase):
     name = "BrowserType"
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     description = "Type text into an input field."
     aliases = ["Type"]
     parameters = {
@@ -260,6 +263,7 @@ class BrowserTypeTool(ToolBase):
 
 class BrowserSnapshotTool(ToolBase):
     name = "BrowserSnapshot"
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     description = (
         "Get a text snapshot of the current page (interactive elements, headings, links, etc.)."
     )
@@ -287,6 +291,7 @@ class BrowserSnapshotTool(ToolBase):
 
 class BrowserScreenshotTool(ToolBase):
     name = "BrowserScreenshot"
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     description = "Take a screenshot of the current page and save it to a file."
     aliases = ["Screenshot"]
     parameters = {
@@ -321,6 +326,7 @@ class BrowserScreenshotTool(ToolBase):
 
 class BrowserEvaluateTool(ToolBase):
     name = "BrowserEvaluate"
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     description = "Run JavaScript on the current page and return the result."
     aliases = ["Eval", "JS"]
     parameters = {
@@ -346,6 +352,7 @@ class BrowserEvaluateTool(ToolBase):
 
 class BrowserCloseTool(ToolBase):
     name = "BrowserClose"
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     description = "Close the browser session."
     aliases = ["CloseBrowser"]
     parameters = {}
@@ -373,6 +380,7 @@ class BrowserCloseTool(ToolBase):
 
 class OpenInBrowserTool(ToolBase):
     name = "OpenInBrowser"
+    permission_level = "NORMAL"  # matches the approval-hook table
     description = (
         "Open a URL in the user's default system browser (Chrome, Edge, etc.). "
         "Use this when the user wants to see a web page, watch a video, or interact "
@@ -398,6 +406,7 @@ class OpenInBrowserTool(ToolBase):
 
 class BrowserStateTool(ToolBase):
     name = "BrowserState"
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     description = (
         "Save or load persistent browser state (cookies, localStorage). "
         "Use 'save' to persist the current session, 'load' to restore a "
@@ -481,6 +490,7 @@ class BrowserStateTool(ToolBase):
 
 class BrowserEmulateTool(ToolBase):
     name = "BrowserEmulate"
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     description = (
         "Emulate a mobile device or set a custom viewport. "
         "Predefined devices include: 'iPhone 12', 'Pixel 5', 'iPad Pro', "
@@ -553,6 +563,7 @@ class BrowserEmulateTool(ToolBase):
 
 class BrowserInterceptTool(ToolBase):
     name = "BrowserIntercept"
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     description = (
         "Intercept network requests on the current page. "
         "Use 'list' to see recent intercepts, 'mock' to block/fake URLs, "
@@ -622,6 +633,7 @@ class BrowserInterceptTool(ToolBase):
 # ---------------------------------------------------------------------------
 class BrowserTraceTool(ToolBase):
     name = "BrowserTrace"
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     description = (
         "Start or stop browser tracing (records screenshots, network, and DOM "
         "snapshots for debugging). Use 'start' to begin, 'stop' to save the "
@@ -663,6 +675,7 @@ class BrowserTraceTool(ToolBase):
 # ---------------------------------------------------------------------------
 class BrowserToggleHeadlessTool(ToolBase):
     name = "BrowserToggleHeadless"
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     description = (
         "Toggle the browser between headless (invisible) and headed (visible) "
         "mode. Useful when you need to see the actual rendered page. Pass "
@@ -697,6 +710,7 @@ class BrowserToggleHeadlessTool(ToolBase):
 # ---------------------------------------------------------------------------
 class BrowserConsoleTool(ToolBase):
     name = "BrowserConsole"
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     description = (
         "Read or clear captured console messages and uncaught page errors from "
         "the active Playwright browser session."
@@ -819,6 +833,7 @@ def _discover_control_api(port: int = 0, token: str = "") -> tuple[str, str]:
 
 class BrowserControlTool(ToolBase):
     name = "BrowserControl"
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     description = (
         "Drive the user's LIVE LuckyD Browser desktop window via the local "
         "Browser Control API (127.0.0.1:9777). Supports reading open tabs, "

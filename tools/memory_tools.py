@@ -42,6 +42,7 @@ class MemoryRecall(ToolBase):
     name = "MemoryRecall"
     description = "Search your memory for relevant knowledge by text query."
     aliases = ["Recall", "RememberSearch", "FindMemory"]
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     parameters = {
         "query": {"type": "string", "description": "What to search for"},
         "limit": {"type": "integer", "description": "Max results (default: 5)"},
@@ -95,6 +96,7 @@ class MemorySummary(ToolBase):
     name = "MemorySummary"
     description = "Show a summary of your memory: count, clusters, recent additions."
     aliases = ["MemoryStats", "WhatDoYouKnow"]
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     parameters = {}
 
     async def execute(self) -> ToolOutput:

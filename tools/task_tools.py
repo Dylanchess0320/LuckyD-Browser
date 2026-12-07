@@ -42,6 +42,7 @@ class TaskCreateTool(ToolBase):
     name = "TaskCreate"
     description = "Create a new task and add it to the task list. Use for multi-step work, delegation, or breaking large goals into subtasks."
     aliases = ["NewTask", "AddTask"]
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     parameters = {
         "subject": {"type": "string", "description": "Short title for the task"},
         "description": {
@@ -98,6 +99,7 @@ class TaskUpdateTool(ToolBase):
     name = "TaskUpdate"
     description = "Update an existing task's status, subject, description, or output."
     aliases = ["UpdateTask", "SetTask"]
+    permission_level = "NORMAL"  # matches the approval-hook table
     parameters = {
         "task_id": {"type": "string", "description": "The ID of the task to update"},
         "status": {
@@ -163,6 +165,7 @@ class TaskGetTool(ToolBase):
     name = "TaskGet"
     description = "Retrieve full details of a single task by ID."
     aliases = ["GetTask"]
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     parameters = {
         "task_id": {"type": "string", "description": "The ID of the task to retrieve"},
     }
@@ -194,6 +197,7 @@ class TaskListTool(ToolBase):
     name = "TaskList"
     description = "List all tasks, optionally filtered by status or tag."
     aliases = ["ListTasks", "Tasks"]
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     parameters = {
         "status": {
             "type": "string",
@@ -240,6 +244,7 @@ class TaskStopTool(ToolBase):
     name = "TaskStop"
     description = "Cancel or delete a task."
     aliases = ["CancelTask", "DeleteTask"]
+    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
     parameters = {
         "task_id": {"type": "string", "description": "The ID of the task to stop"},
         "action": {

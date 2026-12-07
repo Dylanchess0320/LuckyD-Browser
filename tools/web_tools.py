@@ -140,6 +140,7 @@ class HttpTool(ToolBase):
     name = "Http"
     description = "Make an HTTP request to any URL. Supports GET, POST, PUT, PATCH, DELETE with JSON body and auth."
     aliases = ["Fetch", "Curl"]
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     parameters = {
         "method": {"type": "string", "description": "HTTP method (default: GET)"},
         "url": {"type": "string", "description": "Full URL including scheme (https://...)"},
@@ -244,6 +245,7 @@ class WebFetchTool(ToolBase):
     name = "WebFetch"
     description = "Fetch content from a URL and extract its text content."
     aliases = ["FetchWeb", "ReadUrl"]
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     parameters = {
         "url": {"type": "string", "description": "The URL to fetch"},
     }
@@ -301,6 +303,7 @@ class WebSearchTool(ToolBase):
     name = "WebSearch"
     description = "Search the web and get results. Uses DuckDuckGo's free API."
     aliases = ["Search"]
+    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
     parameters = {
         "query": {"type": "string", "description": "The search query"},
     }
