@@ -73,6 +73,9 @@ class BrowserApp:
         self._install_autofill()
         # In-page translation bridge rides the same QWebChannel.
         self._install_translate()
+        # Native pop-out video (PiP) bridge + overlay window owner.
+        self.pip_window = None
+        self._install_pip()
 
         # One harness backend for the whole app: the sidebar's harness mode,
         # the dashboard all share this supervisor.
@@ -159,13 +162,23 @@ class BrowserApp:
         return view.url().toString() if view is not None else ""
 
     def _install_autofill(self) -> None:
-        """QWebChannel + bridge for in-page login prompts (never fatal)."""
+        """QWebChannel + bridge for in-page login prompts (never fatal).
+
+        Registers the shared channel loader too: qwebchannel.js owns the
+        transport's single ``onmessage`` slot, so exactly ONE client may
+        call ``new QWebChannel`` per page — the loader publishes it as
+        ``window.__ldChannelReady`` for every bridge userscript.
+        """
         try:
             if not autofill_install(self.passwords, self._current_page_url, self.qapp):
                 return
             qwebchannel = ASSETS_DIR / "vendor" / "qwebchannel.js"
             self.scripts.add_persistent_script(
                 "qwebchannel", qwebchannel.read_text(encoding="utf-8")
+            )
+            loader = ASSETS_DIR / "vendor" / "ld_channel_loader.js"
+            self.scripts.add_persistent_script(
+                "ld-channel-loader", loader.read_text(encoding="utf-8")
             )
         except Exception as exc:
             print(f"[browser] autofill bridge not installed: {exc}")
@@ -188,6 +201,62 @@ class BrowserApp:
                 print("[browser] translate bridge not installed")
         except Exception as exc:
             print(f"[browser] translate bridge not installed: {exc}")
+
+    def _install_pip(self) -> None:
+        """Register the PiP (pop-out video) bridge (never fatal)."""
+        try:
+            from browser_core.autofill import channel as autofill_channel
+            from browser_core.pip_bridge import install as pip_install
+
+            chan = autofill_channel()
+            if chan is None:
+                return
+            if not pip_install(chan, self.open_pip_decision, self._notify_all):
+                print("[browser] pip bridge not installed")
+        except Exception as exc:
+            print(f"[browser] pip bridge not installed: {exc}")
+
+    def _notify_all(self, message: str) -> None:
+        """Toast every open window (refusals, open failures)."""
+        for win in list(self.windows):
+            with contextlib.suppress(Exception):
+                win.toasts.show(str(message), kind="warn")
+
+    def open_pip_decision(self, decision: dict) -> bool:
+        """Open (or replace) the pop-out overlay for a classify decision."""
+        try:
+            from browser_ui.pip_window import PipWindow
+
+            if self.pip_window is None:
+                self.pip_window = PipWindow(self.profile)
+            return bool(self.pip_window.open_media(decision))
+        except Exception as exc:
+            print(f"[browser] pop-out failed: {exc}")
+            return False
+
+    def open_pip_url(self, url: str) -> bool:
+        """Context-menu entry: classify a direct media URL and pop it out.
+
+        Refusals toast honestly instead of opening a broken window.
+        """
+        from browser_core.pip import classify_media
+
+        decision = classify_media(str(url or ""), "")
+        if decision.get("kind") == "refuse":
+            self._notify_all(str(decision.get("reason") or "This video can't be popped out."))
+            return False
+        return self.open_pip_decision(decision)
+
+    def pip_state(self) -> dict:
+        """State of the pop-out window for GET /pip/state."""
+        window = self.pip_window
+        if window is None:
+            return {"open": False, "kind": "", "url": ""}
+        try:
+            return window.state()
+        except RuntimeError:
+            self.pip_window = None
+            return {"open": False, "kind": "", "url": ""}
 
     def open_passwords_dialog(self) -> bool:
         """LuckyD Passwords manager (list/add/edit/delete/fill).

@@ -923,6 +923,14 @@ class WebView(QWebEngineView):
             menu.addSeparator()
 
         if media_url.isValid() and not media_url.isEmpty():
+            if str(media_url.scheme()) in ("http", "https", "data"):
+                # Native pop-out (PiP): only schemes that can be re-embedded
+                # get the entry; blob:/MSE media classifies as refuse on the
+                # Python side, so the pill (userscript) handles those pages.
+                menu.addAction(
+                    "Pop Out Video",
+                    lambda: self._mw._app.open_pip_url(media_url.toString()),
+                )
             menu.addAction(
                 "Open Media in New Tab",
                 lambda: self._mw.open_in_new_tab(media_url),

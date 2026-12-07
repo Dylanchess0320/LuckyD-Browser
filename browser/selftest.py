@@ -1,7 +1,7 @@
 """Automated functional smoke test for LuckyD Browser (dev tool, not shipped).
 
 Launches the real app, drives it with timers, prints PASS/FAIL per check,
-and exits non-zero if any check fails. Currently runs 129 checks.
+and exits non-zero if any check fails. Currently runs 132 checks.
 
 Run:  python browser/selftest.py
 """
@@ -486,6 +486,42 @@ check(
     and "__luckydTranslateNow" in _tss.code,
 )
 
+# Pop-out video (essentials round, item 1b): classification honesty.
+# documentPictureInPicture is NOT exposed by QtWebEngine (probed live,
+# qa-logs/probe_pip.py), so PiP is the native overlay re-embedding the
+# video: direct URLs play, YouTube watch pages map to /embed/, other
+# blob streams refuse with a user-facing reason.
+from browser_core.pip import classify_media
+
+_direct = classify_media("https://cdn.example.com/clip.webm", "https://x.example", 12.5)
+_emb = classify_media(
+    "blob:https://www.youtube.com/uuid",
+    "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    42.0,
+)
+_refuse = classify_media("blob:https://vimeo.com/uuid", "https://vimeo.com/12345", 5)
+check(
+    "pip classify direct/embed/refuse",
+    _direct["kind"] == "direct"
+    and _direct["start"] == 12.5
+    and _emb["kind"] == "embed"
+    and "dQw4w9WgXcQ" in _emb["url"]
+    and "blob" not in _emb["url"]
+    and _refuse["kind"] == "refuse"
+    and "media-source" in _refuse["reason"],
+    f"{_direct['kind']}/{_emb['kind']}/{_refuse['kind']}",
+)
+
+_ps = BASE / "assets" / "userscripts" / "pip-offer.user.js"
+_pss = parse_userscript(_ps.read_text(encoding="utf-8"), _ps, builtin=True)
+check(
+    "pip userscript parses",
+    _pss.name == "LuckyD Pop-out Video"
+    and _pss.run_at == "document-end"
+    and "__luckydPopOutNow" in _pss.code
+    and "pipOpened" in _pss.code,
+)
+
 
 def _api_checks(port: int) -> None:
     """Hit the live Browser Control API from a worker thread (GUI stays free)."""
@@ -814,6 +850,21 @@ def _api_checks(port: int) -> None:
         )
     except Exception as exc:
         API_RESULTS.append(("translate status endpoint", False, str(exc)))
+
+    # Pop-out video window state: the overlay is closed at this point in
+    # the run; the full open/play/survive chain is repro_pip_live.py.
+    try:
+        ps = get("/pip/state")
+        pip = ps.get("pip", {})
+        API_RESULTS.append(
+            (
+                "pip state endpoint",
+                pip.get("open") is False and pip.get("kind") == "",
+                str(pip.get("open")),
+            )
+        )
+    except Exception as exc:
+        API_RESULTS.append(("pip state endpoint", False, str(exc)))
 
 
 app = BrowserApp(sys.argv)

@@ -128,10 +128,15 @@
     translated = false;
   }
 
-  new QWebChannel(qt.webChannelTransport, (channel) => {
-    const bridge = channel.objects.ltranslate;
-    if (!bridge) return;
-    window.__luckydBridge = bridge;
+  // The shared channel client (assets/vendor/ld_channel_loader.js):
+  // only one QWebChannel may connect per page — every bridge userscript
+  // awaits the loader's promise instead of opening its own connection.
+  (window.__ldChannelReady ? window.__ldChannelReady : Promise.resolve(null))
+    .then((channel) => {
+      if (!channel) return;
+      const bridge = channel.objects.ltranslate;
+      if (!bridge) return;
+      window.__luckydBridge = bridge;
 
     bridge.pageTranslated.connect((token, jsonList) => {
       if (token !== TOKEN) return;

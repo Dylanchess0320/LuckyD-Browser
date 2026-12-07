@@ -252,6 +252,14 @@ _ROUTES = (
         "POST /translate/page",
         "translate the ACTIVE tab's visible texts in place (the built-in pipeline)",
     ),
+    (
+        "GET  /pip/state",
+        "pop-out video window state: open?, kind, url (JSON)",
+    ),
+    (
+        "POST /pip/pop",
+        'pop out the ACTIVE tab\'s video {"url": "…" (optional — defaults to the page\'s first video)}',
+    ),
     ("GET  /network", "network monitor page (live request log of the active tab)"),
     ("GET  /network/events?since=N", "incremental request rows (JSON)"),
     ("GET  /network/har", "download the capture as HAR 1.2"),
@@ -711,6 +719,12 @@ def make_handler(
                             400, {"ok": False, "error": "translate not supported by backend"}
                         )
                     return self._ok(translate=backend.translate_status())
+                if path == "/pip/state":
+                    if not hasattr(backend, "pip_state"):
+                        return self._send(
+                            400, {"ok": False, "error": "pip not supported by backend"}
+                        )
+                    return self._ok(pip=backend.pip_state())
                 if path == "/network":
                     return self._send_html(netmon_html())
                 if path == "/network/events":
@@ -1026,6 +1040,15 @@ def make_handler(
                             400, {"ok": False, "error": "translate not supported by backend"}
                         )
                     result = backend.translate_page()
+                    if result.get("state") != "ok":
+                        return self._send(400, {"ok": False, **result})
+                    return self._ok(**result)
+                if path == "/pip/pop":
+                    if not hasattr(backend, "pip_pop"):
+                        return self._send(
+                            400, {"ok": False, "error": "pip not supported by backend"}
+                        )
+                    result = backend.pip_pop(str(body.get("url", "") or ""))
                     if result.get("state") != "ok":
                         return self._send(400, {"ok": False, **result})
                     return self._ok(**result)
@@ -1504,6 +1527,67 @@ class QtBrowserBackend:
                 "state": "error",
                 "error": "translate pipeline unavailable on this page "
                 "(needs an http(s) page with the LuckyD bridge)",
+            }
+        return {"state": "ok", "started": started}
+
+    # ── pop-out video (/pip/*) ──────────────────────────────────────
+
+    def pip_state(self) -> dict:
+        """Overlay state for GET /pip/state (GUI thread read + probe)."""
+
+        def _do():
+            state = self._app.pip_state()
+            window = getattr(self._app, "pip_window", None)
+            if state.get("open") and window is not None:
+                with contextlib.suppress(Exception):
+                    state["playing"] = bool(
+                        window.eval_js(
+                            "(function(){var v=document.getElementById('v');"
+                            "return v ? !v.paused : false})()"
+                        )
+                    )
+            return state
+
+        with contextlib.suppress(Exception):
+            return self._invoker.run(_do)
+        return {"open": False, "kind": "", "url": ""}
+
+    def pip_pop(self, url: str = "") -> dict:
+        """POST /pip/pop: direct URL, or the active tab's first video."""
+        if url:
+            from browser_core.pip import classify_media
+
+            decision = classify_media(url, "")
+            decision["title"] = "Pop-out video"
+
+            def _do():
+                return bool(self._app.open_pip_decision(decision))
+
+            opened = self._invoker.run(_do)
+            if not opened:
+                return {"state": "error", "error": str(decision.get("reason") or "couldn't open")}
+            return {"state": "ok", "kind": decision.get("kind"), "url": decision.get("url")}
+
+        js = (
+            "(typeof window.__luckydPopOutNow === 'function'"
+            " ? String(window.__luckydPopOutNow()) : '')"
+        )
+
+        def _do():
+            view = self._view()
+            if not str(view.url().toString()).startswith(("http://", "https://")):
+                return ""
+            return str(self.run_js(js, timeout=6.0) or "")
+
+        try:
+            started = self._invoker.run(_do)
+        except Exception as exc:
+            return {"state": "error", "error": str(exc)}
+        if not started:
+            return {
+                "state": "error",
+                "error": "no pop-out candidate on this page (needs an http(s) "
+                "page with a visible video and the LuckyD bridge)",
             }
         return {"state": "ok", "started": started}
 

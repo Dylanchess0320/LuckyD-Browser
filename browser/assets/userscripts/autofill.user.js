@@ -105,21 +105,27 @@
     }
   }
 
-  new QWebChannel(qt.webChannelTransport, channel => {
-    bridge = channel.objects.autofill;
-    if (!bridge) return;
-    bridge.loginsReady.connect((token, payload) => {
-      if (token !== TOKEN) return;  // token-gated: ignore other pages' data
-      try { entries = JSON.parse(payload) || []; } catch (e) { entries = []; }
-      if (entries.length) render();
+  // The shared channel client (assets/vendor/ld_channel_loader.js) —
+  // qwebchannel.js owns the transport's single onmessage slot, so only
+  // ONE QWebChannel may connect per page; every bridge userscript awaits
+  // the loader's promise instead of opening its own connection.
+  (window.__ldChannelReady ? window.__ldChannelReady : Promise.resolve(null))
+    .then(channel => {
+      if (!channel) return;
+      bridge = channel.objects.autofill;
+      if (!bridge) return;
+      bridge.loginsReady.connect((token, payload) => {
+        if (token !== TOKEN) return;  // token-gated: ignore other pages' data
+        try { entries = JSON.parse(payload) || []; } catch (e) { entries = []; }
+        if (entries.length) render();
+      });
+      bridge.fillReady.connect((token, username, password) => {
+        if (token !== TOKEN) return;
+        if (fillForm(username, password)) {
+          const b = document.getElementById('luckyd-autofill-bar');
+          if (b) b.remove();
+        }
+      });
+      bridge.requestLogins(location.hostname, TOKEN);
     });
-    bridge.fillReady.connect((token, username, password) => {
-      if (token !== TOKEN) return;
-      if (fillForm(username, password)) {
-        const b = document.getElementById('luckyd-autofill-bar');
-        if (b) b.remove();
-      }
-    });
-    bridge.requestLogins(location.hostname, TOKEN);
-  });
 })();
