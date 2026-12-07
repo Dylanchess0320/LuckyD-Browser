@@ -178,6 +178,105 @@ class TestCircuitBreaker:
         assert ag._no_tool_call_turns == 0
 
 
+class TestFailClosedApproval:
+    """S4: a failing approval gate must BLOCK, not allow.
+
+    before_tool hook exceptions used to print-and-continue, so a crashing
+    approval hook silently became an implicit "yes" — the tool executed
+    with no approval. The plan-approval gate had the same fail-open hole:
+    an is_awaiting_approval() error silently skipped the gate.
+    """
+
+    class _BrokenApprovalHook:
+        name = "approval"
+
+        def __call__(self, tool_name, tool_args, ctx):
+            raise RuntimeError("approval hook exploded")
+
+    class _BrokenTelemetryHook:
+        name = "telemetry"
+
+        def __call__(self, tool_name, tool_args, ctx):
+            raise RuntimeError("telemetry hook exploded")
+
+    @pytest.fixture()
+    def agent(self):
+        ag = _make_agent()
+        saved_before = list(ag.hooks.before_tool)
+        saved_after = list(ag.hooks.after_tool)
+        ag.hooks.before_tool = []
+        ag.hooks.after_tool = []
+        yield ag
+        ag.hooks.before_tool = saved_before
+        ag.hooks.after_tool = saved_after
+
+    @staticmethod
+    def _instrument_bash(monkeypatch):
+        """Replace the REAL BashTool.execute with a recorder."""
+        from tools.bash_tool import BashTool
+        from tools.base import ToolOutput
+
+        ran = []
+
+        async def fake_execute(self, **kwargs):
+            ran.append(kwargs)
+            return ToolOutput(text="bash output")
+
+        monkeypatch.setattr(BashTool, "execute", fake_execute)
+        return ran
+
+    @pytest.mark.asyncio
+    async def test_broken_approval_hook_blocks_the_call(self, agent, monkeypatch):
+        ran = self._instrument_bash(monkeypatch)
+        agent.hooks.before_tool.append(self._BrokenApprovalHook())
+        result = await agent._execute_tool("Bash", {"_id": "c1", "command": "echo hi"})
+        assert result["content"].startswith("Error: approval hook failed")
+        assert "fail closed" in result["content"]
+        assert ran == []  # the command never ran
+
+    @pytest.mark.asyncio
+    async def test_broken_approval_hook_blocks_lowercase_tool_too(self, agent, monkeypatch):
+        ran = self._instrument_bash(monkeypatch)
+        agent.hooks.before_tool.append(self._BrokenApprovalHook())
+        result = await agent._execute_tool("bash", {"_id": "c2", "command": "echo hi"})
+        assert result["content"].startswith("Error: approval hook failed")
+        assert ran == []
+
+    @pytest.mark.asyncio
+    async def test_broken_non_approval_hook_stays_fail_open(self, agent, monkeypatch):
+        """Non-gating hooks keep the print-and-continue behavior."""
+        ran = self._instrument_bash(monkeypatch)
+        agent.hooks.before_tool.append(self._BrokenTelemetryHook())
+        result = await agent._execute_tool("Bash", {"_id": "c3", "command": "echo hi"})
+        assert "bash output" in result["content"]
+        assert len(ran) == 1  # execution continued past the broken hook
+
+    @pytest.mark.asyncio
+    async def test_plan_approval_gate_fails_closed_on_state_errors(self, agent, monkeypatch):
+        import tools.plan_tools as plans
+
+        ran = self._instrument_bash(monkeypatch)
+
+        def boom():
+            raise RuntimeError("plan state unavailable")
+
+        monkeypatch.setattr(plans, "is_awaiting_approval", boom)
+        result = await agent._execute_tool("Bash", {"_id": "c4", "command": "echo hi"})
+        assert "awaiting user approval" in result["content"]
+        assert result["content"].startswith("Error")
+        assert ran == []
+
+    @pytest.mark.asyncio
+    async def test_plan_approval_gate_open_when_state_verifiable(self, agent, monkeypatch):
+        import tools.plan_tools as plans
+
+        ran = self._instrument_bash(monkeypatch)
+        monkeypatch.setattr(plans, "is_awaiting_approval", lambda: False)
+        result = await agent._execute_tool("Bash", {"_id": "c5", "command": "echo hi"})
+        assert "bash output" in result["content"]
+        assert len(ran) == 1
+
+
 class TestHintDedupe:
     @pytest.mark.asyncio
     async def test_single_hint_per_turn(self):

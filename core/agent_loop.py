@@ -1056,22 +1056,28 @@ class CodingAgent:
             try:
                 from tools.plan_tools import is_awaiting_approval
 
-                if is_awaiting_approval():
+                awaiting = bool(is_awaiting_approval())
+            except Exception:
+                # Fail closed: if the plan-approval state cannot be verified,
+                # the gate must not silently open.
+                awaiting = True
+            if awaiting:
+                try:
                     from core.approval_hook import resolve_permission_level
 
                     level = resolve_permission_level(tool_name, tool).value.upper()
-                    if level == "REQUIRES_APPROVAL":
-                        return {
-                            "role": "tool",
-                            "tool_call_id": call_id,
-                            "content": (
-                                f"Error: Tool '{tool_name}' blocked: a proposed plan "
-                                "is awaiting user approval. Call ApprovePlan once the "
-                                "user accepts the plan."
-                            ),
-                        }
-            except Exception:
-                pass
+                except Exception:
+                    level = "REQUIRES_APPROVAL"  # fail closed on lookup errors too
+                if level == "REQUIRES_APPROVAL":
+                    return {
+                        "role": "tool",
+                        "tool_call_id": call_id,
+                        "content": (
+                            f"Error: Tool '{tool_name}' blocked: a proposed plan "
+                            "is awaiting user approval. Call ApprovePlan once the "
+                            "user accepts the plan."
+                        ),
+                    }
 
         # Permission-mode gate (9.7): enforced BEFORE the approval hook.
         # "allow" pre-approves the call (the approval hook is skipped, other
@@ -1099,6 +1105,17 @@ class CodingAgent:
                 if result is not None:
                     return result  # Hook intercepted/blocked the tool
             except Exception as e:
+                if self._is_approval_hook(hook):
+                    # Fail closed: a broken approval gate must never become
+                    # an implicit "yes". Block the call and say why.
+                    return {
+                        "role": "tool",
+                        "tool_call_id": call_id,
+                        "content": (
+                            f"Error: approval hook failed for '{tool_name}' "
+                            f"({e}); tool execution blocked (fail closed)."
+                        ),
+                    }
                 print(f"\n  [HOOK ERR] before_tool hook failed: {e}")
 
         self._record_tool_use(tool)
