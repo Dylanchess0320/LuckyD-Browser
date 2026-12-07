@@ -54,7 +54,7 @@ class TestScopes:
     def test_risk_levels(self):
         assert trust.risk_of("Read") == "low"  # ALWAYS_ALLOW
         assert trust.risk_of("Bash") == "high"  # REQUIRES_APPROVAL
-        assert trust.risk_of("Edit") == "medium"  # NORMAL
+        assert trust.risk_of("Edit") == "high"  # REQUIRES_APPROVAL (was NORMAL)
 
 
 # ── redaction ─────────────────────────────────────────────────────────────
@@ -70,13 +70,37 @@ class TestRedaction:
         out = trust.redact_args({"config": {"password": "hunter2"}})
         assert out["config"]["password"] == "***"
 
+    def test_secrets_inside_lists_and_tuples_are_masked(self):
+        # S7 regression: only str/dict values were handled, so a secret
+        # inside a list arg reached the audit log unredacted. A secret-
+        # looking key masks every string item under it (conservative).
+        out = trust.redact_args({"tokens": ["sk-live-123", "public"]})
+        assert out["tokens"] == ["***", "***"]
+        # non-secret keys pass sequences through untouched (type preserved)
+        out2 = trust.redact_args({"files": ["a.py", "b.py"], "plain": (1, 2)})
+        assert out2["files"] == ["a.py", "b.py"]
+        assert out2["plain"] == (1, 2)
+        assert isinstance(out2["plain"], tuple)
+        assert isinstance(out2["files"], list)
+
+    def test_nested_structures_inside_sequences(self):
+        out = trust.redact_args(
+            {"headers": [{"authorization": "Bearer xyz"}, {"ok": "v"}], "pairs": ({"token": "t"},)}
+        )
+        assert out["headers"][0]["authorization"] == "***"
+        assert out["headers"][1]["ok"] == "v"
+        assert out["pairs"][0]["token"] == "***"
+
     def test_long_values_truncated(self):
         out = trust.redact_args({"text": "x" * 600})
         assert len(out["text"]) < 600 and "chars" in out["text"]
 
-    def test_private_keys_dropped(self):
+    def test_private_keys_preserved_but_redacted(self):
+        # S7: _-prefixed keys used to be dropped entirely (lossy); they are
+        # now kept with the value masked.
         out = trust.redact_args({"_id": "abc", "url": "https://x.com"})
-        assert "_id" not in out
+        assert out["_id"] == "***"
+        assert out["url"] == "https://x.com"
 
 
 # ── audit log ─────────────────────────────────────────────────────────────
