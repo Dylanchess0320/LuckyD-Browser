@@ -10,6 +10,26 @@ from dataclasses import dataclass, field
 # ── Configuration ────────────────────────────────────────────────────
 
 
+def _env_float(name: str, default: float) -> float:
+    """Parse a float env var, falling back to the default on bad values.
+
+    A typo like CODING_AGENT_TEMP=high must not crash startup with a
+    ValueError; the documented default is the honest fallback.
+    """
+    try:
+        return float(os.environ.get(name, str(default)))
+    except (TypeError, ValueError):
+        return default
+
+
+def _env_int(name: str, default: int) -> int:
+    """Parse an int env var, falling back to the default on bad values."""
+    try:
+        return int(os.environ.get(name, str(default)))
+    except (TypeError, ValueError):
+        return default
+
+
 @dataclass
 class LLMConfig:
     api_key: str = ""
@@ -32,8 +52,8 @@ class LLMConfig:
                 base_url=os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1"),
                 model=os.environ.get("OPENAI_MODEL", "gpt-4o"),
                 provider="openai",
-                temperature=float(os.environ.get("CODING_AGENT_TEMP", "0.0")),
-                max_tokens=int(os.environ.get("CODING_AGENT_MAX_TOKENS", "8192")),
+                temperature=_env_float("CODING_AGENT_TEMP", 0.0),
+                max_tokens=_env_int("CODING_AGENT_MAX_TOKENS", 8192),
             )
         if explicit == "anthropic" or (not explicit and os.environ.get("ANTHROPIC_API_KEY")):
             return cls(
@@ -41,8 +61,8 @@ class LLMConfig:
                 base_url=os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com/v1"),
                 model=os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-4-20250514"),
                 provider="anthropic",
-                temperature=float(os.environ.get("CODING_AGENT_TEMP", "0.0")),
-                max_tokens=int(os.environ.get("CODING_AGENT_MAX_TOKENS", "8192")),
+                temperature=_env_float("CODING_AGENT_TEMP", 0.0),
+                max_tokens=_env_int("CODING_AGENT_MAX_TOKENS", 8192),
             )
         if (
             explicit == "google"
@@ -56,16 +76,16 @@ class LLMConfig:
                 ),
                 model=os.environ.get("GOOGLE_MODEL", "gemini-2.5-flash"),
                 provider="google",
-                temperature=float(os.environ.get("CODING_AGENT_TEMP", "0.0")),
-                max_tokens=int(os.environ.get("CODING_AGENT_MAX_TOKENS", "8192")),
+                temperature=_env_float("CODING_AGENT_TEMP", 0.0),
+                max_tokens=_env_int("CODING_AGENT_MAX_TOKENS", 8192),
             )
         if explicit == "ollama" or (not explicit and os.environ.get("OLLAMA_MODEL")):
             return cls(
                 base_url=os.environ.get("OLLAMA_HOST", "http://localhost:11434"),
                 model=os.environ.get("OLLAMA_MODEL", "codellama"),
                 provider="ollama",
-                temperature=float(os.environ.get("CODING_AGENT_TEMP", "0.0")),
-                max_tokens=int(os.environ.get("CODING_AGENT_MAX_TOKENS", "8192")),
+                temperature=_env_float("CODING_AGENT_TEMP", 0.0),
+                max_tokens=_env_int("CODING_AGENT_MAX_TOKENS", 8192),
             )
         if explicit == "zai" or (not explicit and os.environ.get("ZAI_API_KEY")):
             return cls(
@@ -73,8 +93,8 @@ class LLMConfig:
                 base_url=os.environ.get("ZAI_BASE_URL", "https://api.z.ai/api/paas/v4"),
                 model=os.environ.get("ZAI_MODEL", "glm-4.5"),
                 provider="zai",
-                temperature=float(os.environ.get("CODING_AGENT_TEMP", "0.0")),
-                max_tokens=int(os.environ.get("CODING_AGENT_MAX_TOKENS", "8192")),
+                temperature=_env_float("CODING_AGENT_TEMP", 0.0),
+                max_tokens=_env_int("CODING_AGENT_MAX_TOKENS", 8192),
             )
         if explicit == "openrouter" or (not explicit and os.environ.get("OPENROUTER_API_KEY")):
             return cls(
@@ -82,8 +102,8 @@ class LLMConfig:
                 base_url=os.environ.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
                 model=os.environ.get("OPENROUTER_MODEL", "deepseek/deepseek-chat-v3.1"),
                 provider="openrouter",
-                temperature=float(os.environ.get("CODING_AGENT_TEMP", "0.0")),
-                max_tokens=int(os.environ.get("CODING_AGENT_MAX_TOKENS", "8192")),
+                temperature=_env_float("CODING_AGENT_TEMP", 0.0),
+                max_tokens=_env_int("CODING_AGENT_MAX_TOKENS", 8192),
             )
         if explicit == "clinepass" or (not explicit and os.environ.get("CLINEPASS_API_KEY")):
             from core.providers import resolve_provider_config
@@ -94,8 +114,8 @@ class LLMConfig:
                 base_url=str(cfg["base_url"]),
                 model=str(cfg["model"]),
                 provider="clinepass",
-                temperature=float(os.environ.get("CODING_AGENT_TEMP", "0.0")),
-                max_tokens=int(os.environ.get("CODING_AGENT_MAX_TOKENS", "8192")),
+                temperature=_env_float("CODING_AGENT_TEMP", 0.0),
+                max_tokens=_env_int("CODING_AGENT_MAX_TOKENS", 8192),
             )
         if explicit == "cline-usage" or explicit == "cline":
             from core.providers import resolve_provider_config
@@ -106,8 +126,8 @@ class LLMConfig:
                 base_url=str(cfg["base_url"]),
                 model=str(cfg["model"]),
                 provider="cline-usage",
-                temperature=float(os.environ.get("CODING_AGENT_TEMP", "0.0")),
-                max_tokens=int(os.environ.get("CODING_AGENT_MAX_TOKENS", "8192")),
+                temperature=_env_float("CODING_AGENT_TEMP", 0.0),
+                max_tokens=_env_int("CODING_AGENT_MAX_TOKENS", 8192),
             )
 
         if explicit == "minimax" or (not explicit and os.environ.get("MINIMAX_API_KEY")):
@@ -116,8 +136,8 @@ class LLMConfig:
                 base_url=os.environ.get("MINIMAX_BASE_URL", "https://api.minimax.io/anthropic"),
                 model=os.environ.get("MINIMAX_MODEL", "MiniMax-M3"),
                 provider="minimax",
-                temperature=float(os.environ.get("CODING_AGENT_TEMP", "0.0")),
-                max_tokens=int(os.environ.get("CODING_AGENT_MAX_TOKENS", "8192")),
+                temperature=_env_float("CODING_AGENT_TEMP", 0.0),
+                max_tokens=_env_int("CODING_AGENT_MAX_TOKENS", 8192),
             )
 
         # OpenCode Zen / Go sit last among the keyed branches so adding them
@@ -140,8 +160,8 @@ class LLMConfig:
                 base_url=str(cfg["base_url"]),
                 model=str(cfg["model"]),
                 provider=str(cfg["provider"]),
-                temperature=float(os.environ.get("CODING_AGENT_TEMP", "0.0")),
-                max_tokens=int(os.environ.get("CODING_AGENT_MAX_TOKENS", "8192")),
+                temperature=_env_float("CODING_AGENT_TEMP", 0.0),
+                max_tokens=_env_int("CODING_AGENT_MAX_TOKENS", 8192),
             )
 
         # Fallback: DeepSeek (original default)
@@ -194,6 +214,9 @@ MODEL_COSTS: dict[str, dict[str, float]] = {
     "deepseek-v4": {"input": 0.27, "output": 1.10},
     "deepseek-v4-flash": {"input": 0.27, "output": 1.10},
     "deepseek-v4-pro": {"input": 0.55, "output": 2.19},
+    # V4.1 Flash official off-peak rates, verified 2026-12-07: $0.15/1M
+    # input, $0.60/1M output, $0.003/1M cache hits (peak hours are 2x).
+    "deepseek-v4.1-flash": {"input": 0.15, "output": 0.60, "cached_input": 0.003},
     # OpenRouter free-tier models ($0 marginal cost). (The OpenCode Zen
     # "-free" ids died with the Zen gateway in 9.8.)
     "nvidia/nemotron-3-ultra-550b-a55b:free": {"input": 0.0, "output": 0.0},
@@ -213,6 +236,11 @@ MODEL_COSTS: dict[str, dict[str, float]] = {
     "gemma-4-26b-a4b-it": {"input": 0.0, "output": 0.0},  # free-tier preview
     # OpenAI
     "gpt-6-sol": {"input": 2.50, "output": 10.00},
+    # The 6.1 refresh of the same tier: catalogs list openai/gpt-6.1-sol
+    # (the basename fallback prices the full id), the default-model
+    # plumbing still uses the bare gpt-6-sol — price both identically so
+    # neither id reports free by drift.
+    "gpt-6.1-sol": {"input": 2.50, "output": 10.00},
     "gpt-4o": {"input": 2.50, "output": 10.00},
     "gpt-4o-mini": {"input": 0.15, "output": 0.60},
     "gpt-4-turbo": {"input": 10.00, "output": 30.00},
