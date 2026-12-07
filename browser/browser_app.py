@@ -79,6 +79,16 @@ class BrowserApp:
         self._install_pip()
         # Quick notes (SQLite in the user data dir; no cloud).
         self.notes = NotesStore()
+        # Detached agent runs: subprocesses owned by the APP (not tabs),
+        # so closing the /runs tab never kills a running job. A poll
+        # timer toasts completion.
+        from browser_core.detached_runs import get_run_manager
+
+        self.detached = get_run_manager()
+        self._detached_timer = QTimer(self.qapp)
+        self._detached_timer.setInterval(2500)
+        self._detached_timer.timeout.connect(self._poll_detached_runs)
+        self._detached_timer.start()
 
         # One harness backend for the whole app: the sidebar's harness mode,
         # the dashboard all share this supervisor.
@@ -224,6 +234,23 @@ class BrowserApp:
         for win in list(self.windows):
             with contextlib.suppress(Exception):
                 win.toasts.show(str(message), kind="warn")
+
+    def _poll_detached_runs(self) -> None:
+        """Toast the moment a detached agent run completes (GUI timer)."""
+        try:
+            for run in self.detached.poll():
+                name = str(run.get("name") or run.get("id") or "run")
+                status = str(run.get("status") or "finished")
+                exit_code = run.get("exit")
+                detail = f"exit {exit_code}" if isinstance(exit_code, int) else status
+                for win in list(self.windows):
+                    with contextlib.suppress(Exception):
+                        win.toasts.show(
+                            f"Detached run “{name}” finished ({detail}).",
+                            kind="ok" if status == "done" else "warn",
+                        )
+        except Exception:
+            pass  # the poll timer must never break the GUI loop
 
     def open_pip_decision(self, decision: dict) -> bool:
         """Open (or replace) the pop-out overlay for a classify decision."""

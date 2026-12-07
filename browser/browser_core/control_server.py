@@ -62,6 +62,7 @@ from browser_core.agent import (
 )
 from browser_core.chat_page import chat_html
 from browser_core.dashboard import dashboard_html, netmon_html
+from browser_core.detached_runs import get_run_manager
 from browser_core.extract import build_messages, parse_json_loose
 from browser_core.hub_cards import CardStore, card_from_watch_change, cards_state
 from browser_core.hub_memory import HandoffStore, handoff_state
@@ -82,6 +83,7 @@ from browser_core.luckyd_services import (
     puck_state,
 )
 from browser_core.netmon import NetMonitor, to_har
+from browser_core.runs_page import runs_html
 from browser_core.setup_page import setup_html
 from browser_core.terminal_page import STATIC_DIR, mesh_html, terminal_html
 from browser_core.terminal_server import mesh_doctor
@@ -269,6 +271,20 @@ _ROUTES = (
     ("POST /notes/delete", '{"id": N} — delete one note'),
     ("POST /notes/manage", "open the LuckyD Notes panel (create/edit/delete/search)"),
     ("GET  /notes/page", "dashboard opener: opens the notes panel"),
+    (
+        "GET  /runs",
+        "detached agent runs (status, exit, timestamps — JSON) — survive tab close",
+    ),
+    (
+        "POST /runs/submit",
+        '{"prompt": "…", "name": "…" (opt), "max_turns": N (opt)} — start a detached run',
+    ),
+    (
+        "GET  /runs/log",
+        "?id=N&since=CHARS — incremental output of one run (JSON)",
+    ),
+    ("POST /runs/cancel", '{"id": N} — kill a running job (whole process tree)'),
+    ("GET  /runs/page", "the Agent Runs page (submit + live output, survives tab close)"),
     ("GET  /network", "network monitor page (live request log of the active tab)"),
     ("GET  /network/events?since=N", "incremental request rows (JSON)"),
     ("GET  /network/har", "download the capture as HAR 1.2"),
@@ -765,6 +781,29 @@ def make_handler(
                     # Dashboard opener: tiny page that POSTs /notes/manage
                     # (same-origin, cookie-authed) and closes itself.
                     return self._send_html(_notes_opener_html())
+                if path == "/runs/page":
+                    return self._send_html(runs_html())
+                if path == "/runs":
+                    if not hasattr(backend, "runs_state"):
+                        return self._send(
+                            400, {"ok": False, "error": "runs not supported by backend"}
+                        )
+                    return self._ok(runs=backend.runs_state())
+                if path == "/runs/log":
+                    if not hasattr(backend, "runs_log"):
+                        return self._send(
+                            400, {"ok": False, "error": "runs not supported by backend"}
+                        )
+                    run_id = (query.get("id") or [""])[0]
+                    since = (query.get("since") or ["0"])[0]
+                    try:
+                        since_int = int(since)
+                    except ValueError:
+                        since_int = 0
+                    result = backend.runs_log(run_id, since_int)
+                    if result.get("state") != "ok":
+                        return self._send(400, {"ok": False, **result})
+                    return self._ok(**result)
                 if path == "/network":
                     return self._send_html(netmon_html())
                 if path == "/network/events":
@@ -1132,6 +1171,30 @@ def make_handler(
                             400, {"ok": False, "error": "notes not supported by backend"}
                         )
                     return self._ok(opened=bool(backend.notes_manage()))
+                if path == "/runs/submit":
+                    if not hasattr(backend, "runs_submit"):
+                        return self._send(
+                            400, {"ok": False, "error": "runs not supported by backend"}
+                        )
+                    prompt = str(body.get("prompt", "") or "")
+                    name = str(body.get("name", "") or "")
+                    try:
+                        max_turns = int(body.get("max_turns", 8) or 8)
+                    except (TypeError, ValueError):
+                        max_turns = 8
+                    result = backend.runs_submit(prompt, name, max_turns)
+                    if result.get("state") != "ok":
+                        return self._send(400, {"ok": False, **result})
+                    return self._ok(**result)
+                if path == "/runs/cancel":
+                    if not hasattr(backend, "runs_cancel"):
+                        return self._send(
+                            400, {"ok": False, "error": "runs not supported by backend"}
+                        )
+                    result = backend.runs_cancel(str(body.get("id", "") or ""))
+                    if result.get("state") != "ok":
+                        return self._send(400, {"ok": False, **result})
+                    return self._ok(**result)
                 if path == "/network/start":
                     return self._ok(**backend.netmon_start(str(body.get("url", "") or "")))
                 if path == "/network/stop":
@@ -1581,6 +1644,39 @@ class QtBrowserBackend:
             return bool(self._app.open_notes_dialog())
 
         return bool(self._invoker.run(_do))
+
+    # ── detached agent runs (/runs/*) ───────────────────────────────
+
+    def _runs_manager(self):
+        return getattr(self._app, "detached", None) or get_run_manager()
+
+    def runs_state(self) -> list[dict]:
+        """GET /runs — live list (polls process states first)."""
+        manager = self._runs_manager()
+        if manager is None:
+            return []
+        return manager.list()
+
+    def runs_submit(self, prompt: str, name: str = "", max_turns: int = 8) -> dict:
+        """POST /runs/submit — spawn a detached one-shot agent run."""
+        manager = self._runs_manager()
+        if manager is None:
+            return {"state": "error", "error": "runs unavailable"}
+        return manager.submit(prompt, name=name, max_turns=max_turns)
+
+    def runs_log(self, run_id: str, since: int = 0) -> dict:
+        """GET /runs/log — incremental output of one run."""
+        manager = self._runs_manager()
+        if manager is None:
+            return {"state": "error", "error": "runs unavailable"}
+        return manager.log_tail(run_id, since_chars=since)
+
+    def runs_cancel(self, run_id: str) -> dict:
+        """POST /runs/cancel — kill the run's whole process tree."""
+        manager = self._runs_manager()
+        if manager is None:
+            return {"state": "error", "error": "runs unavailable"}
+        return manager.cancel(run_id)
 
     def passwords_fill(self, origin_url: str, username: str) -> dict:
         """Fill one saved login into the active tab (GUI thread)."""
