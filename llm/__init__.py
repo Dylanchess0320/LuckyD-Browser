@@ -227,6 +227,11 @@ MODEL_COSTS: dict[str, dict[str, float]] = {
     "claude-3-haiku-20240307": {"input": 0.25, "output": 1.25},
     # Z.ai GLM (reference, verify on-platform)
     "glm-5.3-flash": {"input": 0.0, "output": 0.0},
+    # GLM 5.3 via the OpenCode Go gateway — the active model. Usage-billed:
+    # $1.40/1M input, $4.40/1M output (Go gateway pricing, 2026-12). The
+    # bare id prices gateway-qualified ids too ("opencode-go-glm/glm-5.3"
+    # and friends) via _lookup_model_costs' basename fallback.
+    "glm-5.3": {"input": 1.40, "output": 4.40},
     "glm-4.6": {"input": 0.60, "output": 2.20},
     "glm-4.5": {"input": 0.60, "output": 2.20},
     "glm-4.5-air": {"input": 0.20, "output": 1.10},
@@ -244,6 +249,22 @@ MODEL_COSTS: dict[str, dict[str, float]] = {
     "muse-spark-1.3": {"input": 1.25, "output": 4.25, "cached_input": 0.15},
     "muse-spark-1.3-contributor": {"input": 0.10, "output": 0.20, "cached_input": 0.002},
 }
+
+
+def _lookup_model_costs(model: str) -> dict[str, float]:
+    """Pricing table entry for a model id, tolerating provider prefixes.
+
+    Exact id first (full ids like "cline-pass/kimi-k3" have their own
+    entries), then the bare model name after any "/" — so gateway-
+    qualified ids ("opencode-go-glm/glm-5.3", "opencode-go/deepseek-v4")
+    price like their bare models instead of reporting $0 / "free".
+    """
+    costs = MODEL_COSTS.get(model)
+    if costs is not None:
+        return costs
+    if "/" in (model or ""):
+        return MODEL_COSTS.get(model.rsplit("/", 1)[-1], {})
+    return {}
 
 
 class CostTracker:
@@ -271,7 +292,7 @@ class CostTracker:
         self.total_output_tokens += out
         self.total_cached_tokens += cached
 
-        costs = MODEL_COSTS.get(self._model, {})
+        costs = _lookup_model_costs(self._model)
         if costs:
             # Cached prompt tokens bill at the model's cached rate when it
             # publishes one (muse-spark, etc.); otherwise they bill as input.
@@ -295,7 +316,7 @@ class CostTracker:
         turns = max(1, int(turns))
         total_in = turns * max(0, int(avg_input_tokens))
         total_out = turns * max(0, int(avg_output_tokens))
-        costs = MODEL_COSTS.get(model, {})
+        costs = _lookup_model_costs(model)
         in_rate = float(costs.get("input", 0.0))
         out_rate = float(costs.get("output", 0.0))
         known = bool(costs) or model.endswith(":free") or model.startswith("cline-pass/")
@@ -342,6 +363,7 @@ class CostTracker:
         self.total_output_tokens = 0
         self.total_cached_tokens = 0
         self.total_cost = 0.0
+        self._model = ""
 
     def to_dict(self) -> dict:
         return {

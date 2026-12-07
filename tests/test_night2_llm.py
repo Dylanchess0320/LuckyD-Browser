@@ -162,6 +162,50 @@ class TestCostTracker:
         t.add_usage({"prompt_tokens": 1_000_000, "completion_tokens": 0}, "gpt-4o")
         assert t.total_cost == pytest.approx(0.15 + 2.50)
 
+    def test_active_model_priced(self):
+        """S5 regression: glm-5.3 (the active model) reported $0 / 'free'."""
+        from llm import MODEL_COSTS, CostTracker
+
+        assert MODEL_COSTS["glm-5.3"]["input"] == pytest.approx(1.40)
+        assert MODEL_COSTS["glm-5.3"]["output"] == pytest.approx(4.40)
+        t = CostTracker()
+        t.add_usage({"prompt_tokens": 1_000_000, "completion_tokens": 500_000}, "glm-5.3")
+        # 1M in @ $1.40 + 0.5M out @ $4.40 = $3.60
+        assert t.total_cost == pytest.approx(1.40 + 2.20)
+        assert "free" not in t.summary()
+
+    def test_provider_prefixed_model_id_priced(self):
+        """S5 regression: gateway-qualified ids must not report $0."""
+        from llm import CostTracker
+
+        t = CostTracker()
+        t.add_usage({"prompt_tokens": 1_000_000, "completion_tokens": 500_000}, "opencode-go-glm/glm-5.3")
+        assert t.total_cost == pytest.approx(1.40 + 2.20)
+        # exact-id entries still win over the basename fallback
+        t2 = CostTracker()
+        t2.add_usage({"prompt_tokens": 100, "completion_tokens": 0}, "cline-pass/kimi-k3")
+        assert t2.total_cost == pytest.approx(0.0)
+        # estimates agree for prefixed and bare ids
+        est = CostTracker.estimate_run("opencode-go-glm/glm-5.3", turns=2)
+        assert est["pricing_known"] is True
+        assert est["is_free"] is False
+        assert est["input_rate_per_1m"] == pytest.approx(1.40)
+
+    def test_reset_clears_model(self):
+        """N7: reset() must fully reset the tracker, including the model."""
+        from llm import CostTracker
+
+        t = CostTracker()
+        t.add_usage({"prompt_tokens": 10, "completion_tokens": 5}, "glm-5.3")
+        t.reset()
+        assert t.to_dict() == {
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "cached_tokens": 0,
+            "cost": 0.0,
+            "model": "",
+        }
+
 
 class TestStreamingAccumulator:
     def test_merge_fragments(self):
