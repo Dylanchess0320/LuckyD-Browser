@@ -70,7 +70,12 @@ class TestRecorder:
         monkeypatch.setenv("CODING_AGENT_TRAJECTORY", "0")
         monkeypatch.setattr(traj, "DATA_DIR", tmp_path)
         assert traj.TrajectoryRecorder.attach_if_enabled(_make_agent()) is None
-        assert list(tmp_path.iterdir()) == []
+        # The recorder must create nothing. tmp_path itself may host other
+        # per-test state files — conftest points the free-models cache and
+        # friends at it, and a lingering background free-detection refresh
+        # (spawned by browser ai_bridge tests) may legitimately drop one
+        # there — so assert on the trajectories dir, not "dir is empty".
+        assert not (tmp_path / "trajectories").exists()
 
     def test_retention_prunes_old_files(self, tmp_path, monkeypatch):
         import core.trajectory as traj
