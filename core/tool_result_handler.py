@@ -523,8 +523,9 @@ class BackpressureController:
         return min(1.0, (size_pressure + recent_pressure) / 2)
 
     def reset(self):
-        """Reset session state."""
+        """Reset session state (fully — including the rate-limit clock)."""
         self._session_chars = 0
+        self._last_result_time = 0.0
         self._result_sizes.clear()
 
 

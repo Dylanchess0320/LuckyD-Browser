@@ -1041,6 +1041,20 @@ class CodingAgent:
         tool = registry.get(tool_name)
         call_id = tool_args.get("_id", "unknown")
 
+        # Malformed arguments JSON (N6): tell the model what was wrong
+        # instead of executing with silently-empty args.
+        malformed = tool_args.get("_malformed_arguments")
+        if malformed:
+            return {
+                "role": "tool",
+                "tool_call_id": call_id,
+                "content": (
+                    f"Error: The arguments for '{tool_name}' were not a valid "
+                    f"JSON object ({malformed}). Re-send the tool call with a "
+                    "single valid JSON object."
+                ),
+            }
+
         if not tool:
             known = ", ".join(registry.list_tools())
             return {
@@ -1458,13 +1472,21 @@ class CodingAgent:
 
     @staticmethod
     def _parse_tool_call(tc: dict, fallback_idx: int) -> tuple[str, dict]:
-        """Split one provider tool_call into (name, args with _id)."""
+        """Split one provider tool_call into (name, args with _id).
+
+        Malformed arguments JSON is flagged via ``_malformed_arguments`` so
+        _execute_tool can tell the model exactly what was wrong — silently
+        substituting ``{}`` made the model retry the same broken payload.
+        """
         func = tc.get("function", {})
         tool_name = func.get("name", "")
+        raw = func.get("arguments", "{}")
         try:
-            tool_args = json.loads(func.get("arguments", "{}"))
-        except json.JSONDecodeError:
-            tool_args = {}
+            tool_args = json.loads(raw) if raw else {}
+            if not isinstance(tool_args, dict):
+                raise ValueError("arguments must be a JSON object")
+        except (json.JSONDecodeError, ValueError) as e:
+            tool_args = {"_malformed_arguments": f"{e}: {str(raw)[:200]}"}
         tool_args["_id"] = tc.get("id", f"call_{fallback_idx}")
         return tool_name, tool_args
 

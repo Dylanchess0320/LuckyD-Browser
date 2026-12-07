@@ -588,24 +588,33 @@ class ApprovalHook(AgentPlugin):
             if dec_path.exists():
                 try:
                     data = json.loads(dec_path.read_text())
-                    dec_path.unlink(missing_ok=True)
-                    req_path.unlink(missing_ok=True)
-                    approved = bool(data.get("approved", False))
-                    self._audit_decision(
-                        request.tool_name,
-                        request.tool_args,
-                        "approved" if approved else "denied",
-                        "Decided via file-based approval",
+                except Exception as e:
+                    # Corrupt/partial decision file (N12): say so instead of
+                    # looping silently to the timeout — the UI may still be
+                    # mid-write, so keep polling but make it visible.
+                    log.warning(
+                        "Corrupt approval decision file %s (%s); still waiting",
+                        dec_path,
+                        e,
                     )
-                    if approved:
-                        return None
-                    return {
-                        "role": "tool",
-                        "tool_call_id": request.call_id,
-                        "content": f"Tool execution denied: {data.get('reason', 'No reason')}",
-                    }
-                except Exception:
-                    pass
+                    time.sleep(0.2)
+                    continue
+                dec_path.unlink(missing_ok=True)
+                req_path.unlink(missing_ok=True)
+                approved = bool(data.get("approved", False))
+                self._audit_decision(
+                    request.tool_name,
+                    request.tool_args,
+                    "approved" if approved else "denied",
+                    "Decided via file-based approval",
+                )
+                if approved:
+                    return None
+                return {
+                    "role": "tool",
+                    "tool_call_id": request.call_id,
+                    "content": f"Tool execution denied: {data.get('reason', 'No reason')}",
+                }
             time.sleep(0.2)
         req_path.unlink(missing_ok=True)
         return {
