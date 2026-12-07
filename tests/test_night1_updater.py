@@ -236,6 +236,17 @@ def _checker_signals():
     UpdateChecker.failed = MagicMock()
 
 
+def _downloader_signals():
+    # Same rationale as _checker_signals(), plus isolation from import
+    # order: when another test file patches the Qt stub first, the Signal
+    # class attrs here are _FakeSignal instances without reset_mock —
+    # give this file's tests their own mocks either way.
+    ReleaseDownloader.progress = MagicMock()
+    ReleaseDownloader.finished_ok = MagicMock()
+    ReleaseDownloader.failed = MagicMock()
+    ReleaseDownloader.cancelled = MagicMock()
+
+
 def test_checker_reports_update(monkeypatch) -> None:
     from browser_core.updater import ReleaseInfo
 
@@ -289,7 +300,7 @@ def test_checker_offline_no_fallback_fails() -> None:
 
 
 def test_downloader_rejects_non_https(tmp_path: Path) -> None:
-    ReleaseDownloader.failed.reset_mock()
+    _downloader_signals()
     dl = ReleaseDownloader("http://evil/x.exe", tmp_path / "x.exe")
     dl.run()
     ReleaseDownloader.failed.emit.assert_called_once()
