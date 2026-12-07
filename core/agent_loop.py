@@ -1817,6 +1817,12 @@ class CodingAgent:
             # but only once per turn: several failing tool calls in one turn
             # must not stack identical hints.
             turn_had_error = any(r.get("content", "").startswith("Error") for r in tool_results)
+            # Circuit-breaker condition: EVERY tool call this turn failed
+            # (a turn where most calls succeeded is progress, not a stuck
+            # loop, and must not count toward the breaker).
+            turn_all_failed = bool(tool_results) and all(
+                r.get("content", "").startswith("Error") for r in tool_results
+            )
             hint_messages = []
             if turn_had_error and turn >= 1:
                 for m in self.messages[-3:]:
@@ -1836,7 +1842,7 @@ class CodingAgent:
             # Circuit breaker: every tool call failed again this turn. Stop
             # early with an actionable explanation instead of burning the
             # remaining turns (and budget) on a stuck loop.
-            if turn_had_error:
+            if turn_all_failed:
                 self._consecutive_failed_tool_turns += 1
                 if self._consecutive_failed_tool_turns >= self._max_consecutive_failed_tool_turns:
                     last_err = (tool_results[0].get("content") or "")[:300]

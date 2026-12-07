@@ -116,6 +116,59 @@ class TestCircuitBreaker:
         finally:
             registry._tools.pop("test_ok_tool_xyz", None)
 
+    @pytest.mark.asyncio
+    async def test_mixed_turns_keep_breaker_cold(self):
+        """S3 regression: one flaky call per turn must not trip the breaker.
+
+        The comment says "every tool call failed again this turn" — a turn
+        where most calls succeeded is progress. Interleaving all-fail turns
+        with partially-successful turns must never reach the 4-turn streak;
+        each partial turn resets it.
+        """
+        from tools.base import ToolBase, ToolOutput
+        from tools.registry import registry
+
+        class _OkTool(ToolBase):
+            name = "test_ok_tool_xyz"
+            description = "always succeeds"
+            parameters = {}
+
+            async def execute(self, **kwargs) -> ToolOutput:
+                return ToolOutput(text="fine")
+
+        registry.register(_OkTool())
+        try:
+            ag = _make_agent()
+            ag.llm_client = AsyncMock()
+            ag.llm_client.chat_stream = AsyncMock(
+                side_effect=[
+                    _llm_result(tool_calls=[_tool_call("nope_tool_xyz", "a1")]),  # all fail
+                    _llm_result(
+                        tool_calls=[
+                            _tool_call("nope_tool_xyz", "b1"),
+                            _tool_call("test_ok_tool_xyz", "b2"),
+                        ]
+                    ),  # mixed -> resets streak
+                    _llm_result(tool_calls=[_tool_call("nope_tool_xyz", "c1")]),  # all fail
+                    _llm_result(
+                        tool_calls=[
+                            _tool_call("nope_tool_xyz", "d1"),
+                            _tool_call("test_ok_tool_xyz", "d2"),
+                        ]
+                    ),  # mixed -> resets streak
+                    _llm_result(tool_calls=[_tool_call("nope_tool_xyz", "e1")]),  # all fail
+                    _llm_result(text="done"),
+                ]
+            )
+            result = await ag.run("do the thing", max_turns=20)
+            # With the old any() semantics the breaker fired at turn 4 and
+            # the run never reached "done".
+            assert result == "done"
+            assert ag.turn_count == 6
+            assert ag._consecutive_failed_tool_turns == 0
+        finally:
+            registry._tools.pop("test_ok_tool_xyz", None)
+
     def test_reset_clears_breaker(self):
         ag = _make_agent()
         ag._consecutive_failed_tool_turns = 3
