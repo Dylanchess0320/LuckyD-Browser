@@ -113,6 +113,11 @@ def test_init_returns_init_template():
     assert "project guidance" in response.lower()
     assert "extra notes here" in response
     assert "{args}" not in response
+    # The /init contract (code-depth round): it must SCAFFOLD an AGENTS.md
+    # file — write it, ask nothing — not just print a chat briefing.
+    assert "AGENTS.md" in response
+    assert "ask no questions" in response.lower()
+    assert "write" in response.lower()
 
 
 def test_review_returns_review_template():
