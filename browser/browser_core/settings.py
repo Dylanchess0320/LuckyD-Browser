@@ -39,6 +39,10 @@ DEFAULTS = {
     "homepage": "newtab",  # "newtab" or a full URL
     "search_engine": "DuckDuckGo",
     "adblock_enabled": True,
+    # Per-site ad-block exceptions (10.9.7 continuation): hosts whose
+    # PAGES keep all subresources — persisted, toggled via the Control
+    # API /adblock/site and the Settings dialog.
+    "adblock_site_exceptions": [],
     "download_dir": "",  # empty = system Downloads folder
     "zoom_factor": 1.0,
     # Session restore: "restore" reopens last session's tabs on launch,

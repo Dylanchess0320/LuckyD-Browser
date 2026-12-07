@@ -343,6 +343,61 @@ check(
     "trackAdBoundary" in _yt and "preAdTime" in _yt and "preAdMuted" in _yt,
 )
 
+# EasyList-scale engine (continuation round): parse/index sanity and the
+# never-cancel-top-level-navigations guarantee, offline.
+from browser_core.easylist import RT_SCRIPT, FilterSet
+
+_fs = FilterSet()
+_fs.parse_text("||selftest.ads.example^\n@@||selftest.ok.example^\n")
+check(
+    "easylist engine parses + matches",
+    _fs.rule_count == 1
+    and _fs.exception_count == 1
+    and _fs.match(
+        "https://selftest.ads.example/a.js", "selftest.ads.example", RT_SCRIPT, ""
+    )
+    is not None
+    and _fs.match("https://selftest.ok.example/a.js", "selftest.ok.example", RT_SCRIPT, "")
+    is None,
+)
+
+
+class _NavDouble:
+    """QWebEngineUrlRequestInfo double: resourceType 0 = main frame."""
+
+    def __init__(self, url: str, resource_type: int):
+        self._url = url
+        self._rt = resource_type
+        self.blocked = False
+
+    def requestUrl(self):  # noqa: N802
+        url = self._url
+
+        class _U:
+            def host(self):
+                return url.split("://", 1)[1].split("/", 1)[0]
+
+            def toString(self):  # noqa: N802
+                return url
+
+        return _U()
+
+    def firstPartyUrl(self):  # noqa: N802
+        return None
+
+    def resourceType(self):  # noqa: N802
+        return self._rt
+
+    def block(self, b: bool):
+        self.blocked = bool(b)
+
+
+_nav = _NavDouble("https://selftest.ads.example/landing", 0)
+app_adblock_probe = __import__("browser_core.adblock", fromlist=["AdBlockInterceptor"])
+_interceptor = app_adblock_probe.AdBlockInterceptor(enabled=True)
+_interceptor.interceptRequest(_nav)
+check("adblock never blocks main-frame navigation", not _nav.blocked)
+
 
 def _api_checks(port: int) -> None:
     """Hit the live Browser Control API from a worker thread (GUI stays free)."""
@@ -531,6 +586,73 @@ def _api_checks(port: int) -> None:
         )
     except Exception as exc:
         API_RESULTS.append(("setup page serves", False, str(exc)))
+
+    # ad-block control surface (continuation round): status shape, the
+    # per-site toggle round-trip, and unknown-list rejection — none of
+    # these download anything.
+    try:
+        ab = get("/adblock")
+        ok_ab = isinstance(ab.get("adblock"), dict) and isinstance(
+            ab["adblock"].get("enabled"), bool
+        )
+        if ok_ab:
+            ids = {str(lst.get("id")) for lst in ab["adblock"].get("lists", [])}
+            ok_ab = {"easylist", "easyprivacy"} <= ids
+        API_RESULTS.append(
+            (
+                "adblock status",
+                ok_ab,
+                f"enabled={ab.get('adblock', {}).get('enabled')} "
+                f"rules={ab.get('adblock', {}).get('engine_rules')}",
+            )
+        )
+    except Exception as exc:
+        API_RESULTS.append(("adblock status", False, str(exc)))
+    try:
+        r1 = post("/adblock/site", {"host": "selftest-check.example", "blocked": False})
+        s1 = get("/adblock")
+        post("/adblock/site", {"host": "selftest-check.example", "blocked": True})
+        s2 = get("/adblock")
+        API_RESULTS.append(
+            (
+                "adblock per-site toggle round-trip",
+                r1.get("host") == "selftest-check.example"
+                and "selftest-check.example" in s1["adblock"]["site_exceptions"]
+                and "selftest-check.example" not in s2["adblock"]["site_exceptions"],
+                "",
+            )
+        )
+    except Exception as exc:
+        API_RESULTS.append(("adblock per-site toggle round-trip", False, str(exc)))
+    try:
+        req = urllib.request.Request(
+            base + "/adblock/update",
+            data=json.dumps({"ids": ["no-such-list"]}).encode(),
+            headers={"Content-Type": "application/json", **auth},
+            method="POST",
+        )
+        up = None
+        code = 0
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:  # nosec B310
+                code = r.status
+                up = json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            code = e.code
+            up = json.loads(e.read() or b"{}")
+        results = (up or {}).get("results") or []
+        API_RESULTS.append(
+            (
+                "adblock update rejects unknown list",
+                code == 400
+                and (up or {}).get("state") == "error"
+                and bool(results)
+                and results[0].get("state") == "error",
+                f"http={code}",
+            )
+        )
+    except Exception as exc:
+        API_RESULTS.append(("adblock update rejects unknown list", False, str(exc)))
 
 
 app = BrowserApp(sys.argv)

@@ -167,9 +167,19 @@ def test_desktop_ua_uses_engine_major_from_str_version(monkeypatch) -> None:
     The pre-fix desktop_ua() called .majorVersion() on it, swallowed the
     AttributeError, and shipped the stale Chrome/126 fallback while the
     engine was Chromium 140 — a UA/engine mismatch Google can detect.
+
+    Patches the LIVE sys.modules entry, not the reference captured at
+    import time: another test module (test_cov_control_server) replaces
+    sys.modules["PySide6.QtWebEngineCore"] wholesale, which orphaned the
+    captured object and made this test flake by file order.
     """
     mod = _load_profile()
-    monkeypatch.setattr(_QTWE, "qWebEngineChromiumVersion", lambda: "140.0.7339.225", raising=False)
+    monkeypatch.setattr(
+        sys.modules["PySide6.QtWebEngineCore"],
+        "qWebEngineChromiumVersion",
+        lambda: "140.0.7339.225",
+        raising=False,
+    )
     assert mod.chromium_version() == "140.0.7339.225"
     assert mod.desktop_ua() == (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -183,7 +193,12 @@ def test_desktop_ua_falls_back_when_version_query_raises(monkeypatch) -> None:
     def _boom():
         raise RuntimeError("no engine")
 
-    monkeypatch.setattr(_QTWE, "qWebEngineChromiumVersion", _boom, raising=False)
+    monkeypatch.setattr(
+        sys.modules["PySide6.QtWebEngineCore"],
+        "qWebEngineChromiumVersion",
+        _boom,
+        raising=False,
+    )
     assert mod.chromium_version() == ""
     assert mod.desktop_ua() == mod.DESKTOP_UA
 
@@ -192,7 +207,10 @@ def test_desktop_ua_falls_back_on_garbage_version(monkeypatch) -> None:
     """A non-version return (mock reprs etc.) must never leak into a UA."""
     mod = _load_profile()
     monkeypatch.setattr(
-        _QTWE, "qWebEngineChromiumVersion", lambda: "<MagicMock id='123'>", raising=False
+        sys.modules["PySide6.QtWebEngineCore"],
+        "qWebEngineChromiumVersion",
+        lambda: "<MagicMock id='123'>",
+        raising=False,
     )
     assert mod.chromium_version() == ""
     assert mod.desktop_ua() == mod.DESKTOP_UA

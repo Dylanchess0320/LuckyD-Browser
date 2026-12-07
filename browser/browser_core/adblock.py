@@ -1,10 +1,17 @@
-"""Domain-suffix & URL-pattern ad/tracker blocking via QWebEngineUrlRequestInterceptor."""
+"""Domain-suffix & URL-pattern ad/tracker blocking via QWebEngineUrlRequestInterceptor.
+
+Layer 3 adds EasyList/EasyPrivacy-scale ABP rules (easylist.py) fetched
+on demand into the user data dir (filter_lists.py), with a per-site
+exception list so blocking can be turned off for one site at a time.
+"""
 
 from __future__ import annotations
 
 import re
 from pathlib import Path
 
+from browser_core.easylist import load_filter_dir
+from browser_core.filter_lists import LISTS_DIR
 from PySide6.QtWebEngineCore import QWebEngineUrlRequestInterceptor
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets"
@@ -198,11 +205,20 @@ class AdBlockInterceptor(QWebEngineUrlRequestInterceptor):
     still filtered as usual.
     """
 
-    def __init__(self, enabled: bool = True, list_path: Path = LIST_PATH):
+    def __init__(self, enabled: bool = True, list_path: Path = LIST_PATH,
+                 filter_dir: Path | None = None):
         super().__init__()
         self._enabled = enabled
         self._list_path = list_path
         self._blocked_domains = self._load(list_path)
+        # EasyList-scale ABP rules: downloaded lists live in the user
+        # data dir (empty until /adblock/update installs one — the
+        # engine costs nothing when no lists are installed).
+        self._filter_dir = Path(filter_dir) if filter_dir is not None else LISTS_DIR
+        self._filters = load_filter_dir(self._filter_dir)
+        # Per-site exceptions (hosts where blocking is off for that
+        # site's pages). Bare hosts; subdomains inherit.
+        self._site_exceptions: set[str] = set()
         self.blocked_count = 0
 
     # ── helpers ────────────────────────────────────────────────────────
@@ -228,6 +244,43 @@ class AdBlockInterceptor(QWebEngineUrlRequestInterceptor):
 
     def reload(self) -> None:
         self._blocked_domains = self._load(self._list_path)
+        self._filters = load_filter_dir(self._filter_dir)
+
+    # ── per-site exception list ──────────────────────────────────────
+
+    def set_site_exceptions(self, hosts: list[str]) -> None:
+        """Replace the per-site exception list (bare hosts, any case)."""
+        self._site_exceptions = {str(h).strip().lower() for h in hosts if str(h).strip()}
+
+    def site_exceptions(self) -> list[str]:
+        return sorted(self._site_exceptions)
+
+    def _first_party_excepted(self, first_party_host: str) -> bool:
+        """True when blocking is off for the page's site (subdomains inherit)."""
+        host = (first_party_host or "").lower()
+        while host:
+            if host in self._site_exceptions:
+                return True
+            _, _, host = host.partition(".")
+        return False
+
+    @staticmethod
+    def _first_party_host(info: object) -> str:
+        """Host of the page a subresource belongs to ('' when unknown)."""
+        getter = getattr(info, "firstPartyUrl", None)
+        if not callable(getter):
+            return ""
+        try:
+            url = getter()
+        except Exception:
+            return ""
+        host_getter = getattr(url, "host", None)
+        if not callable(host_getter):
+            return ""
+        try:
+            return str(host_getter() or "")
+        except Exception:
+            return ""
 
     def _domain_is_blocked(self, host: str) -> bool:
         host = host.lower()
@@ -279,6 +332,14 @@ class AdBlockInterceptor(QWebEngineUrlRequestInterceptor):
         if _is_captcha_safe_url(url_str, host):
             return
 
+        # Per-site exception: the model the user toggled "don't block on
+        # this site" keeps its subresources. First-party host of the
+        # page (subdomain-inheriting); '' when Qt doesn't report one,
+        # which never excepts.
+        first_party = self._first_party_host(info)
+        if first_party and self._first_party_excepted(first_party):
+            return
+
         # Layer 1: Domain-suffix blocklist
         if self._domain_is_blocked(host):
             info.block(True)
@@ -290,3 +351,14 @@ class AdBlockInterceptor(QWebEngineUrlRequestInterceptor):
             info.block(True)
             self.blocked_count += 1
             return
+
+        # Layer 3: EasyList/EasyPrivacy-scale ABP rules (no-op until a
+        # list is installed in the user data dir). Top-level navigations
+        # already returned above — the never-cancel-navigations
+        # guarantee holds for every layer.
+        rtype = _resource_type_value(info)
+        if self._filters.rule_count and rtype is not None:
+            rule = self._filters.match(url_str, host, rtype, first_party)
+            if rule is not None:
+                info.block(True)
+                self.blocked_count += 1

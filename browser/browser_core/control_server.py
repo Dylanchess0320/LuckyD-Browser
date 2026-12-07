@@ -201,6 +201,23 @@ _ROUTES = (
         " — structured JSON data from the page (AI)",
     ),
     ("POST /theme", '{"name": "neon|cyber|solar|arctic|synthwave"} — live theme switch'),
+    (
+        "GET  /adblock",
+        "ad-blocker status: enabled, blocked count, installed lists, per-site exceptions (JSON)",
+    ),
+    (
+        "POST /adblock/site",
+        '{"host": "example.com", "blocked": false} — per-site toggle (persisted)',
+    ),
+    (
+        "POST /adblock/update",
+        '{"ids": ["easylist", "easyprivacy"]} (optional — defaults to all) '
+        "— download/refresh EasyList-scale lists, then reload the engine",
+    ),
+    (
+        "POST /adblock/list/remove",
+        '{"id": "easylist"} — uninstall one downloaded list (built-ins stay)',
+    ),
     ("GET  /network", "network monitor page (live request log of the active tab)"),
     ("GET  /network/events?since=N", "incremental request rows (JSON)"),
     ("GET  /network/har", "download the capture as HAR 1.2"),
@@ -612,6 +629,12 @@ def make_handler(
                 if path == "/screenshot":
                     url = (query.get("url") or [""])[0]
                     return self._ok(image_b64=backend.screenshot(url), mime="image/jpeg")
+                if path == "/adblock":
+                    if not hasattr(backend, "adblock_state"):
+                        return self._send(
+                            400, {"ok": False, "error": "adblock not supported by backend"}
+                        )
+                    return self._ok(adblock=backend.adblock_state())
                 if path == "/network":
                     return self._send_html(netmon_html())
                 if path == "/network/events":
@@ -797,6 +820,57 @@ def make_handler(
                     if not name:
                         return self._send(400, {"ok": False, "error": "name required"})
                     return self._ok(theme=backend.set_theme(name))
+                if path == "/adblock/site":
+                    if not hasattr(backend, "adblock_set_site"):
+                        return self._send(
+                            400, {"ok": False, "error": "adblock not supported by backend"}
+                        )
+                    host = str(body.get("host", "")).strip()
+                    if not host:
+                        return self._send(400, {"ok": False, "error": "host required"})
+                    if "blocked" not in body:
+                        return self._send(400, {"ok": False, "error": "blocked required"})
+                    result = backend.adblock_set_site(host, bool(body.get("blocked")))
+                    if result.get("state") != "ok":
+                        return self._send(400, {"ok": False, **result})
+                    return self._ok(**result)
+                if path == "/adblock/update":
+                    if not hasattr(backend, "adblock_update"):
+                        return self._send(
+                            400, {"ok": False, "error": "adblock not supported by backend"}
+                        )
+                    raw_ids = body.get("ids")
+                    ids = None
+                    if isinstance(raw_ids, list) and raw_ids:
+                        ids = [str(x) for x in raw_ids]
+                    # Download runs on this HTTP worker thread; the
+                    # list fetch is HTTPS-only + timeboxed so a hung CDN
+                    # can only fail one request, never the browser.
+                    result = backend.adblock_update(ids)
+                    code = 200
+                    if result.get("state") == "error":
+                        results = result.get("results") or []
+                        # Asking for garbage ids is a client error; a
+                        # failed download of a known id is server-side.
+                        client_error = bool(results) and all(
+                            r.get("state") == "error"
+                            and "unknown list id" in str(r.get("error", ""))
+                            for r in results
+                        )
+                        code = 400 if client_error else 500
+                    return self._send(code, result)
+                if path == "/adblock/list/remove":
+                    if not hasattr(backend, "adblock_remove_list"):
+                        return self._send(
+                            400, {"ok": False, "error": "adblock not supported by backend"}
+                        )
+                    list_id = str(body.get("id", "")).strip()
+                    if not list_id:
+                        return self._send(400, {"ok": False, "error": "id required"})
+                    result = backend.adblock_remove_list(list_id)
+                    if result.get("state") != "ok":
+                        return self._send(400, {"ok": False, **result})
+                    return self._ok(**result)
                 if path == "/network/start":
                     return self._ok(**backend.netmon_start(str(body.get("url", "") or "")))
                 if path == "/network/stop":
@@ -1118,6 +1192,45 @@ class QtBrowserBackend:
     def undo_stack(self) -> list[dict]:
         """Return reversible action history for /undo/stack."""
         return self._undo_stack.list_entries()
+
+    # ── ad-block control (/adblock/*) ─────────────────────────────────
+
+    def adblock_state(self) -> dict:
+        """Status for GET /adblock — pure reads, safe off the GUI thread."""
+        from browser_core.filter_lists import list_state
+
+        app = self._app
+        return {
+            "enabled": bool(app.adblock.is_enabled()),
+            "ads_blocked": int(app.adblock.blocked_count),
+            "site_exceptions": app.adblock.site_exceptions(),
+            "lists": list_state(),
+            "engine_rules": int(app.adblock._filters.rule_count),
+        }
+
+    def adblock_set_site(self, host: str, blocked: bool) -> dict:
+        """Per-site toggle for POST /adblock/site (settings + live apply)."""
+        return self._app.set_adblock_site_exception(host, blocked)
+
+    def adblock_update(self, ids: list[str] | None = None) -> dict:
+        """Download/refresh EasyList-scale lists, then hot-reload the engine."""
+        from browser_core.filter_lists import update_lists
+
+        result = update_lists(ids)
+        # Hot-reload whatever is now installed (GUI-thread-safe: the
+        # interceptor's reload() is pure data structures, no Qt calls).
+        with contextlib.suppress(Exception):
+            self._app.adblock.reload()
+        return result
+
+    def adblock_remove_list(self, list_id: str) -> dict:
+        """Uninstall a downloaded list and hot-reload the engine."""
+        from browser_core.filter_lists import remove_list
+
+        result = remove_list(list_id)
+        with contextlib.suppress(Exception):
+            self._app.adblock.reload()
+        return result
 
     def undo_last(self) -> dict:
         """Pop and revert the most recent reversible action."""

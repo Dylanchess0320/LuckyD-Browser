@@ -56,6 +56,9 @@ class BrowserApp:
         self._session_timer.setInterval(1200)
         self._session_timer.timeout.connect(self.save_session)
         self.adblock = AdBlockInterceptor(enabled=bool(self.settings.get("adblock_enabled", True)))
+        self.adblock.set_site_exceptions(
+            list(self.settings.get("adblock_site_exceptions", []) or [])
+        )
 
         self.profile = default_profile()
         self.profile.setUrlRequestInterceptor(self.adblock)
@@ -135,6 +138,26 @@ class BrowserApp:
     def apply_adblock(self, enabled: bool) -> None:
         self.settings.set("adblock_enabled", enabled)
         self.adblock.set_enabled(enabled)
+
+    def set_adblock_site_exception(self, host: str, blocked: bool) -> dict:
+        """Per-site ad-block toggle: 'don't block on this site'.
+
+        ``blocked=False`` adds the site (and its subdomains) to the
+        exception list; ``blocked=True`` removes it. Persisted in
+        settings and applied to the live interceptor immediately.
+        Returns the new state for the API response.
+        """
+        host = str(host or "").strip().lower()
+        if not host:
+            return {"state": "error", "error": "host required"}
+        current = list(self.settings.get("adblock_site_exceptions", []) or [])
+        if blocked:
+            current = [h for h in current if h != host]
+        elif host not in current:
+            current.append(host)
+        self.settings.set("adblock_site_exceptions", current)
+        self.adblock.set_site_exceptions(current)
+        return {"state": "ok", "host": host, "blocked": blocked, "exceptions": sorted(current)}
 
     # ── Browser Control API ───────────────────────────────────────────
 
