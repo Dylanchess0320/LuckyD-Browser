@@ -2097,6 +2097,17 @@ async def run_repl(agent: CodingAgent):
         if result and not ui.streamed_chars:
             ui.finish_response(result)
         ui.play_done_sound()
+        # Live session meter (code-depth round): tokens / context % / cost,
+        # printed after every turn — the same numbers /cost reports, but
+        # continuously visible without asking.
+        try:
+            from core.session_meter import meter_line
+
+            _meter = meter_line(agent)
+            if _meter:
+                ui.info(_meter)
+        except Exception:
+            pass
 
 
 # ── "model" CLI subcommand ─────────────────────────────────────────────

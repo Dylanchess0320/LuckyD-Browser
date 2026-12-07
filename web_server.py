@@ -529,11 +529,26 @@ class HQHandler(BaseHTTPRequestHandler):
                 return self._send_json({"results": results, "query": query})
             if path == "/api/cost":
                 cost = getattr(_AGENT, "_cost_tracker", None) if _AGENT else None
+                # Live session meter (code-depth round): context estimate
+                # joins the token/cost totals the dashboard already polls.
+                meter: dict = {}
+                if _AGENT is not None:
+                    try:
+                        from core.session_meter import meter_state
+
+                        meter = meter_state(_AGENT)
+                    except Exception:
+                        meter = {}
                 return self._send_json(
                     {
                         "input_tokens": getattr(cost, "total_input_tokens", 0),
                         "output_tokens": getattr(cost, "total_output_tokens", 0),
                         "total_cost": getattr(cost, "total_cost", 0.0),
+                        "model": meter.get("model", ""),
+                        "context_tokens": meter.get("context_tokens", 0),
+                        "context_window": meter.get("context_window", 0),
+                        "context_percent": meter.get("context_percent", 0.0),
+                        "cached_tokens": meter.get("cached_tokens", 0),
                     }
                 )
             if path == "/api/settings":
