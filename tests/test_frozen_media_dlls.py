@@ -51,17 +51,20 @@ def test_spec_ffmpeg_collection_stays_license_clean() -> None:
 
 def test_installed_pyside6_satisfies_the_globs() -> None:
     """The globs must actually resolve on the build machine — an empty
-    match would freeze the regression right back in."""
-    try:
-        import PySide6
-    except ImportError:  # pragma: no cover - build machine always has it
+    match would freeze the regression right back in.
+
+    Resolves the wheel directory via sysconfig, NOT by importing PySide6:
+    full-suite runs install MagicMock PySide6 stubs (the test_crash_ui
+    pattern), and a mocked package has no usable ``__file__``.
+    """
+    import sysconfig
+
+    base = os.path.join(sysconfig.get_paths()["purelib"], "PySide6")
+    if not os.path.isdir(base):  # pragma: no cover - build machine has it
         import pytest
 
-        pytest.skip("PySide6 not installed")
-    base = os.path.dirname(PySide6.__file__)
-    matched = {
-        pat: glob.glob(os.path.join(base, pat)) for pat in _PATTERNS
-    }
+        pytest.skip("PySide6 wheel not installed")
+    matched = {pat: glob.glob(os.path.join(base, pat)) for pat in _PATTERNS}
     for pat, hits in matched.items():
         assert hits, f"{pat} matched nothing under {base} — spec would bundle nothing"
     names = sorted(os.path.basename(h) for hits in matched.values() for h in hits)
