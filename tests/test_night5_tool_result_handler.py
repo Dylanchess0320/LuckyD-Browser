@@ -269,9 +269,19 @@ def test_advance_continuation_returns_tool_result():
     h = ToolResultHandler(max_output_chars=50, enable_backpressure=False)
     h.process(ToolResult(text="B" * 300), tool_name="Read", call_id="c9")
     assert h.continuation.get_continuation("c9") is not None
-    # no callback registered by process() -> advance returns None
-    assert h.advance_continuation("c9") is None
+    # process() registers a callback over the original text, so advancing
+    # actually pages through the parts (S2: this used to always return
+    # None because no callback was registered).
+    first = h.advance_continuation("c9")
+    assert isinstance(first, ToolResult)
+    assert first.text == "B" * 50
+    assert first.metadata["has_more"] is True
+    served = 1
+    while h.advance_continuation("c9") is not None:
+        served += 1
+    assert served == 6  # ceil(300/50) parts, then cleanup
     assert h.advance_continuation("missing") is None
+    assert h.continuation.get_continuation("c9") is None  # cleaned up
 
 
 def test_get_stats_shape():
@@ -285,6 +295,126 @@ def test_get_stats_shape():
 def test_cleanup_delegates():
     h = ToolResultHandler()
     h.cleanup()  # must not raise
+
+
+# ── S1: backpressure never turns success into error ─────────────────────
+
+
+class TestBackpressurePipelineContract:
+    def test_oversized_result_explained_not_errored(self):
+        """5,000 chars under a 4,000 cap: trimmed and explained, but the
+        result stays successful (the old pipeline flagged it error=True
+        and cut it to half the cap with no surviving explanation)."""
+        h = ToolResultHandler(max_output_chars=4000)
+        out = h.process(ToolResult(text="x" * 5000, error=False), tool_name="Read", call_id="c1")
+        assert out.error is False
+        assert "elided" in out.text  # the cut is explained in the text
+        assert len(out.text) < 5000
+        assert h.continuation.get_continuation("c1") is not None
+
+    def test_rate_limited_small_result_untouched(self):
+        """Parallel batches arrive <100ms apart: a small, in-cap result
+        passes through clean — no error, no halving, no noise."""
+        h = ToolResultHandler(max_output_chars=4000)
+        out1 = h.process(ToolResult(text="a" * 100), tool_name="Read", call_id="c1")
+        out2 = h.process(ToolResult(text="b" * 100), tool_name="Read", call_id="c2")
+        assert out1.error is False and out2.error is False
+        assert out2.text == "b" * 100
+
+    def test_token_budget_advisory_for_in_cap_results(self):
+        """The token-budget check fired for any result over ~3,276 chars
+        (budget//10*4). Under the per-result cap it is now advisory."""
+        h = ToolResultHandler(max_output_chars=12000)
+        out = h.process(ToolResult(text="x" * 5000), tool_name="Read", call_id="c1")
+        assert out.error is False
+        assert out.text == "x" * 5000  # fits the cap -> untouched
+
+    def test_session_cap_trims_with_explanation(self):
+        h = ToolResultHandler(
+            max_output_chars=1000, max_session_chars=1500, enable_truncation=False
+        )
+        h.process(ToolResult(text="y" * 1000), tool_name="Read", call_id="c1")
+        out = h.process(ToolResult(text="z" * 800), tool_name="Read", call_id="c2")
+        assert out.error is False
+        assert out.text.startswith("[BACKPRESSURE:")
+        assert "session budget" in out.text
+        assert len(out.text) < 800  # trimmed to the remaining budget
+
+    def test_backpressure_never_invents_errors_but_keeps_real_ones(self):
+        h = ToolResultHandler(max_output_chars=4000)
+        out = h.process(ToolResult(text="x" * 5000, error=True), tool_name="Read", call_id="c1")
+        assert out.error is True  # a real tool error stays an error
+
+    def test_explanation_survives_to_final_text(self):
+        """The old pipeline set a [BACKPRESSURE] prefix and then overwrote
+        it with the plain trimmed content — the model saw an error flag
+        with no explanation. Every note now survives process()."""
+        h = ToolResultHandler(max_output_chars=100, enable_backpressure=False)
+        out = h.process(ToolResult(text="A" * 500), tool_name="Bash", call_id="k1")
+        assert "elided" in out.text
+        assert "ReadMore" in out.text and "k1" in out.text
+
+
+# ── S2: continuation is reachable and pages correctly ────────────────────
+
+
+class TestContinuationWiring:
+    def test_process_registers_working_callback(self):
+        h = ToolResultHandler(max_output_chars=40, enable_backpressure=False)
+        out = h.process(ToolResult(text="0123456789" * 20), tool_name="Bash", call_id="w1")
+        assert "call_id='w1'" in out.text
+        chunk = h.advance_continuation("w1")
+        assert chunk is not None
+        assert chunk.text == "0123456789" * 4  # chunk_size == max chars
+
+    def test_continuation_parts_reconstruct_original(self):
+        original = "".join(chr(97 + (i % 26)) for i in range(200))
+        h = ToolResultHandler(max_output_chars=40, enable_backpressure=False)
+        h.process(ToolResult(text=original), tool_name="Read", call_id="w2")
+        parts = []
+        while True:
+            chunk = h.advance_continuation("w2")
+            if chunk is None:
+                break
+            parts.append(chunk.text)
+            if not chunk.metadata["has_more"]:
+                break
+        assert "".join(parts) == original
+        assert h.continuation.get_continuation("w2") is None  # cleaned up
+
+    async def test_read_more_tool_pages_through_result(self):
+        from tools.continuation_tools import ReadMoreTool
+
+        reset_tool_result_handler()
+        h = get_tool_result_handler(max_output_chars=40, enable_backpressure=False)
+        out = h.process(ToolResult(text="0123456789" * 20), tool_name="Bash", call_id="rm1")
+        assert "ReadMore" in out.text and "rm1" in out.text
+
+        tool = ReadMoreTool()
+        collected = []
+        while True:
+            res = await tool.execute(call_id="rm1")
+            assert res.error is False
+            collected.append(res.text.removesuffix("\n[final part]"))
+            if not res.metadata["has_more"]:
+                break
+        assert "".join(collected) == "0123456789" * 20
+        # exhausted -> further calls report no remaining parts
+        done = await tool.execute(call_id="rm1")
+        assert done.error is True
+        reset_tool_result_handler()
+
+    async def test_read_more_tool_requires_call_id(self):
+        from tools.continuation_tools import ReadMoreTool
+
+        res = await ReadMoreTool().execute(call_id="")
+        assert res.error is True
+
+    def test_max_continuations_enforced(self):
+        h = ToolResultHandler(max_output_chars=10, enable_backpressure=False)
+        for i in range(12):
+            h.process(ToolResult(text="x" * 100), tool_name="Read", call_id=f"m{i}")
+        assert len(h.continuation._states) <= h.continuation.max_continuations
 
 
 # ── singleton ────────────────────────────────────────────────────────────

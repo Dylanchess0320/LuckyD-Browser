@@ -22,6 +22,7 @@ import tools.browser_tools
 import tools.browser_use_tool
 import tools.config_tool
 import tools.context_tools
+import tools.continuation_tools  # registers ReadMore
 import tools.data_tools
 import tools.datetime_tools
 import tools.deep_research_tool

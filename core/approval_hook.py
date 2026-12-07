@@ -57,6 +57,7 @@ _TOOL_PERMISSIONS: dict[str, ToolPermissionLevel] = {
     "WebFetch": ToolPermissionLevel.ALWAYS_ALLOW,
     "Http": ToolPermissionLevel.ALWAYS_ALLOW,
     "ShellHistory": ToolPermissionLevel.ALWAYS_ALLOW,
+    "ReadMore": ToolPermissionLevel.ALWAYS_ALLOW,  # replay of truncated results
     "TodoRead": ToolPermissionLevel.ALWAYS_ALLOW,
     "DateTime": ToolPermissionLevel.ALWAYS_ALLOW,
     "Sleep": ToolPermissionLevel.ALWAYS_ALLOW,

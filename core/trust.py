@@ -99,6 +99,7 @@ _TOOL_SCOPE_OVERRIDES: dict[str, str] = {
     "LspOutgoingCalls": "read",
     "LspWorkspaceSymbols": "read",
     "ShellHistory": "read",
+    "ReadMore": "read",
     # network
     "WebSearch": "network",
     "WebFetch": "network",

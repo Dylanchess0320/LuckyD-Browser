@@ -368,6 +368,11 @@ class ContinuationManager:
         callback: Callable[[str, int, int], ToolResult] | None = None,
     ) -> ContinuationState:
         """Register a new continuation session."""
+        if call_id not in self._states and len(self._states) >= self.max_continuations:
+            # Cap enforced: evict the least-recently-accessed session.
+            oldest = min(self._states, key=lambda cid: self._states[cid].last_accessed)
+            self._states.pop(oldest, None)
+            self._callbacks.pop(oldest, None)
         state = ContinuationState(
             tool_name=tool_name,
             call_id=call_id,
@@ -456,14 +461,15 @@ class BackpressureController:
     def check(
         self, result_size: int, strategy: BackpressureStrategy = BackpressureStrategy.ADAPTIVE
     ) -> tuple[bool, str]:
-        """Check if result should be allowed. Returns (allowed, reason)."""
-        now = time.time()
+        """Check if result should be allowed. Returns (allowed, reason).
 
-        # Rate limiting
-        if strategy in (BackpressureStrategy.RATE_LIMIT, BackpressureStrategy.ADAPTIVE):
-            min_interval = 1.0 / self.rate_limit_per_sec
-            if now - self._last_result_time < min_interval:
-                return False, f"Rate limited: {self.rate_limit_per_sec}/s max"
+        Ordered by constraint severity: the session size cap and token
+        budget are real per-result constraints, so they are reported
+        first; the rate limiter fires on every fast parallel batch and is
+        therefore checked last (its remedy in the pipeline is advisory
+        for results that already fit the caps).
+        """
+        now = time.time()
 
         # Size cap
         if (
@@ -477,6 +483,12 @@ class BackpressureController:
             estimated_tokens = result_size // 4  # Rough estimate
             if estimated_tokens > self.token_budget // 10:  # Don't use >10% of budget on one result
                 return False, f"Result too large for token budget ({estimated_tokens} tokens)"
+
+        # Rate limiting
+        if strategy in (BackpressureStrategy.RATE_LIMIT, BackpressureStrategy.ADAPTIVE):
+            min_interval = 1.0 / self.rate_limit_per_sec
+            if now - self._last_result_time < min_interval:
+                return False, f"Rate limited: {self.rate_limit_per_sec}/s max"
 
         # Adaptive: reduce limit if recent results are large
         if strategy == BackpressureStrategy.ADAPTIVE and self._result_sizes:
@@ -497,6 +509,10 @@ class BackpressureController:
         self._result_sizes.append(result_size)
         if len(self._result_sizes) > self._max_recent:
             self._result_sizes.pop(0)
+
+    def remaining_session_chars(self) -> int:
+        """Chars left before the session size cap is reached."""
+        return max(self.max_session_chars - self._session_chars, 0)
 
     def get_pressure(self) -> float:
         """Get current backpressure level (0.0 to 1.0)."""
@@ -545,35 +561,84 @@ class ToolResultHandler:
         call_id: str,
         max_chars: int | None = None,
     ) -> ToolResult:
-        """Process a tool result through the full pipeline."""
+        """Process a tool result through the full pipeline.
+
+        Backpressure contract (S1): a firing backpressure check NEVER
+        flags a successful result as an error. The tool ran fine — a
+        phantom ``error=True`` sends the model into retry loops and feeds
+        the failure circuit breaker. The remedy is always *explained
+        trimming* of the text:
+
+        - session-cap pressure trims the result to the remaining session
+          budget, with the reason in the text the model sees;
+        - anything else the per-result cap covers is trimmed by Stage 2's
+          truncation (which explains the elision and registers a
+          continuation), with the backpressure reason appended;
+        - a result that already fits under the per-result cap and the
+          session budget passes through untouched — no error, no noise
+          (rate-limit checks used to mangle every parallel batch).
+        """
         content = result.text
+        original_size = len(content)
         max_chars = max_chars or self.truncator.max_output_chars
 
-        # Stage 1: Backpressure check
-        if self.enable_backpressure:
-            allowed, reason = self.backpressure.check(len(content))
-            if not allowed:
-                # Force truncation
-                content = content[: max_chars // 2]
-                result.text = f"[BACKPRESSURE: {reason}]\n{content}"
-                result.error = True
+        # Opportunistic GC so continuation sessions cannot pile up.
+        self.continuation.cleanup_expired()
 
-        # Stage 2: Truncation
+        # Stage 1: Backpressure check (rate limit, session size cap, token
+        # budget, adaptive). Context protection only — see the contract
+        # above; result.error is never touched here.
+        backpressure_reason = ""
+        if self.enable_backpressure:
+            allowed, reason = self.backpressure.check(original_size)
+            if not allowed:
+                backpressure_reason = reason
+                remaining = self.backpressure.remaining_session_chars()
+                if original_size > remaining:
+                    # Session-cap pressure: trim below the per-result cap
+                    # to whatever budget is left, and say so up front
+                    # (this note must survive to the final text).
+                    content = content[:remaining]
+                    content = (
+                        f"[BACKPRESSURE: {reason} — trimmed to {len(content)} "
+                        f"of {original_size} chars to stay inside the session "
+                        "budget]\n" + content
+                    )
+
+        # Stage 2: Truncation — explains the cut in the text the model sees.
+        continuation = None
         if self.enable_truncation and len(content) > max_chars:
             truncation = self.truncator.truncate(content, tool_name=tool_name, max_chars=max_chars)
             content = truncation.content
             if truncation.continuation_hint and self.enable_continuation:
-                # Register continuation
-                self.continuation.register_continuation(
+                # Register a WORKING continuation: the callback serves
+                # chunks of the original text, so get_next_chunk() /
+                # advance_continuation() actually return content.
+                full_text = result.text
+                continuation = self.continuation.register_continuation(
                     call_id=call_id,
                     tool_name=tool_name,
                     strategy=ContinuationStrategy.CHUNKED,
-                    total_size=truncation.original_size,
+                    total_size=original_size,
+                    callback=lambda t, off, lim: ToolResult(text=full_text[off : off + lim]),
                 )
 
         # Stage 3: Record for backpressure
         if self.enable_backpressure:
             self.backpressure.record(len(content))
+
+        # Surface the backpressure reason on results that were actually
+        # trimmed by the per-result cap (Stage 2 already explained the
+        # elision; this adds the why). In-cap results stay untouched.
+        if backpressure_reason and original_size > max_chars:
+            content += f"\n[BACKPRESSURE: {backpressure_reason}]"
+
+        if continuation is not None:
+            content += (
+                f"\n[Result truncated — call the ReadMore tool with "
+                f"call_id='{call_id}' for the next part "
+                f"({continuation.total_parts} parts total)]"
+            )
 
         result.text = content
         return result
@@ -591,12 +656,19 @@ class ToolResultHandler:
         )
 
     def advance_continuation(self, call_id: str) -> ToolResult | None:
-        """Advance to next part of a continued result."""
+        """Fetch the next chunk of a continued result and advance the cursor.
+
+        Repeated calls page through the parts in order. Returns None for
+        an unknown call_id or when every part has been served (the final
+        advance cleans the session up).
+        """
         chunk = self.continuation.get_next_chunk(call_id)
         if chunk is None:
             return None
-
         content, has_more = chunk
+        # Move the cursor *after* fetching so this call's chunk is the one
+        # the model was told about; the last advance cleans up the state.
+        self.continuation.advance(call_id)
         return ToolResult(
             text=content,
             error=False,
