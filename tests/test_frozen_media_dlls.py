@@ -1,0 +1,71 @@
+"""Frozen-build media DLLs (stability round, Priority 2 adjacent bug).
+
+Qt WebEngine 6.8+ decodes ALL media through external FFmpeg DLLs sitting
+beside QtWebEngineProcess.exe. PyInstaller's Qt hooks bundle Qt6*.dll and
+the process exe but skip the non-Qt-named avcodec/avformat/avutil/
+swresample/swscale — so frozen LuckyDBrowser played NO video/audio while
+from-source runs played VP9/AV1/opus/flac/mp3 fine. The spec now globs the
+LGPL FFmpeg DLLs out of the installed PySide6 into the same 'PySide6'
+destination dir (no proprietary codecs are added).
+"""
+
+from __future__ import annotations
+
+import glob
+import os
+import re
+from pathlib import Path
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+_SPEC = _REPO_ROOT / "browser" / "LuckyDBrowser.spec"
+
+_PATTERNS = (
+    "avcodec-*.dll",
+    "avformat-*.dll",
+    "avutil-*.dll",
+    "swresample-*.dll",
+    "swscale-*.dll",
+)
+
+
+def test_spec_collects_ffmpeg_dlls_into_pyside6_dir() -> None:
+    src = _SPEC.read_text(encoding="utf-8")
+    for pat in _PATTERNS:
+        assert f'"{pat}"' in src, f"spec lost the {pat} collection"
+    # They must be appended to the Analysis binaries, destination PySide6
+    # (the dir QtWebEngineProcess.exe lands in).
+    assert re.search(r"binaries=.*_ffmpeg_binaries", src, re.S)
+    assert '_ffmpeg_binaries.append((_dll, "PySide6"))' in src
+
+
+def test_spec_ffmpeg_collection_stays_license_clean() -> None:
+    """The bundle must only add Qt's own LGPL FFmpeg — no codec-licensed
+    H.264/HEVC enablers (that path is a Dylan decision, see the stability
+    status file)."""
+    src = _SPEC.read_text(encoding="utf-8")
+    block = src[src.index("# Qt WebEngine 6.8+ decodes") : src.index("a = Analysis(")]
+    assert "no proprietary codecs are added" in block
+    for banned in ("proprietary", "h264", "hevc", "openh264"):
+        assert not re.search(rf"['\"]{banned}['\"]", block, re.I)
+
+
+def test_installed_pyside6_satisfies_the_globs() -> None:
+    """The globs must actually resolve on the build machine — an empty
+    match would freeze the regression right back in."""
+    try:
+        import PySide6
+    except ImportError:  # pragma: no cover - build machine always has it
+        import pytest
+
+        pytest.skip("PySide6 not installed")
+    base = os.path.dirname(PySide6.__file__)
+    matched = {
+        pat: glob.glob(os.path.join(base, pat)) for pat in _PATTERNS
+    }
+    for pat, hits in matched.items():
+        assert hits, f"{pat} matched nothing under {base} — spec would bundle nothing"
+    names = sorted(os.path.basename(h) for hits in matched.values() for h in hits)
+    # The majors PySide6 6.11 ships (a Qt bump changes these — that is why
+    # the spec globs instead of hardcoding).
+    assert any(n.startswith("avcodec-") for n in names)
+    assert len(names) >= 5

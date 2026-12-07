@@ -72,10 +72,33 @@ for _pkg in (
     except Exception:
         pass
 
+# Qt WebEngine 6.8+ decodes ALL media through external FFmpeg DLLs that
+# sit beside QtWebEngineProcess.exe (the PySide6 package dir). PyInstaller's
+# Qt hooks bundle the Qt6*.dll set + the process exe but skip the non-Qt-
+# named avcodec/avformat/avutil/swresample/swscale — so the frozen browser
+# played NO video/audio at all even though from-source runs did (VP9/AV1/
+# opus/flac/mp3 all work there). Collect them from the installed PySide6
+# into the same 'PySide6' destination dir QtWebEngineProcess lands in.
+# Glob the majors (avcodec-61, avutil-59, …) so a future Qt bump is picked
+# up instead of silently regressing. These are the LGPL FFmpeg builds Qt
+# already distributes with PySide6 — no proprietary codecs are added.
+import glob as _glob
+import os as _os
+
+import PySide6 as _pyside_mod
+
+_ffmpeg_binaries = []
+for _pat in ("avcodec-*.dll", "avformat-*.dll", "avutil-*.dll",
+            "swresample-*.dll", "swscale-*.dll"):
+    for _dll in _glob.glob(
+        _os.path.join(_os.path.dirname(_pyside_mod.__file__), _pat)
+    ):
+        _ffmpeg_binaries.append((_dll, "PySide6"))
+
 a = Analysis(
     ['main.py'],
     pathex=[],
-    binaries=wp_binaries + _swarm_binaries + _pd_binaries,
+    binaries=wp_binaries + _swarm_binaries + _pd_binaries + _ffmpeg_binaries,
     # Bundle the coding-agent backend beside LuckyDBrowser.exe so the frozen
     # app can auto-start the harness anywhere (portable or installed) —
     # browser_core.harness_bridge._find_exe() checks the exe's own folder.
