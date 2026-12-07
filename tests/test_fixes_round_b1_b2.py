@@ -19,24 +19,24 @@ All tests use the REAL registered tools, not fakes.
 
 from __future__ import annotations
 
+import contextlib
 import importlib
-import os
 import pkgutil
 from unittest.mock import patch
 
 import pytest
 
+import core.trust as trust_mod
+
 # Real tool modules register themselves on import.
 import tools as tools_pkg
-import tools.bash_tool  # noqa: F401
-import tools.browser_tools  # noqa: F401
-import tools.data_tools  # noqa: F401
-import tools.desktop_tools  # noqa: F401
-import tools.file_tools  # noqa: F401
-import tools.git_tools  # noqa: F401
-import tools.task_tools  # noqa: F401
-
-import core.trust as trust_mod
+import tools.bash_tool
+import tools.browser_tools
+import tools.data_tools
+import tools.desktop_tools
+import tools.file_tools
+import tools.git_tools
+import tools.task_tools
 from core.approval_hook import (
     TOOL_PERMISSIONS,
     ApprovalHook,
@@ -104,10 +104,9 @@ def ctx():
 def _import_all_tool_modules() -> None:
     """Import every tools.* module (mirrors the app's import surface)."""
     for mod in pkgutil.iter_modules(tools_pkg.__path__):
-        try:
+        # optional deps (GUI adapters) may be absent
+        with contextlib.suppress(Exception):
             importlib.import_module(f"tools.{mod.name}")
-        except Exception:  # optional deps (GUI adapters) may be absent
-            pass
 
 
 _import_all_tool_modules()

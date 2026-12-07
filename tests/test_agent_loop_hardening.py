@@ -213,8 +213,8 @@ class TestFailClosedApproval:
     @staticmethod
     def _instrument_bash(monkeypatch):
         """Replace the REAL BashTool.execute with a recorder."""
-        from tools.bash_tool import BashTool
         from tools.base import ToolOutput
+        from tools.bash_tool import BashTool
 
         ran = []
 
