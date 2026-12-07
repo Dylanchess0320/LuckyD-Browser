@@ -59,6 +59,7 @@ _TOOL_PERMISSIONS: dict[str, ToolPermissionLevel] = {
     "ShellHistory": ToolPermissionLevel.ALWAYS_ALLOW,
     "ReadMore": ToolPermissionLevel.ALWAYS_ALLOW,  # replay of truncated results
     "LoadTools": ToolPermissionLevel.ALWAYS_ALLOW,  # attaches schemas, executes nothing
+    "RepoMap": ToolPermissionLevel.ALWAYS_ALLOW,  # read-only repository index
     "TodoRead": ToolPermissionLevel.ALWAYS_ALLOW,
     "DateTime": ToolPermissionLevel.ALWAYS_ALLOW,
     "Sleep": ToolPermissionLevel.ALWAYS_ALLOW,

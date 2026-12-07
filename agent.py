@@ -41,6 +41,7 @@ import tools.mcp_tools
 import tools.memory_tools
 import tools.minimax_cli
 import tools.plan_tools
+import tools.repomap_tool  # registers RepoMap (compact repo map)
 import tools.schedule_tools
 import tools.session_tools
 import tools.skill_market_tools

@@ -117,6 +117,7 @@ ALWAYS_ADVERTISED_TOOLS = frozenset(
         "harness",
         "brief",
         "findrelevantfiles",
+        "repomap",
         "load_tools",
     }
 )

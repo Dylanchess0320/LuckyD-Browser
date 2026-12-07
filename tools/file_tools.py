@@ -143,8 +143,15 @@ class WriteTool(ToolBase):
             except Exception:
                 pass
             verb = "Updated" if existed else "Created"
+            commit_note = ""
+            try:
+                from core.git_workflow import get_autocommit
+
+                commit_note = get_autocommit().record_change(str(path), "write")
+            except Exception:
+                pass
             return ToolOutput(
-                text=f"{verb} {path} ({size:,} bytes)",
+                text=f"{verb} {path} ({size:,} bytes){commit_note}",
                 title=f"{verb} {path.name}",
                 metadata={"file": str(path), "size": size, "created": not existed},
             )
@@ -221,8 +228,15 @@ class EditTool(ToolBase):
                 cm.record_edit(str(path), original, new_content)
             except Exception:
                 pass
+            commit_note = ""
+            try:
+                from core.git_workflow import get_autocommit
+
+                commit_note = get_autocommit().record_change(str(path), "edit")
+            except Exception:
+                pass
             return ToolOutput(
-                text=f"Replaced {count} occurrence(s) in {path.name}",
+                text=f"Replaced {count} occurrence(s) in {path.name}{commit_note}",
                 title=f"Edited {path.name}",
                 metadata={"file": str(path), "replacements": count},
             )

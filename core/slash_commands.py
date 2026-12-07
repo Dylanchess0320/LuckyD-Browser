@@ -31,6 +31,8 @@ BUILTIN_COMMANDS: dict[str, str] = {
     "btw": "Queue a follow-up after the current response: /btw <text>",
     "key": "Paste a provider API key into the shared .env: /key <provider> [key]",
     "keys": "List providers that already have a saved API key",
+    "diff": "Show this session's agent commits + the working tree status",
+    "autocommit": "Per-change agent commits (opt-in): /autocommit on|off|status",
 }
 
 
@@ -206,6 +208,37 @@ def _handle_key(command: str, args: str) -> str:
     return str(result.get("message", "Could not save the key."))
 
 
+def _handle_diff(agent: Any) -> str:
+    """/diff — session commits + working-tree status for the current repo."""
+    try:
+        from core.git_workflow import get_autocommit
+
+        return get_autocommit().diff_view(".")
+    except Exception as e:
+        return f"/diff failed: {e}."
+
+
+def _handle_autocommit(agent: Any, args: str) -> str:
+    """/autocommit on|off|status — per-change agent commits (opt-in).
+
+    Turning it ON first commits any pre-existing dirty work as ONE
+    baseline commit, then every agent Write/Edit lands as its own
+    commit.
+    """
+    try:
+        from core.git_workflow import get_autocommit
+
+        tracker = get_autocommit()
+        arg = (args or "").strip().lower()
+        if arg in ("on", "1", "true", "yes"):
+            return tracker.set_enabled(True, ".")
+        if arg in ("off", "0", "false", "no"):
+            return tracker.set_enabled(False, ".")
+        return tracker.status()
+    except Exception as e:
+        return f"/autocommit failed: {e}."
+
+
 def handle_slash(text: str, agent: Any = None) -> tuple[bool, str | None]:
     """Handle a ``/command args`` line.
 
@@ -234,6 +267,10 @@ def handle_slash(text: str, agent: Any = None) -> tuple[bool, str | None]:
         return True, _handle_btw(agent, args)
     if command in ("key", "keys"):
         return True, _handle_key(command, args)
+    if command == "diff":
+        return True, _handle_diff(agent)
+    if command == "autocommit":
+        return True, _handle_autocommit(agent, args)
     if command in ("init", "review"):
         fallback = (
             f"(No {command}.md template found.)\n\n/{command} args: {args}"
