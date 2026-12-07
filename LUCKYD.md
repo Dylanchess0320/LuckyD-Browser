@@ -33,7 +33,13 @@ personalize). The skill markdown is the source of truth for output format.
 
 ## Current Setup Notes
 
-- Provider: ClinePass, model: `cline-pass/kimi-k3`.
+- Provider: LuckyD Code custom provider `opencode-go-glm`, model: `glm-5.3`
+  via the OpenCode Go gateway (the active model; usage-billed at
+  $1.40/1M input / $4.40/1M output). Do not call other providers or models
+  for this project.
+- ClinePass is exhausted (HTTP 402) and is no longer the active provider;
+  if it is ever recharged, note its current model is
+  `cline-pass/deepseek-v4-pro`, not `cline-pass/kimi-k3`.
 - Skills live in `skills/*.md` with YAML frontmatter (name, description, version,
   author, tags). They are auto-discovered by `tools/skill_tools.py`.
 - Memory is stored in `data/memory_store/` and is searchable via `MemoryRecall`.
