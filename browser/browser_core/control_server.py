@@ -388,6 +388,25 @@ def make_handler(
             self._send(200, {"ok": True, **fields})
 
         def _fail(self, code: int, exc: Exception) -> None:
+            # The 500 body reaches the caller but leaves NO trace on disk —
+            # a transient GUI-thread stall (invoker timeout, one-shot slot
+            # exception) becomes invisible the moment the response is gone.
+            # Append a timestamped line + traceback to the data-dir log so
+            # QA runs and bug reports can diagnose after the fact.
+            try:
+                import traceback as _traceback
+
+                from browser_core.settings import DATA_DIR
+
+                DATA_DIR.mkdir(parents=True, exist_ok=True)
+                with (DATA_DIR / "control-errors.log").open("a", encoding="utf-8") as fh:
+                    fh.write(
+                        f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {self.command} "
+                        f"{urlparse(self.path).path} -> {code}: {exc!r}\n"
+                    )
+                    _traceback.print_exception(type(exc), exc, exc.__traceback__, file=fh)
+            except Exception:
+                pass  # diagnostics must never break the error response
             self._send(code, {"ok": False, "error": str(exc) or repr(exc)})
 
         _MAX_BODY = 1 << 20  # 1 MB — prevents OOM via Content-Length: 2GB

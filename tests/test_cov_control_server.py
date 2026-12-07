@@ -670,6 +670,54 @@ def test_fail_uses_repr_when_str_is_empty():
     assert body == {"ok": False, "error": "Exception()"}
 
 
+def test_fail_appends_diagnostics_to_control_errors_log(tmp_path, monkeypatch):
+    """A 500 must leave a traceback on disk, not just the HTTP response.
+
+    The stability-round churn hit a transient /tab/new 500 whose exception
+    text lived only in the response body — gone forever once the caller
+    moved on. _fail now appends command/path/code + traceback to
+    DATA_DIR/control-errors.log so QA repros can diagnose after the fact.
+    """
+    import browser_core.settings as settings_mod
+
+    monkeypatch.setattr(settings_mod, "DATA_DIR", tmp_path)
+    h = _no_op_handler(_handler())
+    h.command = "POST"
+    h.path = "/tab/new"
+    try:
+        raise RuntimeError("GUI thread did not respond in time")
+    except RuntimeError as exc:
+        h._fail(500, exc)
+    body = json.loads(h.wfile.getvalue().decode())
+    assert body["ok"] is False
+    assert "GUI thread" in body["error"]
+    log_text = (tmp_path / "control-errors.log").read_text(encoding="utf-8")
+    assert "POST /tab/new -> 500" in log_text
+    assert "RuntimeError" in log_text
+    assert "Traceback" in log_text
+
+
+def test_fail_log_failure_never_breaks_response(tmp_path, monkeypatch):
+    """A broken DATA_DIR must not turn a 500 into a connection error."""
+
+    class _DeadDir:
+        def __str__(self):
+            return "dead"
+
+        def __getattr__(self, name):
+            raise OSError("disk gone")
+
+    import browser_core.settings as settings_mod
+
+    monkeypatch.setattr(settings_mod, "DATA_DIR", _DeadDir())
+    h = _no_op_handler(_handler())
+    h.command = "GET"
+    h.path = "/status"
+    h._fail(500, ValueError("boom"))  # must not raise
+    body = json.loads(h.wfile.getvalue().decode())
+    assert body["error"] == "boom"
+
+
 def test_log_message_is_quiet():
     assert _handler().log_message('"%s" %s %s') is None
 
