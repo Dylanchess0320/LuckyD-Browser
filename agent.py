@@ -36,6 +36,7 @@ import tools.graphify_tool
 import tools.harness_tool
 import tools.jules_delegate
 import tools.load_tools  # registers load_tools (deferred tool loading)
+import tools.lsp_diagnostics  # registers LspDiagnostics (pyright/mypy/tsc)
 import tools.lsp_tools
 import tools.mcp_tools
 import tools.memory_tools

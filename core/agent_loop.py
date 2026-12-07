@@ -118,6 +118,7 @@ ALWAYS_ADVERTISED_TOOLS = frozenset(
         "brief",
         "findrelevantfiles",
         "repomap",
+        "lspdiagnostics",
         "load_tools",
     }
 )
