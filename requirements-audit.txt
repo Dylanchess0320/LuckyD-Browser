@@ -1,4 +1,7 @@
 # pip-audit constraints (CI Security Scan only; NOT used by any install).
+# 2026-12-07: 4.2.1 picked up 30 new CVEs (CVE-2026-144xxx series),
+# fixed in 4.3.0, so the >=3.11 pin moves to 4.3.0. The <3.11 pin
+# stays: no clean filelock exists for Python 3.10 (see below).
 #
 # 2026-11-10: the <3.11 pin below is now known-vulnerable (CVE-2026-112909/
 # 112910 hit 3.20.3, fixed only in 4.2.1) - there is NO clean filelock for
@@ -10,4 +13,4 @@
 # filelock<5), so once the repo drops Python 3.10 these pins can go and
 # the CI step can go back to plain requirements.txt.
 filelock==3.20.3; python_version < "3.11"
-filelock==4.2.1; python_version >= "3.11"
+filelock==4.3.0; python_version >= "3.11"
