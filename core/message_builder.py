@@ -58,6 +58,13 @@ class MessageBuilder:
         """Build the full system prompt with tools, context, memories, and rules."""
         cwd = str(Path.cwd())
         base = DEFAULT_SYSTEM_PROMPT.format(cwd=cwd) + f"\nAvailable tools:\n{tools_description}"
+        base += (
+            "\n\n## On-demand tool loading\n"
+            "The list above is the full menu; only the currently relevant tools have "
+            "function schemas attached. Any other tool is one call away: use load_tools "
+            "with the exact menu name (or one family prefix like 'browser') and the "
+            "schemas are attached on your next turn."
+        )
 
         # Append project intelligence
         if (

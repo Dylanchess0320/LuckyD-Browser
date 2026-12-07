@@ -87,9 +87,10 @@ READONLY_NAME_PREFIXES = (
 EDIT_TOOL_KEYWORDS = ("edit", "write", "apply")
 
 #: Tools advertised on every turn whatever the task: file/shell core,
-#: planning, questions, task tracking, and delegation. Everything else is
-#: task-scoped (see TASK_TOOL_KEYWORDS) to keep ~14K of schemas per turn
-#: from drowning the model. Names are lowercase registry ids.
+#: planning, questions, task tracking, delegation, and the on-demand
+#: loader. Everything else is task-scoped (see TASK_TOOL_KEYWORDS) or
+#: loaded explicitly by the model via load_tools, keeping per-turn
+#: schemas from drowning the model. Names are lowercase registry ids.
 ALWAYS_ADVERTISED_TOOLS = frozenset(
     {
         "read",
@@ -116,6 +117,7 @@ ALWAYS_ADVERTISED_TOOLS = frozenset(
         "harness",
         "brief",
         "findrelevantfiles",
+        "load_tools",
     }
 )
 
@@ -334,6 +336,9 @@ class CodingAgent:
         # Recently executed tools (most recent last, cap 12) — always kept
         # advertised so mid-task tools never vanish between turns.
         self._recent_tools: list[str] = []
+        # Tools the model pulled via load_tools (deferred loading) — kept
+        # advertised for the rest of the session.
+        self._loaded_tools: set[str] = set()
         # Current run() user message, for task-scoped tool selection.
         self._current_task_text: str = ""
 
@@ -897,8 +902,17 @@ class CodingAgent:
         self.messages.append({"role": "user", "content": line})
 
     def _build_system(self) -> str:
-        """Build the system prompt with tools, project info, memories, and rules."""
-        tools_desc = registry.prompt_description()
+        """Build the system prompt with tools, project info, memories, and rules.
+
+        The tool menu is compact (one line per tool, first sentence):
+        with deferred loading the model gets extra schemas via the
+        load_tools tool, so the menu only has to identify each tool, not
+        document it. CODING_AGENT_NO_PRUNE=1 restores the full menu.
+        """
+        if os.environ.get("CODING_AGENT_NO_PRUNE", "").lower() in ("1", "true", "yes"):
+            tools_desc = registry.prompt_description()
+        else:
+            tools_desc = registry.compact_description()
         rules = load_project_rules()
         return self.message_builder.build_system(
             provider_name=self.provider_name,
@@ -928,13 +942,35 @@ class CodingAgent:
         self._recent_tools.append(name)
         del self._recent_tools[:-12]
 
+    def _merge_loaded_tools(self, tool_args: dict) -> None:
+        """Fold a load_tools call's requested names into this session.
+
+        Uses the same resolver as the tool itself, so what the result
+        text promises and what actually gets advertised can never
+        disagree. Unknown names are ignored here (the tool result
+        reports them to the model).
+        """
+        raw = tool_args.get("names")
+        if isinstance(raw, str):
+            raw = [raw]
+        if not isinstance(raw, list):
+            return
+        try:
+            from tools.load_tools import resolve_requested
+
+            resolved = resolve_requested([str(n) for n in raw])
+            self._loaded_tools.update(resolved["loaded"])
+        except Exception:
+            pass
+
     def _select_tool_names(self, all_names: list[str] | None = None) -> list[str] | None:
         """Task-scoped tool subset for this turn's schemas.
 
         Returns None (no pruning) when CODING_AGENT_NO_PRUNE=1. Otherwise
         keeps the always-advertised core, keyword-matched families from
-        the current task text + active goal, recently used tools, and any
-        tool matching no known family (dynamic MCP tools stay safe).
+        the current task text + active goal, recently used tools, tools
+        loaded on demand via load_tools, and any tool matching no known
+        family (dynamic MCP tools stay safe).
         """
         if os.environ.get("CODING_AGENT_NO_PRUNE", "").lower() in ("1", "true", "yes"):
             return None
@@ -947,7 +983,7 @@ class CodingAgent:
         except Exception:
             pass
         text = f"{self._current_task_text}\n{goal_text}".lower()
-        keep = set(ALWAYS_ADVERTISED_TOOLS) | set(self._recent_tools)
+        keep = set(ALWAYS_ADVERTISED_TOOLS) | set(self._recent_tools) | set(self._loaded_tools)
         family_prefixes: set[str] = set()
         for keyword, prefixes in TASK_TOOL_KEYWORDS.items():
             family_prefixes.update(prefixes)
@@ -1133,6 +1169,13 @@ class CodingAgent:
                 print(f"\n  [HOOK ERR] before_tool hook failed: {e}")
 
         self._record_tool_use(tool)
+
+        # Deferred tool loading: resolve the requested names against the
+        # registry BEFORE executing, so the schemas are attached next turn
+        # even if the tool's own execution fails. Session state lives here
+        # (not in the tool object) so concurrent agents never cross-talk.
+        if (tool_name or "").lower() == "load_tools":
+            self._merge_loaded_tools(tool_args)
 
         # Execute the tool with a real timeout (per-tool override | global default)
         default_tool_timeout = float(os.environ.get("CODING_AGENT_TOOL_TIMEOUT", "180"))

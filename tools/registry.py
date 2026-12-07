@@ -5,10 +5,16 @@ Tools register themselves by importing this module and calling register().
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .base import ToolBase
+
+
+def _first_sentence(text: str) -> str:
+    parts = re.split(r"(?<=[.!?])\s", (text or "").strip(), maxsplit=1)
+    return parts[0].strip() if parts else ""
 
 
 class ToolRegistry:
@@ -55,6 +61,22 @@ class ToolRegistry:
             t = self._tools[name]
             aliases = f" (aliases: {', '.join(t.aliases)})" if t.aliases else ""
             lines.append(f"- **{t.name}**{aliases}: {t.description}")
+        return "\n".join(lines)
+
+    def compact_description(self) -> str:
+        """One line per tool, first sentence only — the deferred-loading menu.
+
+        The full prompt_description() spends ~4.5K tokens naming every
+        alias and whole multi-sentence description on every request;
+        this keeps the menu complete (model can still choose tools to
+        load) at roughly half the cost. Measured in
+        qa-logs/repro_lazy_tools.py.
+        """
+        lines = []
+        for name in sorted(self._tools.keys()):
+            t = self._tools[name]
+            desc = _first_sentence(getattr(t, "description", "") or "")
+            lines.append(f"- {name}: {desc}" if desc else f"- {name}")
         return "\n".join(lines)
 
     @property
