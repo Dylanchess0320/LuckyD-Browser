@@ -1760,17 +1760,63 @@ async def handle_command(agent: CodingAgent, cmd: str) -> bool:
     elif cmd in ("doctor", "mesh-doctor"):
         _cli_doctor([])
 
-    elif cmd == "undo":
+    elif cmd == "undo" or cmd.startswith("undo ") or cmd == "checkpoints" or cmd == "checkpoint" or cmd.startswith("checkpoint "):
+        # ── Checkpoints / rewind (code-depth round: undo_to, diff and the
+        # listing were manager features with NO command to reach them).
+        #   /undo            undo the last file change
+        #   /undo <id>       rewind everything back to that checkpoint
+        #   /checkpoints     list this session's checkpoints
+        #   /checkpoint diff [id]  show a checkpoint's unified diff
         from core.checkpoint import get_checkpoint_manager
 
         cm = get_checkpoint_manager()
-        diff = cm.undo_last()
-        if diff:
-            adds = diff.additions
-            dels = diff.deletions
-            ui.success(f"Undid changes to {diff.file_path} ({adds}+ / {dels}-)")
+        parts = cmd.split()
+
+        if parts[0] == "checkpoints" or (parts[0] == "checkpoint" and (len(parts) == 1 or parts[1] == "list")):
+            rows = cm.list_checkpoints()
+            if not rows:
+                ui.info("No checkpoints this session — every agent Write/Edit records one.")
+            else:
+                lines = ["**Checkpoints** — rewind with `/undo <id>`:"]
+                for row in rows:
+                    name = Path(row["file"]).name if row.get("file") else "?"
+                    lines.append(
+                        f"  `{row['id']}`  {name}  "
+                        f"({row.get('size_before', 0)}B → {row.get('size_after', 0)}B)"
+                    )
+                ui.markdown("\n".join(lines))
+
+        elif parts[0] == "checkpoint" and len(parts) > 1 and parts[1] == "diff":
+            target_id = parts[2] if len(parts) > 2 else None
+            diff = cm.get_diff(target_id)
+            if diff is None:
+                ui.warn("No matching checkpoint to diff (see /checkpoints)")
+            else:
+                text = diff.diff_text or "(no textual changes)"
+                if len(text) > 4000:
+                    text = text[:4000] + "\n… [diff truncated]"
+                ui.markdown(f"**{diff.file_path}** ({diff.additions}+ / {diff.deletions}-)\n```diff\n{text}\n```")
+
+        elif len(parts) == 1:
+            diff = cm.undo_last()
+            if diff:
+                adds = diff.additions
+                dels = diff.deletions
+                ui.success(f"Undid changes to {diff.file_path} ({adds}+ / {dels}-)")
+            else:
+                ui.warn("Nothing to undo")
+
         else:
-            ui.warn("Nothing to undo")
+            diffs = cm.undo_to(parts[1])
+            if diffs:
+                total_adds = sum(d.additions for d in diffs)
+                total_dels = sum(d.deletions for d in diffs)
+                ui.success(
+                    f"Rewound {len(diffs)} later change(s) back to {parts[1]} "
+                    f"— its own edit stays ({total_adds}+ / {total_dels}-)"
+                )
+            else:
+                ui.warn(f"No rewind happened — checkpoint '{parts[1]}' not found (see /checkpoints)")
 
     elif cmd == "sessions":
         sessions = get_session_store().list(limit=10)
