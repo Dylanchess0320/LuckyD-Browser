@@ -3025,7 +3025,8 @@ Options:
 
 REPL slash commands (9.8): /goal <text> | /goal budget=50K | /goal pause|resume|clear,
   /steer <guidance> (guide the current response), /btw <text> (queue follow-up),
-  /model, /providers, /doctor, /cost [turns], /sessions, /resume, /contributor, /compact, /review, /init.
+  /model, /providers, /doctor, /cost [turns], /sessions, /resume, /contributor, /compact, /review, /init,
+  /verify on|off|status (post-edit lint/tests/typecheck + independent review).
 
 Environment:
   <PROVIDER>_API_KEY   Set in .env for your provider

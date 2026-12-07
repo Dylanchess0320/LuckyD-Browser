@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import os
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +34,7 @@ BUILTIN_COMMANDS: dict[str, str] = {
     "keys": "List providers that already have a saved API key",
     "diff": "Show this session's agent commits + the working tree status",
     "autocommit": "Per-change agent commits (opt-in): /autocommit on|off|status",
+    "verify": "Post-edit verification loop: /verify on|off|status",
     "sandbox": "OS sandbox for agent tools: /sandbox status|read-only|workspace-write|full-access|"
     " network on|off| allow-domain D | deny-domain D | add-root P | remove-root P",
 }
@@ -313,6 +315,44 @@ def _handle_sandbox(agent: Any, args: str) -> str:
         return f"/sandbox failed: {e}."
 
 
+def _handle_verify(agent: Any, args: str) -> str:
+    """/verify on|off|status — the post-edit verification loop.
+
+    The loop runs after every agent Write/Edit on a code file: ruff with
+    safe auto-fixes, mypy (or tsc), the affected pytest files, and an
+    independent fresh-context review of the diff — the report rides the
+    tool result so the model sees ground truth without asking.
+    """
+    del agent  # the loop is process-wide, not per-agent
+    try:
+        from core import verify_loop
+
+        arg = (args or "").strip().lower()
+        if arg in ("on", "1", "true", "yes"):
+            verify_loop.set_enabled(True)
+            return (
+                "Verify loop ENABLED: every code edit is followed by "
+                "ruff(+fix) + mypy/tsc + the affected tests + an independent "
+                "fresh-context review."
+            )
+        if arg in ("off", "0", "false", "no"):
+            verify_loop.set_enabled(False)
+            return (
+                "Verify loop DISABLED for this session (LUCKYD_NO_VERIFY=1 "
+                "also works). Agent edits are no longer auto-verified."
+            )
+        state = "enabled" if verify_loop.is_enabled() else "disabled"
+        note = " (LUCKYD_NO_VERIFY=1 forces it off)" if os.environ.get("LUCKYD_NO_VERIFY") else ""
+        return (
+            f"Verify loop is {state}{note}.\n"
+            "After each agent Write/Edit on a code file it runs: ruff check "
+            "--fix + re-check, mypy (Python) or tsc (TS/JS), the affected "
+            "pytest files, and an independent fresh-context diff review."
+        )
+    except Exception as e:
+        return f"/verify failed: {e}."
+
+
 def handle_slash(text: str, agent: Any = None) -> tuple[bool, str | None]:
     """Handle a ``/command args`` line.
 
@@ -345,6 +385,8 @@ def handle_slash(text: str, agent: Any = None) -> tuple[bool, str | None]:
         return True, _handle_diff(agent)
     if command == "autocommit":
         return True, _handle_autocommit(agent, args)
+    if command == "verify":
+        return True, _handle_verify(agent, args)
     if command == "sandbox":
         return True, _handle_sandbox(agent, args)
     if command in ("init", "review"):

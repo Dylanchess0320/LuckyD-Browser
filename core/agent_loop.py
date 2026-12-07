@@ -1247,6 +1247,11 @@ class CodingAgent:
             if verify_error is not None:
                 content = verify_error
                 self._emit_event(AgentEventType.TOOL_ERROR, {"tool": tool_name, "verify": True})
+            else:
+                # Built-in verify loop (code-depth round): lint + affected
+                # tests + typecheck with auto-fix, plus an independent
+                # fresh-context review — the report rides the tool result.
+                content += await self._run_verify_loop(tool_args)
 
         tool_result_msg = {"role": "tool", "tool_call_id": call_id, "content": content}
 
@@ -1260,6 +1265,58 @@ class CodingAgent:
                 print(f"\n  [HOOK ERR] after_tool hook failed: {e}")
 
         return tool_result_msg
+
+    async def _run_verify_loop(self, tool_args: dict) -> str:
+        """Post-edit verify loop: ruff(+fix) + affected tests + mypy/tsc,
+        then an independent fresh-context review of the diff.
+
+        Default ON for code edits; opt out with ``LUCKYD_NO_VERIFY=1`` or
+        ``/verify off``. Reviewer agents run with the loop disabled
+        (``_verify_disabled``) so reviews never nest. Fail-open: any
+        internal error degrades to a one-line note — the edit result is
+        never lost.
+        """
+        if getattr(self, "_verify_disabled", False):
+            return ""
+        try:
+            from core import verify_loop
+
+            if not verify_loop.is_enabled():
+                return ""
+            path = str(tool_args.get("file_path", "") or "")
+            if not path or not verify_loop.is_code_file(path):
+                return ""
+            report = await verify_loop.run_verify_loop(path, reviewer=self._fresh_context_review)
+            return verify_loop.render_report(report)
+        except Exception as exc:
+            return f"\n\n[verify] internal error: {exc}"[:200]
+
+    async def _fresh_context_review(self, diff_text: str) -> str:
+        """Independent reviewer pass: a FRESH CodingAgent — empty message
+        history, review-only prompt — so the review cannot inherit the
+        author's assumptions or working memory."""
+        from config import get_config
+
+        cfg = get_config()
+        reviewer = CodingAgent(
+            api_key=cfg.get("api_key"),
+            base_url=cfg.get("base_url"),
+            model=cfg.get("model"),
+            temperature=0.0,
+            max_tokens=min(int(cfg.get("max_tokens") or 2048), 2048),
+        )
+        reviewer._verify_disabled = True  # the reviewer never triggers nested loops
+        prompt = (
+            "You are an INDEPENDENT code reviewer. You did not write this "
+            "change and you have no context beyond the diff below (you may "
+            "Read any file you need). Review ONLY what is shown: correctness "
+            "bugs, regressions, security issues, and broken contracts. Do "
+            "NOT edit, write, or otherwise mutate the repo. End your reply "
+            "with exactly one line: 'VERDICT: OK' if the change is sound, or "
+            "'VERDICT: CONCERNS — <one-line summary>' otherwise.\n\n"
+            "```diff\n" + diff_text + "\n```"
+        )
+        return str(await reviewer.run(prompt, max_turns=8) or "")
 
     @staticmethod
     def _verify_python_edit(tool_args: dict) -> str | None:

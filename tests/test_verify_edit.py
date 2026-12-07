@@ -51,7 +51,11 @@ class TestVerifyPythonEdit:
         assert out["content"].startswith("Error:")
         assert "syntax error" in out["content"]
 
-    async def test_write_success_untouched(self, tmp_path):
+    async def test_write_success_untouched(self, tmp_path, monkeypatch):
+        # The verify loop (code-depth round) is env-off here: this test pins
+        # the SYNTAX gate's fail-open, not the loop, and the loop's
+        # independent reviewer would spawn a real LLM pass.
+        monkeypatch.setenv("LUCKYD_NO_VERIFY", "1")
         ag = _make_agent()
         out = await ag._execute_tool(
             "Write", {"file_path": str(tmp_path / "w.py"), "content": "x = 1\n"}
