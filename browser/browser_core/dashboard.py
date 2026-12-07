@@ -182,6 +182,7 @@ const APPS = [
   ['🕘', 'History', 'luckyd://history'],
   ['⬇️', 'Downloads', 'luckyd://downloads'],
   ['🔑', 'Passwords', '/passwords/page'],
+  ['📝', 'Notes', '/notes/page'],
   ['🧩', 'Extensions', 'luckyd://extensions'],
   ['🎨', 'Settings', 'luckyd://settings'],
   ['⌨️', 'Keyboard Shortcuts', 'luckyd://shortcuts'],

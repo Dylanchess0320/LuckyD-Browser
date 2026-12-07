@@ -1,7 +1,7 @@
 """Automated functional smoke test for LuckyD Browser (dev tool, not shipped).
 
 Launches the real app, drives it with timers, prints PASS/FAIL per check,
-and exits non-zero if any check fails. Currently runs 132 checks.
+and exits non-zero if any check fails. Currently runs 135 checks.
 
 Run:  python browser/selftest.py
 """
@@ -522,6 +522,28 @@ check(
     and "pipOpened" in _pss.code,
 )
 
+# Notes store (essentials round, item 1c): CRUD + search against a
+# throwaway database — the real profile's notes are never touched here.
+import tempfile as _tf
+
+from browser_core.notes import NotesStore as _NotesStore
+
+_notes_db = Path(_tf.mkdtemp(prefix="ld-notes-")) / "notes.db"
+_ns = _NotesStore(_notes_db)
+_ns.add("alpha", "the quick brown fox")
+_ns.add("beta", "jumps over the lazy dog")
+_ns.update(1, "alpha-edited", "the quick red fox")
+_ns.delete(2)
+check(
+    "notes store CRUD + search",
+    _ns.count() == 1
+    and _ns.list()[0]["title"] == "alpha-edited"
+    and len(_ns.list("red")) == 1
+    and len(_ns.list("lazy")) == 0
+    and _NotesStore(_notes_db).count() == 1,  # persists across instances
+    f"count={_ns.count()}",
+)
+
 
 def _api_checks(port: int) -> None:
     """Hit the live Browser Control API from a worker thread (GUI stays free)."""
@@ -865,6 +887,54 @@ def _api_checks(port: int) -> None:
         )
     except Exception as exc:
         API_RESULTS.append(("pip state endpoint", False, str(exc)))
+
+    # Notes surface: add → list → search → delete against the REAL store
+    # (self-cleaning), then the dashboard opener page.
+    try:
+        add = post(
+            "/notes/add",
+            {"title": "selftest-note", "body": "temporary note body"},
+        )
+        note_id = int(add.get("id", 0) or 0)
+        lst = get("/notes")
+        payload = lst.get("notes", {})
+        mine = [
+            n
+            for n in payload.get("notes", [])
+            if n.get("title") == "selftest-note"
+        ]
+        hits = get("/notes?query=selftest-note").get("notes", {})
+        found = [n for n in hits.get("notes", []) if n.get("title") == "selftest-note"]
+        dele = post("/notes/delete", {"id": note_id})
+        gone = get("/notes").get("notes", {})
+        left = [n for n in gone.get("notes", []) if n.get("title") == "selftest-note"]
+        API_RESULTS.append(
+            (
+                "notes API round-trip (SQLite)",
+                add.get("state") == "ok"
+                and bool(mine)
+                and bool(found)
+                and dele.get("state") == "ok"
+                and not left,
+                f"id={note_id}",
+            )
+        )
+    except Exception as exc:
+        API_RESULTS.append(("notes API round-trip (SQLite)", False, str(exc)))
+    try:
+        req = urllib.request.Request(base + "/notes/page")
+        req.add_header("Authorization", f"Bearer {token}")
+        with urllib.request.urlopen(req, timeout=10) as r:  # nosec B310
+            page = r.read().decode("utf-8", errors="replace")
+        API_RESULTS.append(
+            (
+                "notes opener page serves",
+                "/notes/manage" in page,
+                f"{len(page)} bytes",
+            )
+        )
+    except Exception as exc:
+        API_RESULTS.append(("notes opener page serves", False, str(exc)))
 
 
 app = BrowserApp(sys.argv)

@@ -9,6 +9,7 @@ from pathlib import Path
 from browser_core.adblock import AdBlockInterceptor
 from browser_core.autofill import install as autofill_install
 from browser_core.harness_bridge import HarnessSupervisor
+from browser_core.notes import NotesStore
 from browser_core.password_manager import PasswordManager
 from browser_core.permissions import PermissionStore
 from browser_core.profile import default_profile
@@ -76,6 +77,8 @@ class BrowserApp:
         # Native pop-out video (PiP) bridge + overlay window owner.
         self.pip_window = None
         self._install_pip()
+        # Quick notes (SQLite in the user data dir; no cloud).
+        self.notes = NotesStore()
 
         # One harness backend for the whole app: the sidebar's harness mode,
         # the dashboard all share this supervisor.
@@ -288,6 +291,25 @@ class BrowserApp:
             return True
         except Exception as exc:
             print(f"[browser] passwords dialog failed: {exc}")
+            return False
+
+    def open_notes_dialog(self) -> bool:
+        """LuckyD Notes panel (create/edit/delete/search).
+
+        Called on the GUI thread (Control API marshals via GuiInvoker).
+        """
+        try:
+            from browser_ui.notes_dialog import NotesDialog
+
+            parent = self.qapp.activeWindow()
+            if parent not in self.windows and self.windows:
+                parent = self.windows[-1]
+            dlg = NotesDialog(self.notes, parent=parent)
+            dlg.setModal(False)
+            dlg.show()
+            return True
+        except Exception as exc:
+            print(f"[browser] notes dialog failed: {exc}")
             return False
 
     def set_adblock_site_exception(self, host: str, blocked: bool) -> dict:

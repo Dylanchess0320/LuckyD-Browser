@@ -260,6 +260,15 @@ _ROUTES = (
         "POST /pip/pop",
         'pop out the ACTIVE tab\'s video {"url": "…" (optional — defaults to the page\'s first video)}',
     ),
+    (
+        "GET  /notes",
+        'local notes (id, title, preview, updated) — {"query": "…"} via ?query= (JSON)',
+    ),
+    ("POST /notes/add", '{"title": "…", "body": "…"} — create a note (local, no cloud)'),
+    ("POST /notes/update", '{"id": N, "title": "…", "body": "…"} — edit one note'),
+    ("POST /notes/delete", '{"id": N} — delete one note'),
+    ("POST /notes/manage", "open the LuckyD Notes panel (create/edit/delete/search)"),
+    ("GET  /notes/page", "dashboard opener: opens the notes panel"),
     ("GET  /network", "network monitor page (live request log of the active tab)"),
     ("GET  /network/events?since=N", "incremental request rows (JSON)"),
     ("GET  /network/har", "download the capture as HAR 1.2"),
@@ -309,6 +318,26 @@ fetch('/passwords/manage', {method:'POST', headers:{'Content-Type':'application/
     : 'Could not open the manager (' + r.status + ').';
 }).catch(() => {
   document.getElementById('msg').textContent = 'Could not reach the manager.';
+});
+</script></body></html>"""
+
+
+def _notes_opener_html() -> str:
+    """Dashboard tile target: opens the notes panel, then closes itself."""
+    return """<!DOCTYPE html><html><head><meta charset="utf-8"><title>Notes — LuckyD</title>
+<style>body{background:#0f1622;color:#dbe4f0;font-family:Segoe UI,system-ui,sans-serif;
+display:flex;align-items:center;justify-content:center;height:100vh;margin:0}
+.card{max-width:420px;padding:28px;border:1px solid #2a3450;border-radius:12px;
+background:#16202f;text-align:center}h1{color:#7c5cff;margin:0 0 10px}p{color:#9fb0c9}</style>
+</head><body><div class="card"><h1>📝 LuckyD Notes</h1>
+<p id="msg">Opening your notes…</p></div>
+<script>
+fetch('/notes/manage', {method:'POST', headers:{'Content-Type':'application/json'},
+  body:'{}'}).then(r => {
+  document.getElementById('msg').textContent = r.ok ? 'Opened. You can close this tab.'
+    : 'Could not open the notes panel (' + r.status + ').';
+}).catch(() => {
+  document.getElementById('msg').textContent = 'Could not reach the notes panel.';
 });
 </script></body></html>"""
 
@@ -725,6 +754,17 @@ def make_handler(
                             400, {"ok": False, "error": "pip not supported by backend"}
                         )
                     return self._ok(pip=backend.pip_state())
+                if path == "/notes":
+                    if not hasattr(backend, "notes_state"):
+                        return self._send(
+                            400, {"ok": False, "error": "notes not supported by backend"}
+                        )
+                    query = (query.get("query") or [""])[0]
+                    return self._ok(notes=backend.notes_state(query))
+                if path == "/notes/page":
+                    # Dashboard opener: tiny page that POSTs /notes/manage
+                    # (same-origin, cookie-authed) and closes itself.
+                    return self._send_html(_notes_opener_html())
                 if path == "/network":
                     return self._send_html(netmon_html())
                 if path == "/network/events":
@@ -1052,6 +1092,46 @@ def make_handler(
                     if result.get("state") != "ok":
                         return self._send(400, {"ok": False, **result})
                     return self._ok(**result)
+                if path == "/notes/add":
+                    if not hasattr(backend, "notes_add"):
+                        return self._send(
+                            400, {"ok": False, "error": "notes not supported by backend"}
+                        )
+                    result = backend.notes_add(
+                        str(body.get("title", "") or ""),
+                        str(body.get("body", "") or ""),
+                    )
+                    if result.get("state") != "ok":
+                        return self._send(400, {"ok": False, **result})
+                    return self._ok(**result)
+                if path == "/notes/update":
+                    if not hasattr(backend, "notes_update"):
+                        return self._send(
+                            400, {"ok": False, "error": "notes not supported by backend"}
+                        )
+                    result = backend.notes_update(
+                        body.get("id"),
+                        str(body.get("title", "") or ""),
+                        str(body.get("body", "") or ""),
+                    )
+                    if result.get("state") != "ok":
+                        return self._send(400, {"ok": False, **result})
+                    return self._ok(**result)
+                if path == "/notes/delete":
+                    if not hasattr(backend, "notes_delete"):
+                        return self._send(
+                            400, {"ok": False, "error": "notes not supported by backend"}
+                        )
+                    result = backend.notes_delete(body.get("id"))
+                    if result.get("state") != "ok":
+                        return self._send(400, {"ok": False, **result})
+                    return self._ok(**result)
+                if path == "/notes/manage":
+                    if not hasattr(backend, "notes_manage"):
+                        return self._send(
+                            400, {"ok": False, "error": "notes not supported by backend"}
+                        )
+                    return self._ok(opened=bool(backend.notes_manage()))
                 if path == "/network/start":
                     return self._ok(**backend.netmon_start(str(body.get("url", "") or "")))
                 if path == "/network/stop":
@@ -1458,6 +1538,47 @@ class QtBrowserBackend:
 
         def _do():
             return bool(self._app.open_passwords_dialog())
+
+        return bool(self._invoker.run(_do))
+
+    # ── notes (/notes/*) ─────────────────────────────────────────────
+
+    def _notes_store(self):
+        return getattr(self._app, "notes", None)
+
+    def notes_state(self, query: str = "") -> dict:
+        store = self._notes_store()
+        if store is None:
+            return {"notes": [], "count": 0, "supported": False}
+        return {
+            "notes": store.list(query),
+            "count": store.count(),
+            "supported": True,
+        }
+
+    def notes_add(self, title: str, body: str) -> dict:
+        store = self._notes_store()
+        if store is None:
+            return {"state": "error", "error": "notes unavailable"}
+        return store.add(title, body)
+
+    def notes_update(self, note_id, title: str, body: str) -> dict:
+        store = self._notes_store()
+        if store is None:
+            return {"state": "error", "error": "notes unavailable"}
+        return store.update(note_id, title, body)
+
+    def notes_delete(self, note_id) -> dict:
+        store = self._notes_store()
+        if store is None:
+            return {"state": "error", "error": "notes unavailable"}
+        return store.delete(note_id)
+
+    def notes_manage(self) -> bool:
+        """Open the notes panel on the GUI thread."""
+
+        def _do():
+            return bool(self._app.open_notes_dialog())
 
         return bool(self._invoker.run(_do))
 
