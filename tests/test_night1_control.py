@@ -251,9 +251,12 @@ def test_oversized_body_is_ignored(server) -> None:
         resp = conn.getresponse()
         assert resp.status == 400  # body dropped → url required
         resp.read()
-    except (BrokenPipeError, ConnectionResetError):
+    except ConnectionError:
         # Server closed the connection instead of reading the body.
         # OOM guard held — this is the racy-but-valid outcome on CI.
+        # (ConnectionError covers all socket varieties: BrokenPipeError,
+        # ConnectionResetError on POSIX, ConnectionAbortedError/WinError
+        # 10053 on Windows.)
         pass
     finally:
         conn.close()
