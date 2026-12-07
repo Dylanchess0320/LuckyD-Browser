@@ -68,6 +68,11 @@ def run_schedule(
                 sched.allow_scopes, session_id=session_id, schedule_name=sched.name
             )
         )
+        # OS sandbox gate: same refusal-before-approval ordering as the
+        # interactive entry points (scheduled runs are confined too).
+        from core.sandbox_policy import SandboxHook
+
+        register_plugin(SandboxHook())
         register_plugin(AuditHook(session_id=session_id))
         try:
             result = _run_with_retries(store, sched, session_id, reason, retry_delay_sec)

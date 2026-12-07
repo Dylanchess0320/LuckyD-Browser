@@ -60,6 +60,10 @@ def _ensure_approval_hook(session_id: str) -> None:
         target = getattr(hook, "__self__", hook)
         if isinstance(target, ApprovalHook) and target.session_id == session_id:
             return
+    # OS sandbox gate: refuses policy-violating calls before approval.
+    from core.sandbox_policy import SandboxHook
+
+    register_plugin(SandboxHook())
     register_plugin(ApprovalHook(approval_callback=_acp_approval, session_id=session_id))
 
 

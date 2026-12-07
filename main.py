@@ -3208,6 +3208,11 @@ def _run_agent(
         session_id=agent.conversation_id,
         approval_callback=None if json_mode else _console_approval,
     )
+    # OS sandbox gate (essentials round): refuses calls that violate the
+    # sandbox policy BEFORE approval — refusals never prompt the user.
+    from core.sandbox_policy import SandboxHook
+
+    register_plugin(SandboxHook())
     register_plugin(hook)
     # Audit every tool execution
     register_plugin(AuditHook(session_id=agent.conversation_id))

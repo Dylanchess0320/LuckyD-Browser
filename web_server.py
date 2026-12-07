@@ -1162,6 +1162,10 @@ def main() -> None:
     # trust policy (ask by default); the token+Origin checks above gate access
     # to this server, and pending approvals are resolved via /trust.
     hook = ApprovalHook(session_id="web-hq")
+    # OS sandbox gate: same refusal-before-approval ordering as the CLI.
+    from core.sandbox_policy import SandboxHook
+
+    register_plugin(SandboxHook())
     register_plugin(hook)
     register_plugin(AuditHook(session_id="web-hq"))
     global _APPROVAL_HOOK

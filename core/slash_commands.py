@@ -33,6 +33,8 @@ BUILTIN_COMMANDS: dict[str, str] = {
     "keys": "List providers that already have a saved API key",
     "diff": "Show this session's agent commits + the working tree status",
     "autocommit": "Per-change agent commits (opt-in): /autocommit on|off|status",
+    "sandbox": "OS sandbox for agent tools: /sandbox status|read-only|workspace-write|full-access|"
+    " network on|off| allow-domain D | deny-domain D | add-root P | remove-root P",
 }
 
 
@@ -239,6 +241,78 @@ def _handle_autocommit(agent: Any, args: str) -> str:
         return f"/autocommit failed: {e}."
 
 
+def _handle_sandbox(agent: Any, args: str) -> str:
+    """/sandbox — view and change the OS sandbox policy for agent tools.
+
+    Modes are SEPARATE from approval gates: read-only / workspace-write /
+    full-access decide WHAT the tools may touch; the trust policy
+    (ask/auto/step-through) still decides who gets asked. Refusals happen
+    before approval, so a sandbox-refused call never prompts.
+    """
+    del agent  # policy is process-wide, not per-agent
+    try:
+        from core.sandbox_policy import get_sandbox_policy
+
+        policy = get_sandbox_policy()
+        parts = (args or "").split()
+        if not parts:
+            parts = ["status"]
+        sub = parts[0].lower()
+        rest = parts[1:]
+
+        if sub == "status":
+            net = policy.network
+            return "\n".join(
+                [
+                    "OS sandbox policy:",
+                    f"  mode: {policy.mode}",
+                    f"  workspace roots: {', '.join(policy.roots)}",
+                    f"  network: {'on' if net.get('enabled') else 'off'}"
+                    f" (allow: {', '.join(net.get('allowed_domains', [])) or '—'}"
+                    f" | deny: {', '.join(net.get('denied_domains', [])) or '—'})",
+                    "Modes: read-only (no writes/exec) · workspace-write (confined"
+                    " to roots, network off by default) · full-access (default).",
+                    "Changes: /sandbox <mode> | network on|off |"
+                    " allow-domain D | deny-domain D | add-root P | remove-root P",
+                ]
+            )
+        if sub in ("read-only", "workspace-write", "full-access"):
+            policy.set_mode(sub)
+            return f"Sandbox mode set to {sub}."
+        if sub == "network":
+            value = (rest[0] if rest else "").lower()
+            if value in ("on", "1", "true", "yes"):
+                policy.set_network(True)
+                return "Sandbox network enabled (allow/deny domain rules apply)."
+            if value in ("off", "0", "false", "no"):
+                policy.set_network(False)
+                return "Sandbox network disabled — agent network tools are refused."
+            return "Usage: /sandbox network on|off"
+        if sub == "allow-domain" and rest:
+            for domain in rest:
+                policy.allow_domain(domain)
+            return f"Allowed domain(s): {' '.join(rest)}"
+        if sub == "deny-domain" and rest:
+            for domain in rest:
+                policy.deny_domain(domain)
+            return f"Denied domain(s): {' '.join(rest)}"
+        if sub == "add-root" and rest:
+            for root in rest:
+                policy.add_root(root)
+            return f"Added workspace root(s): {' '.join(rest)}"
+        if sub == "remove-root" and rest:
+            for root in rest:
+                policy.remove_root(root)
+            return f"Removed workspace root(s): {' '.join(rest)}"
+        return (
+            "Usage: /sandbox status | read-only | workspace-write | full-access"
+            " | network on|off | allow-domain D | deny-domain D"
+            " | add-root P | remove-root P"
+        )
+    except Exception as e:
+        return f"/sandbox failed: {e}."
+
+
 def handle_slash(text: str, agent: Any = None) -> tuple[bool, str | None]:
     """Handle a ``/command args`` line.
 
@@ -271,6 +345,8 @@ def handle_slash(text: str, agent: Any = None) -> tuple[bool, str | None]:
         return True, _handle_diff(agent)
     if command == "autocommit":
         return True, _handle_autocommit(agent, args)
+    if command == "sandbox":
+        return True, _handle_sandbox(agent, args)
     if command in ("init", "review"):
         fallback = (
             f"(No {command}.md template found.)\n\n/{command} args: {args}"
