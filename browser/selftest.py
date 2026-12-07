@@ -398,6 +398,25 @@ _interceptor = app_adblock_probe.AdBlockInterceptor(enabled=True)
 _interceptor.interceptRequest(_nav)
 check("adblock never blocks main-frame navigation", not _nav.blocked)
 
+# Password autofill assets (continuation round, item 3): the vendored
+# LGPL qwebchannel client + the built-in in-page prompt userscript.
+_qwc = (BASE / "assets" / "vendor" / "qwebchannel.js").read_text(encoding="utf-8")
+check(
+    "qwebchannel client vendored",
+    "QWebChannel" in _qwc and "LGPL-3.0-only" in _qwc,
+)
+from browser_core.scripts import parse_userscript
+
+_af = BASE / "assets" / "userscripts" / "autofill.user.js"
+_afs = parse_userscript(_af.read_text(encoding="utf-8"), _af, builtin=True)
+check(
+    "autofill userscript parses",
+    _afs.name == "LuckyD Autofill Prompt"
+    and _afs.run_at == "document-end"
+    and "requestLogins" in _afs.code
+    and "fillReady" in _afs.code,
+)
+
 
 def _api_checks(port: int) -> None:
     """Hit the live Browser Control API from a worker thread (GUI stays free)."""
@@ -654,6 +673,62 @@ def _api_checks(port: int) -> None:
     except Exception as exc:
         API_RESULTS.append(("adblock update rejects unknown list", False, str(exc)))
 
+    # Password manager surface (continuation round): add → masked list →
+    # delete against the REAL DPAPI store, then the dashboard opener page.
+    try:
+        add = post(
+            "/passwords/add",
+            {
+                "origin_url": "https://selftest-passwords.example",
+                "username": "selftest-user",
+                "password": "selftest-pw",
+            },
+        )
+        lst = get("/passwords")
+        entries = lst.get("passwords", {}).get("entries", [])
+        mine = [
+            e
+            for e in entries
+            if e.get("username") == "selftest-user"
+            and "selftest-passwords.example" in str(e.get("origin_url", ""))
+        ]
+        masked = all("password" not in e for e in mine)
+        dele = post(
+            "/passwords/delete",
+            {
+                "origin_url": "https://selftest-passwords.example",
+                "username": "selftest-user",
+            },
+        )
+        gone = get("/passwords").get("passwords", {}).get("entries", [])
+        API_RESULTS.append(
+            (
+                "passwords API round-trip (DPAPI)",
+                add.get("state") == "ok"
+                and bool(mine)
+                and masked
+                and dele.get("state") == "ok"
+                and not any(e.get("username") == "selftest-user" for e in gone),
+                "",
+            )
+        )
+    except Exception as exc:
+        API_RESULTS.append(("passwords API round-trip (DPAPI)", False, str(exc)))
+    try:
+        req = urllib.request.Request(base + "/passwords/page")
+        req.add_header("Authorization", f"Bearer {token}")
+        with urllib.request.urlopen(req, timeout=10) as r:  # nosec B310
+            page = r.read().decode("utf-8", errors="replace")
+        API_RESULTS.append(
+            (
+                "passwords opener page serves",
+                "/passwords/manage" in page,
+                f"{len(page)} bytes",
+            )
+        )
+    except Exception as exc:
+        API_RESULTS.append(("passwords opener page serves", False, str(exc)))
+
 
 app = BrowserApp(sys.argv)
 win = app.windows[0]
@@ -908,6 +983,24 @@ def finish(api_thread=None) -> None:
         # behind the top-right menu button) — chrome = nav bar + button.
         not win.isFullScreen() and win.nav_bar.isVisible() and win.menu_btn.isVisible(),
     )
+
+    # Passwords manager dialog (continuation round): constructs against
+    # the real DPAPI store, lists masked entries, closes clean.
+    try:
+        from browser_ui.passwords_dialog import PasswordsDialog
+
+        dlg = PasswordsDialog(app.storage, parent=win)
+        dlg.show()
+        for _ in range(4):
+            app.qapp.processEvents()
+        cols_ok = dlg.table.columnCount() == 3
+        rows_ok = dlg.table.rowCount() == len(dlg._manager.list_entries())
+        dlg.close()
+        for _ in range(4):
+            app.qapp.processEvents()
+        check("passwords dialog opens + lists", cols_ok and rows_ok)
+    except Exception as exc:
+        check("passwords dialog opens + lists", False, str(exc))
     failed = [r for r in RESULTS if not r[1]]
     print(f"\n{len(RESULTS) - len(failed)}/{len(RESULTS)} checks passed")
     app.qapp.exit(1 if failed else 0)

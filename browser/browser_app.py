@@ -7,7 +7,9 @@ import threading
 from pathlib import Path
 
 from browser_core.adblock import AdBlockInterceptor
+from browser_core.autofill import install as autofill_install
 from browser_core.harness_bridge import HarnessSupervisor
+from browser_core.password_manager import PasswordManager
 from browser_core.permissions import PermissionStore
 from browser_core.profile import default_profile
 from browser_core.scripts import ScriptEngine
@@ -64,6 +66,11 @@ class BrowserApp:
         self.profile.setUrlRequestInterceptor(self.adblock)
         self.profile.downloadRequested.connect(self._dispatch_download)
         self.scripts = ScriptEngine(self.profile, self.settings)
+
+        # Password manager (list/add/edit/delete/fill) on top of Dylan's
+        # DPAPI logins + the in-page autofill prompt bridge.
+        self.passwords = PasswordManager(self.storage)
+        self._install_autofill()
 
         # One harness backend for the whole app: the sidebar's harness mode,
         # the dashboard all share this supervisor.
@@ -138,6 +145,60 @@ class BrowserApp:
     def apply_adblock(self, enabled: bool) -> None:
         self.settings.set("adblock_enabled", enabled)
         self.adblock.set_enabled(enabled)
+
+    def _current_page_url(self) -> str:
+        """URL of the active tab (autofill host cross-check; GUI thread)."""
+        target = self.qapp.activeWindow()
+        if target not in self.windows and self.windows:
+            target = self.windows[-1]
+        if target is None:
+            return ""
+        view = target.tabs.current_view()
+        return view.url().toString() if view is not None else ""
+
+    def _install_autofill(self) -> None:
+        """QWebChannel + bridge for in-page login prompts (never fatal)."""
+        try:
+            if not autofill_install(self.passwords, self._current_page_url, self.qapp):
+                return
+            qwebchannel = ASSETS_DIR / "vendor" / "qwebchannel.js"
+            self.scripts.add_persistent_script(
+                "qwebchannel", qwebchannel.read_text(encoding="utf-8")
+            )
+        except Exception as exc:
+            print(f"[browser] autofill bridge not installed: {exc}")
+
+    def open_passwords_dialog(self) -> bool:
+        """LuckyD Passwords manager (list/add/edit/delete/fill).
+
+        Called on the GUI thread (Control API marshals via GuiInvoker).
+        "Fill current page" runs the fill JS in the active tab.
+        """
+        try:
+            from browser_ui.passwords_dialog import PasswordsDialog
+
+            parent = self.qapp.activeWindow()
+            if parent not in self.windows and self.windows:
+                parent = self.windows[-1]
+
+            def fill_page(origin, username, password):
+                from browser_core.password_manager import fill_js
+
+                view = parent.tabs.current_view() if parent else None
+                if view is None:
+                    return "no active tab to fill"
+                # Fire-and-forget: the result (filled / no password field)
+                # shows on the page itself; only hard failures report here.
+                view.page().runJavaScript(fill_js(username, password), lambda _res: None)
+                return None
+
+            dlg = PasswordsDialog(self.storage, fill_page=fill_page, parent=parent)
+            dlg.setModal(False)
+            dlg.show()
+            return True
+        except Exception as exc:
+            print(f"[browser] passwords dialog failed: {exc}")
+            return False
 
     def set_adblock_site_exception(self, host: str, blocked: bool) -> dict:
         """Per-site ad-block toggle: 'don't block on this site'.

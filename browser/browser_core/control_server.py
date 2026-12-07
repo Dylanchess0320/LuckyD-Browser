@@ -218,6 +218,32 @@ _ROUTES = (
         "POST /adblock/list/remove",
         '{"id": "easylist"} — uninstall one downloaded list (built-ins stay)',
     ),
+    (
+        "GET  /passwords",
+        "saved logins (site, username, saved-at — passwords NEVER included) (JSON)",
+    ),
+    (
+        "POST /passwords/add",
+        '{"origin_url": "https://…", "username": "…", "password": "…"} — save a login',
+    ),
+    (
+        "POST /passwords/update",
+        '{"origin_url": "…", "username": "…", "new_origin_url": "…" (opt), '
+        '"new_username": "…" (opt), "new_password": "…" (opt)} — edit one login',
+    ),
+    (
+        "POST /passwords/delete",
+        '{"origin_url": "…", "username": "…"} — delete one login',
+    ),
+    (
+        "POST /passwords/manage",
+        "open the LuckyD Passwords manager dialog (list/add/edit/delete/fill)",
+    ),
+    (
+        "POST /passwords/fill",
+        '{"origin_url": "…", "username": "…"} — fill the matching login into the ACTIVE tab',
+    ),
+    ("GET  /passwords/page", "dashboard opener: opens the manager dialog"),
     ("GET  /network", "network monitor page (live request log of the active tab)"),
     ("GET  /network/events?since=N", "incremental request rows (JSON)"),
     ("GET  /network/har", "download the capture as HAR 1.2"),
@@ -245,6 +271,30 @@ background:#16202f;text-align:center}h1{color:#7c5cff;margin:0 0 12px}p{color:#9
 <p>This LuckyD page needs the browser's session cookie. Open it from inside
 LuckyD (dashboard, terminal, mesh…) instead of pasting the URL
 elsewhere.</p></div></body></html>"""
+
+
+def _passwords_opener_html() -> str:
+    """Dashboard tile target: opens the manager dialog, then closes itself.
+
+    Same-origin fetch carries the session cookie automatically (the
+    bearer token never appears in served HTML — 4.0 rule).
+    """
+    return """<!DOCTYPE html><html><head><meta charset="utf-8"><title>Passwords — LuckyD</title>
+<style>body{background:#0f1622;color:#dbe4f0;font-family:Segoe UI,system-ui,sans-serif;
+display:flex;align-items:center;justify-content:center;height:100vh;margin:0}
+.card{max-width:420px;padding:28px;border:1px solid #2a3450;border-radius:12px;
+background:#16202f;text-align:center}h1{color:#7c5cff;margin:0 0 10px}p{color:#9fb0c9}</style>
+</head><body><div class="card"><h1>🔑 LuckyD Passwords</h1>
+<p id="msg">Opening the password manager…</p></div>
+<script>
+fetch('/passwords/manage', {method:'POST', headers:{'Content-Type':'application/json'},
+  body:'{}'}).then(r => {
+  document.getElementById('msg').textContent = r.ok ? 'Opened. You can close this tab.'
+    : 'Could not open the manager (' + r.status + ').';
+}).catch(() => {
+  document.getElementById('msg').textContent = 'Could not reach the manager.';
+});
+</script></body></html>"""
 
 
 # ── HTTP routing layer (Qt-free — unit-testable with a fake backend) ──────
@@ -484,6 +534,7 @@ def make_handler(
             "/setup",
             "/terminal",
             "/network",
+            "/passwords/page",
         )
 
         def do_GET(self):
@@ -635,6 +686,17 @@ def make_handler(
                             400, {"ok": False, "error": "adblock not supported by backend"}
                         )
                     return self._ok(adblock=backend.adblock_state())
+                if path == "/passwords":
+                    if not hasattr(backend, "passwords_state"):
+                        return self._send(
+                            400, {"ok": False, "error": "passwords not supported by backend"}
+                        )
+                    # Masked listing: the backend never includes passwords.
+                    return self._ok(passwords=backend.passwords_state())
+                if path == "/passwords/page":
+                    # Dashboard opener: tiny page that POSTs /passwords/manage
+                    # (same-origin, cookie-authed) and closes itself.
+                    return self._send_html(_passwords_opener_html())
                 if path == "/network":
                     return self._send_html(netmon_html())
                 if path == "/network/events":
@@ -868,6 +930,79 @@ def make_handler(
                     if not list_id:
                         return self._send(400, {"ok": False, "error": "id required"})
                     result = backend.adblock_remove_list(list_id)
+                    if result.get("state") != "ok":
+                        return self._send(400, {"ok": False, **result})
+                    return self._ok(**result)
+                if path == "/passwords/add":
+                    if not hasattr(backend, "passwords_add"):
+                        return self._send(
+                            400, {"ok": False, "error": "passwords not supported by backend"}
+                        )
+                    origin_url = str(body.get("origin_url", "")).strip()
+                    username = str(body.get("username", "")).strip()
+                    password = str(body.get("password", ""))
+                    if not origin_url or not username or not password:
+                        return self._send(
+                            400, {"ok": False, "error": "origin_url, username and password required"}
+                        )
+                    result = backend.passwords_add(origin_url, username, password)
+                    if result.get("state") != "ok":
+                        return self._send(400, {"ok": False, **result})
+                    return self._ok(**result)
+                if path == "/passwords/update":
+                    if not hasattr(backend, "passwords_update"):
+                        return self._send(
+                            400, {"ok": False, "error": "passwords not supported by backend"}
+                        )
+                    origin_url = str(body.get("origin_url", "")).strip()
+                    username = str(body.get("username", "")).strip()
+                    if not origin_url or not username:
+                        return self._send(
+                            400, {"ok": False, "error": "origin_url and username required"}
+                        )
+                    result = backend.passwords_update(
+                        origin_url,
+                        username,
+                        str(body.get("new_origin_url", "")),
+                        str(body.get("new_username", "")),
+                        str(body.get("new_password", "")),
+                    )
+                    if result.get("state") != "ok":
+                        return self._send(400, {"ok": False, **result})
+                    return self._ok(**result)
+                if path == "/passwords/delete":
+                    if not hasattr(backend, "passwords_delete"):
+                        return self._send(
+                            400, {"ok": False, "error": "passwords not supported by backend"}
+                        )
+                    origin_url = str(body.get("origin_url", "")).strip()
+                    username = str(body.get("username", "")).strip()
+                    if not origin_url or not username:
+                        return self._send(
+                            400, {"ok": False, "error": "origin_url and username required"}
+                        )
+                    result = backend.passwords_delete(origin_url, username)
+                    if result.get("state") != "ok":
+                        return self._send(400, {"ok": False, **result})
+                    return self._ok(**result)
+                if path == "/passwords/manage":
+                    if not hasattr(backend, "passwords_manage"):
+                        return self._send(
+                            400, {"ok": False, "error": "passwords not supported by backend"}
+                        )
+                    return self._ok(opened=bool(backend.passwords_manage()))
+                if path == "/passwords/fill":
+                    if not hasattr(backend, "passwords_fill"):
+                        return self._send(
+                            400, {"ok": False, "error": "passwords not supported by backend"}
+                        )
+                    origin_url = str(body.get("origin_url", "")).strip()
+                    username = str(body.get("username", "")).strip()
+                    if not origin_url or not username:
+                        return self._send(
+                            400, {"ok": False, "error": "origin_url and username required"}
+                        )
+                    result = backend.passwords_fill(origin_url, username)
                     if result.get("state") != "ok":
                         return self._send(400, {"ok": False, **result})
                     return self._ok(**result)
@@ -1231,6 +1366,76 @@ class QtBrowserBackend:
         with contextlib.suppress(Exception):
             self._app.adblock.reload()
         return result
+
+    # ── password manager (/passwords/*) ──────────────────────────────
+
+    def _password_manager(self):
+        """The app's PasswordManager (DPAPI-backed logins)."""
+        return getattr(self._app, "passwords", None)
+
+    def passwords_state(self) -> dict:
+        """Masked listing for GET /passwords — never contains passwords."""
+        manager = self._password_manager()
+        if manager is None:
+            return {"entries": [], "supported": False}
+        return {"entries": manager.list_entries(), "supported": True}
+
+    def passwords_add(self, origin_url: str, username: str, password: str) -> dict:
+        manager = self._password_manager()
+        if manager is None:
+            return {"state": "error", "error": "password manager unavailable"}
+        return manager.add(origin_url, username, password)
+
+    def passwords_update(
+        self,
+        origin_url: str,
+        username: str,
+        new_origin_url: str,
+        new_username: str,
+        new_password: str,
+    ) -> dict:
+        manager = self._password_manager()
+        if manager is None:
+            return {"state": "error", "error": "password manager unavailable"}
+        return manager.update(
+            origin_url, username, new_origin_url, new_username, new_password
+        )
+
+    def passwords_delete(self, origin_url: str, username: str) -> dict:
+        manager = self._password_manager()
+        if manager is None:
+            return {"state": "error", "error": "password manager unavailable"}
+        return manager.delete(origin_url, username)
+
+    def passwords_manage(self) -> bool:
+        """Open the manager dialog on the GUI thread."""
+
+        def _do():
+            return bool(self._app.open_passwords_dialog())
+
+        return bool(self._invoker.run(_do))
+
+    def passwords_fill(self, origin_url: str, username: str) -> dict:
+        """Fill one saved login into the active tab (GUI thread)."""
+        manager = self._password_manager()
+        if manager is None:
+            return {"state": "error", "error": "password manager unavailable"}
+        logins = manager.find_for_url(origin_url)
+        login = next((x for x in logins if x["username"] == username), None)
+        if login is None:
+            return {"state": "error", "error": "no saved login for that site and user"}
+
+        from browser_core.password_manager import fill_js
+
+        def _do():
+            view = self._view()
+            view.page().runJavaScript(
+                fill_js(str(login["username"]), str(login["password"])), lambda _r: None
+            )
+            return True
+
+        self._invoker.run(_do)
+        return {"state": "ok", "filled": True}
 
     def undo_last(self) -> dict:
         """Pop and revert the most recent reversible action."""

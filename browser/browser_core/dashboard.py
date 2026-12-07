@@ -181,6 +181,7 @@ const APPS = [
   ['🔖', 'Bookmarks', 'luckyd://bookmarks'],
   ['🕘', 'History', 'luckyd://history'],
   ['⬇️', 'Downloads', 'luckyd://downloads'],
+  ['🔑', 'Passwords', '/passwords/page'],
   ['🧩', 'Extensions', 'luckyd://extensions'],
   ['🎨', 'Settings', 'luckyd://settings'],
   ['⌨️', 'Keyboard Shortcuts', 'luckyd://shortcuts'],

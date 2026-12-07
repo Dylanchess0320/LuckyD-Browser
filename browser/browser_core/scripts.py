@@ -104,6 +104,9 @@ class ScriptEngine:
         self._profile = profile
         self._settings = settings
         self._scripts: list[UserScript] = []
+        # Framework-level scripts (qwebchannel.js loader) that must survive
+        # the clear() in install() — userscript toggles re-run it.
+        self._persistent: list[QWebEngineScript] = []
         self.rescan()
 
     def scripts(self) -> list[UserScript]:
@@ -131,9 +134,32 @@ class ScriptEngine:
         self._scripts = load_scripts()
         self.install()
 
+    def add_persistent_script(self, name: str, source: str, document_start: bool = True) -> None:
+        """Install a framework script that outlives userscript re-installs.
+
+        Used for the QWebChannel client loader (qwebchannel.js): it must be
+        present before any userscript that talks to a registered bridge,
+        and toggling a userscript must never clear it.
+        """
+        qscript = QWebEngineScript()
+        qscript.setName(f"luckyd:{name}")
+        qscript.setSourceCode(source)
+        qscript.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+        qscript.setRunsOnSubFrames(False)
+        qscript.setInjectionPoint(
+            QWebEngineScript.InjectionPoint.DocumentCreation
+            if document_start
+            else QWebEngineScript.InjectionPoint.DocumentReady
+        )
+        self._persistent = [s for s in self._persistent if s.name() != qscript.name()]
+        self._persistent.append(qscript)
+        self.install()
+
     def install(self) -> None:
         collection = self._profile.scripts()
         collection.clear()
+        for qscript in self._persistent:
+            collection.insert(qscript)
         for script in self._scripts:
             if not self.is_enabled(script):
                 continue
