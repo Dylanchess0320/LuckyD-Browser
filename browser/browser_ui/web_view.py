@@ -807,6 +807,33 @@ class WebView(QWebEngineView):
         super().mouseReleaseEvent(event)
 
     # ── context menu ─────────────────────────────────────────────────
+    def _translate_page(self, page_url: str) -> None:
+        """In-page translation via the built-in userscript pipeline.
+
+        The userscript's __luckydTranslateNow() collects visible texts and
+        the bridge translates them in place (free endpoint, no keys). The
+        legacy Google proxy page stays as the fallback when the bridge is
+        unavailable (QtWebChannel missing, internal pages) — honest
+        degradation, never a dead menu entry.
+        """
+
+        def _on_result(res) -> None:
+            if res:
+                return  # pipeline running — the in-page bar shows progress
+            self._mw.open_in_new_tab(
+                QUrl(
+                    "https://translate.google.com/translate?sl=auto&tl=en&u="
+                    + quote(page_url, safe="")
+                )
+            )
+
+        with contextlib.suppress(Exception):
+            self.page().runJavaScript(
+                "(typeof window.__luckydTranslateNow === 'function'"
+                " ? String(window.__luckydTranslateNow()) : '')",
+                _on_result,
+            )
+
     def contextMenuEvent(self, event):  # noqa: N802
         page = self.page()
         if page.url().path() == "/terminal":
@@ -908,15 +935,7 @@ class WebView(QWebEngineView):
 
         page_url = page.url().toString()
         if page_url.startswith(("http://", "https://")):
-            menu.addAction(
-                "Translate Page…",
-                lambda: self._mw.open_in_new_tab(
-                    QUrl(
-                        "https://translate.google.com/translate?sl=auto&tl=en&u="
-                        + quote(page_url, safe="")
-                    )
-                ),
-            )
+            menu.addAction("Translate Page", lambda: self._translate_page(page_url))
             menu.addAction("Read Aloud Page", self._mw.read_aloud_page)
             menu.addAction("Summarize This Page", self._mw.summarize_page)
             menu.addAction("Site Permissions…", self._mw.open_site_permissions)

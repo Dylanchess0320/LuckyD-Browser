@@ -71,6 +71,8 @@ class BrowserApp:
         # DPAPI logins + the in-page autofill prompt bridge.
         self.passwords = PasswordManager(self.storage)
         self._install_autofill()
+        # In-page translation bridge rides the same QWebChannel.
+        self._install_translate()
 
         # One harness backend for the whole app: the sidebar's harness mode,
         # the dashboard all share this supervisor.
@@ -167,6 +169,25 @@ class BrowserApp:
             )
         except Exception as exc:
             print(f"[browser] autofill bridge not installed: {exc}")
+
+    def _install_translate(self) -> None:
+        """Register the translate bridge on the shared QWebChannel.
+
+        The channel itself belongs to autofill (it must exist first); this
+        only adds the ``ltranslate`` object. Never fatal — the context
+        menu's legacy proxy fallback still works without it.
+        """
+        try:
+            from browser_core.autofill import channel as autofill_channel
+            from browser_core.translate_bridge import install as translate_install
+
+            chan = autofill_channel()
+            if chan is None:
+                return
+            if not translate_install(self.settings, self._current_page_url, chan):
+                print("[browser] translate bridge not installed")
+        except Exception as exc:
+            print(f"[browser] translate bridge not installed: {exc}")
 
     def open_passwords_dialog(self) -> bool:
         """LuckyD Passwords manager (list/add/edit/delete/fill).

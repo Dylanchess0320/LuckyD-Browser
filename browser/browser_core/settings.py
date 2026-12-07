@@ -124,6 +124,10 @@ DEFAULTS = {
     "theme": "neon",
     "ai_provider": "",
     "ai_model_overrides": {},
+    # In-page translation (browser_core/translate.py): target language for
+    # the auto-offer bar + per-site opt-outs ("never offer on this site").
+    "translate_target_lang": "en",
+    "translate_site_exceptions": [],
     "update_last_checked": "",
     "last_seen_version": "",
 }

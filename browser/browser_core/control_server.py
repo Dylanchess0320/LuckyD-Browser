@@ -244,6 +244,14 @@ _ROUTES = (
         '{"origin_url": "…", "username": "…"} — fill the matching login into the ACTIVE tab',
     ),
     ("GET  /passwords/page", "dashboard opener: opens the manager dialog"),
+    (
+        "GET  /translate/status",
+        "in-page translation status: endpoint, target language, site exceptions (JSON)",
+    ),
+    (
+        "POST /translate/page",
+        "translate the ACTIVE tab's visible texts in place (the built-in pipeline)",
+    ),
     ("GET  /network", "network monitor page (live request log of the active tab)"),
     ("GET  /network/events?since=N", "incremental request rows (JSON)"),
     ("GET  /network/har", "download the capture as HAR 1.2"),
@@ -697,6 +705,12 @@ def make_handler(
                     # Dashboard opener: tiny page that POSTs /passwords/manage
                     # (same-origin, cookie-authed) and closes itself.
                     return self._send_html(_passwords_opener_html())
+                if path == "/translate/status":
+                    if not hasattr(backend, "translate_status"):
+                        return self._send(
+                            400, {"ok": False, "error": "translate not supported by backend"}
+                        )
+                    return self._ok(translate=backend.translate_status())
                 if path == "/network":
                     return self._send_html(netmon_html())
                 if path == "/network/events":
@@ -1003,6 +1017,15 @@ def make_handler(
                             400, {"ok": False, "error": "origin_url and username required"}
                         )
                     result = backend.passwords_fill(origin_url, username)
+                    if result.get("state") != "ok":
+                        return self._send(400, {"ok": False, **result})
+                    return self._ok(**result)
+                if path == "/translate/page":
+                    if not hasattr(backend, "translate_page"):
+                        return self._send(
+                            400, {"ok": False, "error": "translate not supported by backend"}
+                        )
+                    result = backend.translate_page()
                     if result.get("state") != "ok":
                         return self._send(400, {"ok": False, **result})
                     return self._ok(**result)
@@ -1436,6 +1459,53 @@ class QtBrowserBackend:
 
         self._invoker.run(_do)
         return {"state": "ok", "filled": True}
+
+    # ── in-page translation (/translate/*) ──────────────────────────
+
+    def translate_status(self) -> dict:
+        """Endpoint/target/exceptions for GET /translate/status."""
+        status: dict = {"supported": True}
+        with contextlib.suppress(Exception):
+            from browser_core import translate as _t
+
+            status["endpoint"] = _t.ENDPOINT
+        with contextlib.suppress(Exception):
+            settings = getattr(self._app, "settings", None)
+            status["target"] = str(settings.get("translate_target_lang", "en") or "en")
+            status["site_exceptions"] = list(
+                settings.get("translate_site_exceptions", []) or []
+            )
+        return status
+
+    def translate_page(self) -> dict:
+        """Run the built-in translate pipeline in the ACTIVE tab (POST).
+
+        Fire-and-forget by design: the in-page bar shows progress, then the
+        translated page (or the honest failure message) — the result here
+        only reports whether the pipeline was STARTED.
+        """
+        js = (
+            "(typeof window.__luckydTranslateNow === 'function'"
+            " ? String(window.__luckydTranslateNow()) : '')"
+        )
+
+        def _do():
+            view = self._view()
+            if not str(view.url().toString()).startswith(("http://", "https://")):
+                return ""
+            return str(self.run_js(js, timeout=6.0) or "")
+
+        try:
+            started = self._invoker.run(_do)
+        except Exception as exc:
+            return {"state": "error", "error": str(exc)}
+        if not started:
+            return {
+                "state": "error",
+                "error": "translate pipeline unavailable on this page "
+                "(needs an http(s) page with the LuckyD bridge)",
+            }
+        return {"state": "ok", "started": started}
 
     def undo_last(self) -> dict:
         """Pop and revert the most recent reversible action."""

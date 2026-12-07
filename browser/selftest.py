@@ -1,7 +1,7 @@
 """Automated functional smoke test for LuckyD Browser (dev tool, not shipped).
 
 Launches the real app, drives it with timers, prints PASS/FAIL per check,
-and exits non-zero if any check fails. Currently runs 112 checks.
+and exits non-zero if any check fails. Currently runs 129 checks.
 
 Run:  python browser/selftest.py
 """
@@ -417,6 +417,75 @@ check(
     and "fillReady" in _afs.code,
 )
 
+# In-page translation (essentials round, item 1a): detection, offer
+# decision, exact segment mapping, and the honest offline failure.
+from browser_core.translate import (
+    TranslateError,
+    detect_language,
+    map_segments,
+    should_offer,
+    translate_batch,
+)
+
+check(
+    "translate detects scripts",
+    detect_language("Привет, это русский текст для проверки." * 2) == "ru"
+    and detect_language("こんにちは、これは日本語のテキストです。" * 2) == "ja"
+    and detect_language("这是用于检测语言的一整段中文文本。" * 2) == "zh"
+    and detect_language("Bonjour ceci est du français." * 5, declared="fr") == "fr",
+)
+_offered = should_offer(
+    "Bonjour, ceci est un long article en français. Il contient plusieurs "
+    "phrases complètes pour que la détection fonctionne bien.",
+    declared="fr",
+    host="example.fr",
+    target="en",
+)
+check(
+    "translate offer decision",
+    _offered["offer"] is True
+    and _offered["source"] == "fr"
+    and _offered["source_name"] == "French"
+    and should_offer("Plain English text.", declared="en", target="en")["offer"] is False,
+)
+check(
+    "translate segment mapping exact",
+    map_segments(
+        [["Hello world.\n", "Bonjour le monde.\n"], ["The cat sleeps.", "Le chat dort."]],
+        ["Bonjour le monde.", "Le chat dort."],
+    )
+    == ["Hello world.", "The cat sleeps."]
+    and map_segments([["merged", "one\ntwo"]], ["one", "two"]) is None,
+)
+
+
+def _offline_fetch(url, timeout):
+    import urllib.error
+
+    raise urllib.error.URLError("offline")
+
+
+try:
+    translate_batch(["hi"], "en", source="fr", fetch=_offline_fetch)
+    check("translate offline is honest", False, "no error raised")
+except TranslateError as exc:
+    check(
+        "translate offline is honest",
+        "check your connection" in exc.message and exc.reason == "offline",
+        exc.reason,
+    )
+
+_ts = BASE / "assets" / "userscripts" / "translate-offer.user.js"
+_tss = parse_userscript(_ts.read_text(encoding="utf-8"), _ts, builtin=True)
+check(
+    "translate userscript parses",
+    _tss.name == "LuckyD Translate Offer"
+    and _tss.run_at == "document-end"
+    and "detectOffer" in _tss.code
+    and "neverForSite" in _tss.code
+    and "__luckydTranslateNow" in _tss.code,
+)
+
 
 def _api_checks(port: int) -> None:
     """Hit the live Browser Control API from a worker thread (GUI stays free)."""
@@ -728,6 +797,23 @@ def _api_checks(port: int) -> None:
         )
     except Exception as exc:
         API_RESULTS.append(("passwords opener page serves", False, str(exc)))
+
+    # In-page translation surface: status endpoint is deterministic
+    # (the live end-to-end run is qa-logs/repro_translate_live.py).
+    try:
+        st = get("/translate/status")
+        tr = st.get("translate", {})
+        API_RESULTS.append(
+            (
+                "translate status endpoint",
+                tr.get("supported") is True
+                and tr.get("target") == "en"
+                and "translate.googleapis.com" in str(tr.get("endpoint", "")),
+                str(tr.get("target")),
+            )
+        )
+    except Exception as exc:
+        API_RESULTS.append(("translate status endpoint", False, str(exc)))
 
 
 app = BrowserApp(sys.argv)
