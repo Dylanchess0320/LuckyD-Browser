@@ -33,6 +33,9 @@ VALID_PROVIDERS = {
     "groq",
     "openrouter",
     "opencode",
+    # OpenCode Go — the $10/mo OpenCode subscription gateway. It shares
+    # OPENCODE_API_KEY with Zen but has its own endpoint + model catalog.
+    "opencode-go",
     "clinepass",
     "cline-usage",
     "minimax",
@@ -74,6 +77,7 @@ PROVIDER_NAMES = {
     "groq": "Groq",
     "openrouter": "OpenRouter",
     "opencode": "OpenCode Zen",
+    "opencode-go": "OpenCode Go",
     "clinepass": "ClinePass",
     "cline-usage": "Cline (usage)",
     "minimax": "MiniMax",
@@ -169,6 +173,18 @@ PROVIDER_DEFAULTS: dict[str, ProviderDefaults] = {
         "env_model": "OPENCODE_MODEL",
         "default_base": "https://opencode.ai/zen/v1",
         "default_model": "gemini-3.5-flash-lite",
+    },
+    # OpenCode Go (opencode.ai/inference/go) — the $10/mo OpenCode
+    # subscription for curated open coding models. OpenAI-compatible and
+    # shares OPENCODE_API_KEY with Zen, but the client must identify itself
+    # (User-Agent + a stable x-opencode-session header; added in
+    # core/llm_client.py) and the workspace needs an active Go subscription.
+    "opencode-go": {
+        "env_key": "OPENCODE_API_KEY",
+        "env_base": "OPENCODE_GO_BASE_URL",
+        "env_model": "OPENCODE_GO_MODEL",
+        "default_base": "https://opencode.ai/inference/go/openai/v1",
+        "default_model": "deepseek-v4.1-flash",
     },
     # ClinePass (Cline flat-subscription gateway) — OpenAI-compatible.
     # Key comes from CLINEPASS_API_KEY, else the logged-in Cline CLI session.
@@ -351,6 +367,15 @@ def detect_provider() -> str | None:
     free = best_free_provider()
     if free:
         return free
+
+    # OpenCode Go is paid and shares Zen's OPENCODE_API_KEY, so a bare key
+    # still means Zen. Setting OPENCODE_GO_MODEL / OPENCODE_GO_BASE_URL is the
+    # explicit opt-in that makes the paid fallback Go instead of Zen. The free
+    # rotation above still wins: Go is never auto-picked over a $0 provider.
+    if os.environ.get("OPENCODE_API_KEY") and (
+        os.environ.get("OPENCODE_GO_MODEL") or os.environ.get("OPENCODE_GO_BASE_URL")
+    ):
+        return "opencode-go"
 
     cline_blocked = is_cline_credit_exhausted()
 
@@ -649,6 +674,7 @@ def detect_api_format(provider: str) -> str:
         "groq": "openai",  # Groq uses OpenAI-compatible
         "openrouter": "openai",  # OpenRouter uses OpenAI-compatible
         "opencode": "openai",  # OpenCode Zen is OpenAI-compatible
+        "opencode-go": "openai",  # OpenCode Go inference is OpenAI-compatible
         "clinepass": "openai",  # ClinePass gateway is OpenAI-compatible
         "cline-usage": "openai",  # same gateway, usage-billed model ids
         "cline": "openai",  # alias of cline-usage
@@ -683,6 +709,10 @@ def provider_key_from_label(label: str) -> str:
         return "openrouter"
     if "ollama" in low:
         return "ollama"
+    if "opencode go" in low or "opencode-go" in low:
+        return "opencode-go"
+    if "opencode" in low or "zen" in low:
+        return "opencode"
     if "openai" in low:
         return "openai"
     if "anthropic" in low or "claude" in low:
@@ -720,6 +750,7 @@ FREE_TIER_PROVIDERS = frozenset({"openrouter", "ollama", "groq", "cline-usage", 
 PROVIDER_ORDER = (
     "ollama",
     "opencode",
+    "opencode-go",
     "clinepass",
     "cline-usage",
     "openrouter",

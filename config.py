@@ -33,12 +33,17 @@ BASE_ENV_FILE = PROJECT_DIR / ".env"
 # bundled .env is a clean template that every upgrade overwrites, so real
 # keys live in %LOCALAPPDATA%/LuckyDBrowser/.env and survive reinstalls.  The
 # browser's AI bridge reads the same file.
+# LUCKYD_ENV_FILE overrides the per-user path for tests and unusual installs
+# — the same var core/credentials.py honors, so both surfaces sharing this
+# file always agree on where it lives.
 _local_appdata = (os.environ.get("LOCALAPPDATA", "") or "").strip()
-USER_ENV_FILE = (
-    Path(_local_appdata) / "LuckyDBrowser" / ".env"
-    if _local_appdata
-    else Path.home() / "AppData" / "Local" / "LuckyDBrowser" / ".env"
-)
+_user_env_override = (os.environ.get("LUCKYD_ENV_FILE", "") or "").strip()
+if _user_env_override:
+    USER_ENV_FILE = Path(_user_env_override).expanduser()
+elif _local_appdata:
+    USER_ENV_FILE = Path(_local_appdata) / "LuckyDBrowser" / ".env"
+else:
+    USER_ENV_FILE = Path.home() / "AppData" / "Local" / "LuckyDBrowser" / ".env"
 # The browser gives its two terminal agents distinct slots.  A slot-specific
 # overlay preserves each agent's live /model choice without changing the
 # other agent or the shared provider credentials in .env.

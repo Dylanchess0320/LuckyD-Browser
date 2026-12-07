@@ -28,6 +28,17 @@ from pathlib import Path
 
 import pytest
 
+# 10.9: the shared per-user credentials file (%LOCALAPPDATA%/LuckyDBrowser/
+# .env) is injected into os.environ by config.load_env() at IMPORT time, so
+# the autouse fixture below cannot stop it — the first test that imports
+# config/web_server/agent would flood the process with the developer's real
+# saved keys and flip provider-rotation results (config.py now honors this
+# override, the same one core/credentials.py already honors). Set it at
+# collection time instead, pointing at a path that never exists; tests that
+# exercise the real reader set their own per-test value (monkeypatch wins
+# over this default).
+os.environ.setdefault("LUCKYD_ENV_FILE", str(Path(tempfile.gettempdir()) / "luckyd-tests-user.env"))
+
 
 # ── Disable API calls in tests ─────────────────────────────────────────
 @pytest.fixture(autouse=True)
@@ -56,6 +67,13 @@ def _mock_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         # ~/.luckyd/last_working_model.json must never reorder rotation in
         # the suite. (tests/test_last_working_105.py overrides this.)
         monkeypatch.setenv("LUCKYD_LAST_WORKING_STATE", str(tmp_path / "last_working_model.json"))
+        # 10.9: same for the live free-detection cache — a developer's real
+        # ~/.luckyd/free_models_cache.json (refreshed by actual LuckyD usage)
+        # must never steer effective_free_priority()/best_free_provider() in
+        # the suite. (tests/test_free_rotation.py, test_free_detection.py,
+        # and test_1075_free_models.py set this per-test when they exercise
+        # the cache path itself.)
+        monkeypatch.setenv("LUCKYD_FREE_MODELS_CACHE", str(tmp_path / "free_models_cache.json"))
         # 10.7.4: same for the browser sidebar's saved provider pick — a
         # developer's real (gitignored) browser/data/settings.json (e.g.
         # ai_provider=cline-usage) must never steer resolve_provider_config().

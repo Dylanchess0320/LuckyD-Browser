@@ -23,7 +23,7 @@
 
 Most AI browsers rent you a chatbot. LuckyD runs the AI where you do — on your machine with Ollama, on free gateways when they're available, or on your own keys. No account required to start. No telemetry. MIT licensed.
 
-**By the numbers (v10.9.7):** **122 tools** · **17 provider entries** · **3,500+ tests** · **90% coverage** · **11 permission scopes** · **16 mesh backends**
+**By the numbers (v10.9.7):** **122 tools** · **18 provider entries** · **3,500+ tests** · **90% coverage** · **11 permission scopes** · **16 mesh backends**
 
 - 🆓 **Free AI, no catch** — no account, no API key, no subscription. The first-run setup installs Ollama and a local model, so the assistant works without an account or key.
 - 🌐 **A real browser** — Chromium engine, tabs, bookmarks, workspaces, built-in ad blocking, private mode.
@@ -75,6 +75,7 @@ The assistant auto-detects providers at launch, in priority order:
 | 1 — Local | LM Studio | ❌ | Auto-detected on `127.0.0.1:1234` |
 | 2 | Cline free tier | Cline login | Free-tier models, rate-limited |
 | 3 | **OpenCode Zen** | `OPENCODE_API_KEY` | Keyed gateway serving the current platform catalog |
+| 3 | **OpenCode Go** | `OPENCODE_API_KEY` + Go plan | $10/mo subscription gateway (Go Plus $40/mo) with its own coding catalog |
 | 4 | ClinePass | Cline login | Flat-subscription gateway |
 | 4 | Google Gemini | ✔ | Free tier available |
 | 4 | Groq | ✔ | Free tier available |
@@ -82,7 +83,7 @@ The assistant auto-detects providers at launch, in priority order:
 | 4 | DeepSeek / OpenAI / Anthropic | ✔ | |
 | 4 | MiniMax / xAI / Moonshot / Meta / Mistral | ✔ | |
 
-- **17 provider entries total.** Some are aliases or billing routes that share a key; the model picker lists whatever your providers actually have installed or available.
+- **18 provider entries total.** Some are aliases or billing routes that share a key; the model picker lists whatever your providers actually have installed or available.
 - **Status that tells the truth:** the sidebar's setup hint names the exact problem (Ollama not running, Ollama up but model-less, no provider), and `/key` lists which providers have a saved key, masked. Cline credit exhaustion is tracked separately.
 - **Rotation that works:** when a model dies mid-request, the run rotates to the next working one instead of ending in an empty reply.
 - **Local by default:** the first-run setup pulls `llama3.2:3b` for the browser sidebar; the coding agent defaults to `luckyd:8b` when that model is installed. Any Ollama model you pull is picked up automatically.

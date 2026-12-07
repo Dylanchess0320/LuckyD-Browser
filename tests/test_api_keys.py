@@ -7,6 +7,7 @@ disabled or faked at urllib's boundary.
 
 from __future__ import annotations
 
+import os
 import urllib.error
 
 import pytest
@@ -17,7 +18,12 @@ from core import slash_commands
 
 @pytest.fixture(autouse=True)
 def _isolate(monkeypatch: pytest.MonkeyPatch, tmp_path) -> object:
-    """Point the store at a throwaway file and clear every provider key."""
+    """Point the store at a throwaway file and clear every provider key.
+
+    ``set_api_key`` also writes the variable into ``os.environ`` directly, so
+    the teardown must remove those values again; otherwise a saved key leaks
+    into later tests in the same process.
+    """
     env_file = tmp_path / "user.env"
     monkeypatch.setenv(credentials.ENV_PATH_OVERRIDE, str(env_file))
     vars_to_clear = {
@@ -25,7 +31,9 @@ def _isolate(monkeypatch: pytest.MonkeyPatch, tmp_path) -> object:
     }
     for var in vars_to_clear:
         monkeypatch.delenv(var, raising=False)
-    return env_file
+    yield env_file
+    for var in vars_to_clear:
+        os.environ.pop(var, None)
 
 
 def test_provider_key_var_maps_aliases() -> None:
@@ -90,6 +98,27 @@ def test_configured_lists_masked_values(_isolate) -> None:
     assert [row["provider"] for row in rows] == ["openrouter"]
     assert rows[0]["env_var"] == "OPENROUTER_API_KEY"
     assert rows[0]["masked"] != "dddddddddddd4444"
+
+
+def test_key_providers_lists_opencode_go_separately() -> None:
+    """Go shares Zen's variable but stays visible as its own paid option."""
+    providers = credentials.key_providers()
+    assert "opencode" in providers
+    assert "opencode-go" in providers
+    assert providers.index("opencode-go") == providers.index("opencode") + 1
+    assert credentials.provider_key_var("opencode-go") == "OPENCODE_API_KEY"
+
+
+def test_configured_marks_go_as_sharing_the_zen_key(_isolate) -> None:
+    credentials.set_api_key("opencode-go", "oc-go-key-1234567890", verify=False)
+    rows = credentials.configured()
+    by_id = {row["provider"]: row for row in rows}
+    assert set(by_id) == {"opencode", "opencode-go"}
+    assert by_id["opencode-go"]["env_var"] == "OPENCODE_API_KEY"
+    assert by_id["opencode-go"]["shared_with"] == "opencode"
+    assert by_id["opencode-go"]["shared_label"] == "same key as OpenCode Zen"
+    # One stored key, shown masked under both labels.
+    assert by_id["opencode"]["masked"] == by_id["opencode-go"]["masked"]
 
 
 def test_verify_key_accepts(monkeypatch: pytest.MonkeyPatch) -> None:

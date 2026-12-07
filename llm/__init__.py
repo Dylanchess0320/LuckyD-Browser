@@ -120,6 +120,30 @@ class LLMConfig:
                 max_tokens=int(os.environ.get("CODING_AGENT_MAX_TOKENS", "8192")),
             )
 
+        # OpenCode Zen / Go sit last among the keyed branches so adding them
+        # does not change the historical precedence when several keys are set.
+        # A bare OPENCODE_API_KEY defaults to Zen; OPENCODE_GO_MODEL (or an
+        # explicit provider) opts into the Go subscription gateway.
+        if explicit in ("opencode", "opencode-go") or (
+            not explicit and os.environ.get("OPENCODE_API_KEY")
+        ):
+            from core.providers import resolve_provider_config
+
+            provider = explicit or (
+                "opencode-go"
+                if os.environ.get("OPENCODE_GO_MODEL") or os.environ.get("OPENCODE_GO_BASE_URL")
+                else "opencode"
+            )
+            cfg = resolve_provider_config(provider)
+            return cls(
+                api_key=str(cfg["api_key"]),
+                base_url=str(cfg["base_url"]),
+                model=str(cfg["model"]),
+                provider=str(cfg["provider"]),
+                temperature=float(os.environ.get("CODING_AGENT_TEMP", "0.0")),
+                max_tokens=int(os.environ.get("CODING_AGENT_MAX_TOKENS", "8192")),
+            )
+
         # Fallback: DeepSeek (original default)
         from config import get_config
 
@@ -416,7 +440,15 @@ class LLMClient(ABC):
             from .ollama_client import OllamaClient
 
             return OllamaClient(config)
-        elif config.provider in ("zai", "openrouter", "clinepass", "cline-usage", "cline"):
+        elif config.provider in (
+            "zai",
+            "openrouter",
+            "opencode",
+            "opencode-go",
+            "clinepass",
+            "cline-usage",
+            "cline",
+        ):
             from .openai_client import OpenAIClient
 
             return OpenAIClient(config)

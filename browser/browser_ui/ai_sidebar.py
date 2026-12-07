@@ -272,6 +272,12 @@ class _KeyDialog(QDialog):
         self.provider_box = QComboBox(self)
         for pid in credentials.key_providers():
             self.provider_box.addItem(f"{credentials.provider_display(pid)} ({pid})", pid)
+            if pid == "opencode-go":
+                self.provider_box.setItemData(
+                    self.provider_box.count() - 1,
+                    "Uses the same OPENCODE_API_KEY as OpenCode Zen.",
+                    Qt.ItemDataRole.ToolTipRole,
+                )
         if provider:
             idx = self.provider_box.findData(provider)
             if idx >= 0:
@@ -827,8 +833,13 @@ class AiSidebar(QDockWidget):
             return
         lines = ["<b>Saved API keys</b>"]
         for row in rows:
+            note = (
+                f" <span style='color:{_tok('muted')}'>({html.escape(row['shared_label'])})</span>"
+                if row.get("shared_label")
+                else ""
+            )
             lines.append(
-                f"<code>{html.escape(row['provider'])}</code> — {html.escape(row['masked'])}"
+                f"<code>{html.escape(row['provider'])}</code> — {html.escape(row['masked'])}{note}"
             )
         path = html.escape(str(credentials.user_env_path()))
         lines.append(f"<span style='color:{_tok('muted')}'>{path}</span>")
@@ -952,6 +963,7 @@ class AiSidebar(QDockWidget):
             "clinepass": "Cline Pass",
             "cline-usage": "Cline Credits",
             "opencode": "OpenCode Zen",
+            "opencode-go": "OpenCode Go",
             "ollama": "Ollama",
             "lmstudio": "LM Studio",
             "google": "Google Gemini",

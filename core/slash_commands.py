@@ -194,7 +194,8 @@ def _handle_key(command: str, args: str) -> str:
             return "No API keys saved yet. Use: /key <provider> <key>"
         lines = ["Providers with a saved API key:"]
         for row in rows:
-            lines.append(f"  {row['provider']:<12} {row['env_var']:<22} {row['masked']}")
+            note = f"  ({row['shared_label']})" if row.get("shared_label") else ""
+            lines.append(f"  {row['provider']:<12} {row['env_var']:<22} {row['masked']}{note}")
         lines.append(f"  file: {credentials.user_env_path()}")
         return "\n".join(lines)
 

@@ -73,6 +73,8 @@ _VALID_PROVIDERS = (
     "clinepass",
     "cline-usage",
     "openrouter",
+    "opencode",
+    "opencode-go",
     "ollama",
     "mock",
 )
@@ -129,7 +131,8 @@ class DeepResearchTool(ToolBase):
             "description": (
                 "auto (default: the AI assistant's connected providers — Cline "
                 "gateways first), bridge, cline, clinepass, cline-usage, gemini, "
-                "luckyd, openrouter, ollama, or mock."
+                "luckyd, openrouter, ollama, opencode / opencode-go (keyed "
+                "OpenCode gateways), or mock."
             ),
         },
         "dry_run": {

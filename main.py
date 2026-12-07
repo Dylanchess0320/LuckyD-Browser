@@ -122,6 +122,7 @@ _PROVIDER_DISPLAY_NAMES = {
     "groq": "Groq",
     "openrouter": "OpenRouter",
     "opencode": "OpenCode Zen",
+    "opencode-go": "OpenCode Go",
     "clinepass": "ClinePass",
     "cline-usage": "Cline (usage)",
     "cline": "Cline (usage)",
@@ -223,6 +224,29 @@ _CLINE_USAGE_FREE_TIER = frozenset(
 # ClinePass has no free-tier model — every ClinePass model counts against the
 # flat-subscription quota.
 _CLINEPASS_FREE_TIER = frozenset()
+
+# OpenCode Go ($10/mo subscription at opencode.ai/inference/go) — curated
+# coding models, cheapest/fastest first. Shares OPENCODE_API_KEY with Zen but
+# has its own gateway + catalog. Keep in sync with
+# browser/browser_core/ai_bridge.py (_OPENCODE_GO_CATALOG).
+_OPENCODE_GO_CATALOG = [
+    "deepseek-v4.1-flash",
+    "deepseek-v4-pro",
+    "glm-5.4",
+    "glm-5.3",
+    "glm-5.3-flash",
+    "kimi-k3.1-pro",
+    "kimi-k3",
+    "minimax-m4",
+    "minimax-m3",
+    "qwen4-max",
+    "qwen3.8-max",
+    "qwen3.8-flash",
+    "gpt-6-luna",
+    "claude-haiku-5-5",
+    "grok-4.7",
+    "gemini-4-argon",
+]
 
 # Curated OpenRouter fallback used only when the live catalog has never been
 # fetched (offline first run). The picker normally uses the full live roster
@@ -461,6 +485,13 @@ def _build_paid_groups(
         },
         {"provider": "Z.ai", "models": ["glm-5.3", "glm-5.3-flash"]},
         {
+            # OpenCode Go subscription gateway (shares OPENCODE_API_KEY with
+            # Zen). Paid only — never in the free rotation.
+            "provider": "OpenCode Go (subscription)",
+            "models": _OPENCODE_GO_CATALOG,
+            "provider_key": "opencode-go",
+        },
+        {
             # Full live roster (free + paid), matching the browser picker.
             # Falls back to the curated Pareto list on a cold offline start.
             "provider": "OpenRouter (live catalog)",
@@ -560,7 +591,8 @@ def _match_cline_model(desired: str) -> tuple[str, str] | None:
     print("  Pick from /model (no args), or force any model with:")
     print("    /model <provider> <name>   e.g. /model cline-usage openai/gpt-4o")
     print("  Providers: openai, anthropic, google, ollama, deepseek, zai,")
-    print("             openrouter, clinepass (subscription), cline-usage (free/credits)")
+    print("             openrouter, opencode / opencode-go (OpenCode subscriptions),")
+    print("             clinepass (subscription), cline-usage (free/credits)")
     return None
 
 
@@ -1236,6 +1268,8 @@ def _persist_model_selection(provider: str, model: str) -> None:
         "zai": "ZAI_MODEL",
         "groq": "GROQ_MODEL",
         "openrouter": "OPENROUTER_MODEL",
+        "opencode": "OPENCODE_MODEL",
+        "opencode-go": "OPENCODE_GO_MODEL",
         "clinepass": "CLINEPASS_MODEL",
         "cline-usage": "CLINE_USAGE_MODEL",
         "minimax": "MINIMAX_MODEL",
@@ -1405,6 +1439,7 @@ async def handle_model_command(agent: CodingAgent, cmd: str) -> bool:
             "meta",
             "mistral",
             "opencode",
+            "opencode-go",
         ):
             if choice.lower().startswith(p + " "):
                 _switch_model(
@@ -1495,6 +1530,7 @@ async def handle_model_command(agent: CodingAgent, cmd: str) -> bool:
         "meta",
         "mistral",
         "opencode",
+        "opencode-go",
     ):
         if low.startswith(p + " "):
             provider = _PROVIDER_ALIASES.get(p, p)
@@ -1562,7 +1598,8 @@ def _handle_key_command(raw: str) -> None:
             return
         ui.info("Providers with a saved API key:")
         for row in rows:
-            print(f"  {row['provider']:<12} {row['env_var']:<22} {row['masked']}")
+            note = f"  ({row['shared_label']})" if row.get("shared_label") else ""
+            print(f"  {row['provider']:<12} {row['env_var']:<22} {row['masked']}{note}")
         print(f"  file: {credentials.user_env_path()}")
         return
 

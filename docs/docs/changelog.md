@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **OpenCode Go provider** - `opencode-go` targets the OpenCode Go
+  subscription gateway (`https://opencode.ai/inference/go/openai/v1`) with the
+  shared `OPENCODE_API_KEY`. The client sends the required stable
+  `x-opencode-session` header and a real User-Agent; the browser bridge and
+  model picker register Go separately from Zen, and a missing Go plan is
+  reported as a 401/403 instead of a generic auth failure. The Add API key
+  dialog and `/keys` list Go explicitly while storing the shared
+  `OPENCODE_API_KEY`. Deep Research accepts `DRS_PROVIDER=opencode-go`
+  (and the tool's `provider` argument), routing planner/critic/worker
+  roles onto the Go catalog with the same session header.
+
+### Fixed
+
+- **Hermetic suite on dev machines that run LuckyD** - `config.load_env()`
+  executes at import and injected the developer's real saved keys from
+  `%LOCALAPPDATA%/LuckyDBrowser/.env` into the pytest process the first
+  time a test imported `config`/`web_server`/`agent`, silently flipping
+  provider-rotation results. `config.py` now honors the `LUCKYD_ENV_FILE`
+  override (the same one `core/credentials.py` already honors, since both
+  surfaces share the file), and the test suite points it at a nonexistent
+  path at collection time. The autouse fixture also isolates the
+  free-detection cache (`LUCKYD_FREE_MODELS_CACHE`) like the other
+  home-dir state files, so a real `~/.luckyd/free_models_cache.json` can
+  never steer `effective_free_priority()`/`best_free_provider()` mid-suite.
+
 ## [10.9.7] - 2026-12-04
 
 Search-page stability and full version unification.

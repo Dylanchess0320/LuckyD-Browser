@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import secrets
 import time
 from collections.abc import Callable
 
@@ -116,6 +117,10 @@ class LLMClient:
                 self._provider_id = provider_id_for_base_url(base_url) or ""
             except Exception:
                 self._provider_id = ""
+        # Stable per-client conversation id for OpenCode Go. Go requires a
+        # session header so it can route/cache; one id per agent session is
+        # exactly the "stable session ID for each conversation" it asks for.
+        self._session_id = secrets.token_hex(16)
 
     def _note_success(self) -> None:
         """Record this provider+model as last-known-working. Never raises.
@@ -163,6 +168,28 @@ class LLMClient:
             except Exception:
                 pass  # fall back to whatever key we already have
         return (self.api_key or "").strip()
+
+    def _is_opencode_go(self) -> bool:
+        """True for the OpenCode Go subscription gateway."""
+        return self._provider_id == "opencode-go" or "opencode.ai/inference/go" in (
+            self.base_url or ""
+        )
+
+    def _request_headers(self) -> dict[str, str]:
+        """Common JSON + auth headers, plus OpenCode Go's client identity.
+
+        OpenCode Go asks clients to identify themselves with a real
+        User-Agent and a stable ``x-opencode-session`` per conversation;
+        requests without a session id can't use Go models.
+        """
+        headers = {"Content-Type": "application/json"}
+        _k = self._auth_token()
+        if _k:
+            headers["Authorization"] = f"Bearer {_k}"
+        if self._is_opencode_go():
+            headers["User-Agent"] = "LuckyD-Code/10.9"
+            headers["x-opencode-session"] = self._session_id
+        return headers
 
     def _retry_allowed(self, attempt: int, started_at: float | None) -> bool:
         """True if another retry attempt may start.
@@ -539,10 +566,7 @@ class LLMClient:
         if self._is_google():
             return await self._google_chat(messages, tools, stream_callback, think_callback)
         url = f"{self.base_url}/chat/completions"
-        headers = {"Content-Type": "application/json"}
-        _k = self._auth_token()
-        if _k:
-            headers["Authorization"] = f"Bearer {_k}"
+        headers = self._request_headers()
 
         messages = await self.context_manager.compact(messages)
         payload = self._build_payload(messages, tools, stream=True)
@@ -811,6 +835,14 @@ class LLMClient:
                 hint = (
                     "Run `cline` (or `cline auth`) to re-login, or set CLINEPASS_API_KEY in .env."
                 )
+            elif self._is_opencode_go():
+                why = detail or "OpenCode Go rejected this key or has no Go plan."
+                hint = (
+                    "OpenCode Go needs an active Go / Go Plus / Go Teams "
+                    "subscription on the account that owns OPENCODE_API_KEY. "
+                    "Subscribe at https://opencode.ai/console/go, or switch "
+                    "back with /model opencode <model>."
+                )
             else:
                 why = detail or "The API key was rejected by the provider."
                 if "cline.bot" in (self.base_url or ""):
@@ -852,6 +884,16 @@ class LLMClient:
             }
         if code == 429:
             why = f"{detail} " if detail else ""
+            if self._is_opencode_go():
+                return {
+                    "role": "assistant",
+                    "content": (
+                        f"[API Error: 429 — rate limited] {why}"
+                        "Your OpenCode Go 5-hour/weekly/monthly allowance may be "
+                        "used up. Check https://opencode.ai/console/go, wait for "
+                        "the window to reset, or /model to a free provider."
+                    ),
+                }
             return {
                 "role": "assistant",
                 "content": (
@@ -871,10 +913,7 @@ class LLMClient:
                 messages, tools, stream_callback, think_callback, stream=False
             )
         url = f"{self.base_url}/chat/completions"
-        headers = {"Content-Type": "application/json"}
-        _k = self._auth_token()
-        if _k:
-            headers["Authorization"] = f"Bearer {_k}"
+        headers = self._request_headers()
         messages = await self.context_manager.compact(messages)
         payload = self._build_payload(messages, tools, stream=False)
         try:

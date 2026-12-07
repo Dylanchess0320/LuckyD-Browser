@@ -8,6 +8,9 @@ Resolution order:
   provider — the bridge-resolved chain: keyless locals → Cline gateways →
   keyed clouds (9.8 default after the OpenCode Zen retirement).
   DRS_PROVIDER=cline | clinepass | cline-usage pins the Cline gateways.
+- DRS_PROVIDER=opencode | opencode-go -> OpenAICompatProvider on the keyed
+  OpenCode gateways — Zen platform catalog / the $10/mo Go subscription
+  catalog (explicit opt-in only, never in the free auto chain).
 - DRS_PROVIDER=openrouter | ollama -> OpenAICompatProvider on the
   verified-free pool for that backend (best free models, live-probed).
 - DRS_PROVIDER=mock -> MockProvider.
@@ -28,9 +31,11 @@ from .mock import MockProvider
 from .openai_compat import OpenAICompatProvider
 
 # OpenAI-compat backends selectable by name. ("opencode" is the keyed/paid
-# OpenCode Zen gateway since 2026-09 — kept for explicit opt-in only, never
-# part of the free auto chain. The verified-free ones are openrouter/ollama.)
-_FREE_BACKENDS = ("opencode", "openrouter", "ollama")
+# OpenCode Zen gateway since 2026-09; "opencode-go" is the $10/mo Go
+# subscription gateway. Both share OPENCODE_API_KEY and are kept for
+# explicit opt-in only, never part of the free auto chain. The
+# verified-free ones are openrouter/ollama.)
+_FREE_BACKENDS = ("opencode", "opencode-go", "openrouter", "ollama")
 
 # Assistant-side providers the bridge handoff can pin (Cline gateways).
 # ("opencode" stays on the direct gateway path via _FREE_BACKENDS below —

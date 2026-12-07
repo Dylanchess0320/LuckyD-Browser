@@ -3,12 +3,13 @@
 Modernized from the standalone deep-research-swarm:
 - Real Gemini model defaults (gemini-2.5-flash), not fictional 3.8-flash.
 - GOOGLE_API_KEY fallback in addition to GEMINI_API_KEY.
-- DRS_PROVIDER: auto | gemini | luckyd | bridge | cline | opencode | openrouter
-  | ollama | mock. auto rides the AI assistant's connected providers (bridge
+- DRS_PROVIDER: auto | gemini | luckyd | bridge | cline | opencode | opencode-go
+  | openrouter | ollama | mock. auto rides the AI assistant's connected providers (bridge
   chain: keyless locals → Cline gateways → keyed clouds), then OpenRouter
   :free, then local Ollama, then Gemini native grounding. (10.7.6:
   `opencode` is the keyed/paid OpenCode Zen gateway — kept for explicit
-  opt-in only, never part of the free auto chain.)
+  opt-in only, never part of the free auto chain. 10.9: `opencode-go` is
+  the $10/mo Go subscription gateway — same rule.)
 - DRS_SEARCH_BACKEND: auto | gemini | ddg | none — auto resolves from provider.
 - Runs/cache default under LuckyD DATA_DIR (data/deep_research/...) when
   available, with env overrides (DRS_RUNS_DIR / DRS_CACHE_DIR).
@@ -61,11 +62,11 @@ class Settings:
     api_key: str | None = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or None
 
     # Provider selection: auto | gemini | luckyd | bridge | cline | opencode
-    # | openrouter | ollama | mock. auto = the AI assistant's connected
-    # providers via the bridge (keyless locals → Cline gateways → keyed
-    # clouds), then OpenRouter :free, then local Ollama, then Gemini native
-    # grounding (when the LuckyD stack resolves to provider=google with a
-    # key), else LuckyD multi-provider.
+    # | opencode-go | openrouter | ollama | mock. auto = the AI assistant's
+    # connected providers via the bridge (keyless locals → Cline gateways →
+    # keyed clouds), then OpenRouter :free, then local Ollama, then Gemini
+    # native grounding (when the LuckyD stack resolves to provider=google
+    # with a key), else LuckyD multi-provider.
     provider: str = os.getenv("DRS_PROVIDER", "auto").lower()
 
     # Free-model defaults. Per-role overrides via DRS_MODEL_PLANNER /
@@ -73,6 +74,9 @@ class Settings:
     # backend-scoped via DRS_OPENCODE_MODEL / DRS_OPENROUTER_MODEL /
     # DRS_OLLAMA_MODEL.
     opencode_model: str = os.getenv("DRS_OPENCODE_MODEL", "gemini-3.5-flash-lite")
+    # 10.9: OpenCode Go subscription gateway — shares OPENCODE_API_KEY with
+    # Zen; the key must carry an active Go / Go Plus / Go Teams plan.
+    opencode_go_model: str = os.getenv("DRS_OPENCODE_GO_MODEL", "deepseek-v4.1-flash")
     # 10.7.6: the openrouter/free meta-router instead of one pinned id —
     # it auto-picks whichever verified $0 model is live, so a retired
     # catalog id can never 404 a run.

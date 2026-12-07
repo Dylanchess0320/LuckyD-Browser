@@ -37,6 +37,9 @@ def lw_state(monkeypatch, tmp_path):
         "CLINEPASS_API_KEY",
         "GOOGLE_API_KEY",
         "ZAI_API_KEY",
+        "OPENCODE_API_KEY",
+        "OPENCODE_GO_MODEL",
+        "OPENCODE_GO_BASE_URL",
         "OPENROUTER_API_KEY",
         "GROQ_API_KEY",
     ):

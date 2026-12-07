@@ -136,7 +136,11 @@ def _contributor_enabled() -> bool:
 
 def _is_contributor_model(model: str) -> bool:
     m = (model or "").strip().lower()
-    return bool(m) and m.startswith("muse-spark") and "contributor" in m
+    # Contributor models trade prompt data for a cheap rate. Only bare
+    # platform ids (Zen muse-spark / Go beam+iceman) are gated; namespaced
+    # catalog ids like "cline-pass/muse-spark-1.3-contributor" keep their
+    # historical behaviour.
+    return bool(m) and "contributor" in m and "/" not in m
 
 
 _PROVIDER_SPECS = [
@@ -404,6 +408,44 @@ _ZEN_TOP_MODELS = [
 ]
 _ZEN_TOP_MODELS_SET = set(_ZEN_TOP_MODELS)
 
+# OpenCode Go (opencode.ai/inference/go) — the $10/mo OpenCode subscription.
+# Shares OPENCODE_API_KEY with Zen but is a SEPARATE gateway with its own
+# curated coding catalog and a required x-opencode-session header (added in
+# chat/_call + call_sync; the gateway refuses models without one).
+# Live list verified 2026-12-07 via GET .../inference/go/v1/models (36
+# entries: 30 chat, 3 decision, 3 embedding). This static list is only the
+# fetch_models() fallback when the live catalog request fails.
+_OPENCODE_GO_BASE = "https://opencode.ai/inference/go/openai/v1"
+_OPENCODE_GO_DEFAULT = "deepseek-v4.1-flash"
+_OPENCODE_GO_CATALOG = [
+    "deepseek-v4.1-flash",
+    "deepseek-v4-pro",
+    "glm-5.4",
+    "glm-5.3",
+    "glm-5.3-flash",
+    "kimi-k3.1-pro",
+    "kimi-k3",
+    "minimax-m4",
+    "minimax-m3",
+    "minimax-m3.1-flash",
+    "mimo-v2.6-pro",
+    "mimo-v2.6-flash",
+    "qwen4-max",
+    "qwen3.8-max",
+    "qwen3.8-flash",
+    "qwen3.7-plus",
+    "gpt-6-luna",
+    "gpt-5.6-luna",
+    "claude-haiku-5-5",
+    "grok-4.7",
+    "gemini-4-argon",
+    "hy4",
+    "hy4-flash",
+    "longcat-2.5",
+    "step-5",
+    "subq-savant-1.4-free",
+]
+
 # OpenRouter free fallback — the :free chat models plus the auto free-router,
 # used only when the live /models request fails. Re-verified 2026-11-10
 # against GET https://openrouter.ai/api/v1/models (16 actually-free chat
@@ -600,6 +642,9 @@ class AIBridge:
         self._configs: dict[str, tuple[str, str, str, str]] = {}
         self._model_cache: dict[str, list[str]] = {}
         self._clinepass_from_session = False
+        # Stable OpenCode Go conversation id — the gateway requires a stable
+        # x-opencode-session header on every inference call.
+        self._opencode_session_id = os.urandom(16).hex()
         # Round-robin cursor for Cline top-model rotation on failures
         self._free_cursor: int = 0
         # Local keyless servers first: free + unlimited should be the default.
@@ -626,6 +671,13 @@ class AIBridge:
             opencode_base = env.get("OPENCODE_BASE_URL", "").strip() or _OPENCODE_ZEN_BASE
             opencode_model = env.get("OPENCODE_MODEL", "").strip() or _OPENCODE_ZEN_DEFAULT
             self._configs["opencode"] = (opencode_model, opencode_base, opencode_key, "openai")
+            # OpenCode Go shares the same personal key as Zen, so it registers
+            # alongside it. It is a paid subscription: if the account has no
+            # Go plan the gateway answers 403/401 and the assistant reports it
+            # honestly. Auto mode never picks it (not a free provider).
+            go_base = env.get("OPENCODE_GO_BASE_URL", "").strip() or _OPENCODE_GO_BASE
+            go_model = env.get("OPENCODE_GO_MODEL", "").strip() or _OPENCODE_GO_DEFAULT
+            self._configs["opencode-go"] = (go_model, go_base, opencode_key, "openai")
         # LiteLLM router over the providers registered above (never raises;
         # None when the router module or the feature is unavailable).
         self._router = self._build_router(env)
@@ -821,10 +873,15 @@ class AIBridge:
         except Exception as exc:
             return {"started": False, "model": clean, "error": str(exc)}
 
+    def is_opencode_go(self, provider: str) -> bool:
+        """True when the provider's endpoint is the OpenCode Go gateway."""
+        info = self._configs.get(provider)
+        return bool(info and "opencode.ai/inference/go" in info[1])
+
     def is_opencode_zen(self, provider: str) -> bool:
         """True when the provider's endpoint is the OpenCode Zen gateway."""
         info = self._configs.get(provider)
-        return bool(info and "opencode.ai" in info[1])
+        return bool(info and "opencode.ai" in info[1] and not self.is_opencode_go(provider))
 
     def is_cline_gateway(self, provider: str) -> bool:
         """True when the provider talks to the Cline gateway (api.cline.bot).
@@ -837,6 +894,8 @@ class AIBridge:
 
     def provider_label(self, provider: str) -> str | None:
         """Endpoint-aware display name: 'OpenCode Zen' / 'Cline' vs plain 'OpenAI'."""
+        if self.is_opencode_go(provider):
+            return "OpenCode Go"
         if self.is_opencode_zen(provider):
             return "OpenCode Zen"
         if self.is_cline_gateway(provider):
@@ -1151,11 +1210,16 @@ class AIBridge:
                 )
         key = (cfg["api_key"] or "").strip()
         headers = {"User-Agent": "LuckyDBrowser/10.9", "Content-Type": "application/json"}
+        if self.is_opencode_go(pname):
+            headers["x-opencode-session"] = self._opencode_session_id
         if key:
             headers["Authorization"] = f"Bearer {key}"
         configured = cfg["model"]
         if model and model != configured:
-            candidates = [model, configured, *_CLINE_GATEWAY_TOP_MODELS]
+            if self.is_opencode_go(pname):
+                candidates = [model, configured, *_OPENCODE_GO_CATALOG]
+            else:
+                candidates = [model, configured, *_CLINE_GATEWAY_TOP_MODELS]
         elif self.is_cline_gateway(pname):
             candidates = [configured, *[m for m in _CLINE_GATEWAY_TOP_MODELS if m != configured]]
         else:
@@ -1176,8 +1240,11 @@ class AIBridge:
                     last_err = exc
                     continue
                 if resp.status_code >= 400:
+                    hint = ""
+                    if self.is_opencode_go(pname) and resp.status_code in (401, 403):
+                        hint = " (OpenCode Go requires an active Go subscription on this key)"
                     last_err = RuntimeError(
-                        f"{pname} {m} HTTP {resp.status_code}: {resp.text[:200]}"
+                        f"{pname} {m} HTTP {resp.status_code}: {resp.text[:200]}{hint}"
                     )
                     if resp.status_code == 402 and self.is_cline_gateway(pname):
                         # 10.4: exhausted Cline Credits — record the signal
@@ -1246,13 +1313,22 @@ class AIBridge:
                     key = ""
             key = (key or "").strip()
             headers = {"Authorization": f"Bearer {key}"} if key else {}
+            if self.is_opencode_go(provider):
+                headers["User-Agent"] = "LuckyDBrowser/10.9"
+                headers["x-opencode-session"] = self._opencode_session_id
             try:
                 resp = httpx.get(base_url + "/models", headers=headers, timeout=5.0)
                 resp.raise_for_status()
+                is_go = self.is_opencode_go(provider)
+                entries = resp.json().get("data", [])
                 models = [
                     m["id"]
-                    for m in resp.json().get("data", [])
-                    if m.get("id") and "embed" not in m["id"].lower()
+                    for m in entries
+                    if m.get("id")
+                    and "embed" not in m["id"].lower()
+                    # Go publishes chat/decision/embedding entries in one
+                    # list; only chat models belong in the picker.
+                    and (not is_go or m.get("type", "chat") == "chat")
                 ]
             except Exception:
                 models = []
@@ -1276,6 +1352,10 @@ class AIBridge:
                 models = top + rest
             else:
                 models = list(_ZEN_CATALOG)
+        if self.is_opencode_go(provider) and not models:
+            # Live roster preferred; the curated Go catalog is the offline
+            # fallback (already in preference order).
+            models = list(_OPENCODE_GO_CATALOG)
         if not models:
             if provider == "clinepass":
                 models = list(_CLINEPASS_CATALOG)
@@ -1285,23 +1365,37 @@ class AIBridge:
                 models = list(_CLINE_GATEWAY_CATALOG)
             elif self.is_opencode_zen(provider):
                 models = list(_ZEN_CATALOG)
+            elif self.is_opencode_go(provider):
+                models = list(_OPENCODE_GO_CATALOG)
             elif provider == "openrouter":
                 # Only free tier; sorted :free first for the picker
                 models = list(_OPENROUTER_FREE_FALLBACK)
             else:
                 models = [model]
         # Ensure the current model is present (user override may be outside top)
-        if model not in models and (model in _ZEN_CATALOG or model in _CLINE_GATEWAY_CATALOG):
+        if model not in models and (
+            model in _ZEN_CATALOG
+            or model in _OPENCODE_GO_CATALOG
+            or model in _CLINE_GATEWAY_CATALOG
+        ):
             # If it's a valid free model but not top, keep it visible at top
             models.insert(0, model)
         elif model in models:
             models.remove(model)
             models.insert(0, model)
         elif (
-            model not in models
-            and self.is_cline_gateway(provider)
-            and model in _CLINE_GATEWAY_CATALOG
-        ) or (model not in models and self.is_opencode_zen(provider) and model in _ZEN_CATALOG):
+            (
+                model not in models
+                and self.is_cline_gateway(provider)
+                and model in _CLINE_GATEWAY_CATALOG
+            )
+            or (model not in models and self.is_opencode_zen(provider) and model in _ZEN_CATALOG)
+            or (
+                model not in models
+                and self.is_opencode_go(provider)
+                and model in _OPENCODE_GO_CATALOG
+            )
+        ):
             models.insert(0, model)
         if provider == "openrouter":
             # The "openrouter/free" meta-router heads the live catalog; keep
@@ -1590,6 +1684,8 @@ class AIBridge:
         )
         body["model"] = model
         headers = {"User-Agent": "LuckyDBrowser/10.9"}
+        if self.is_opencode_go(name):
+            headers["x-opencode-session"] = self._opencode_session_id
 
         if kind == "gemini":
             url = f"{base_url}/models/{model}:streamGenerateContent?key={api_key}&alt=sse"
@@ -1621,7 +1717,10 @@ class AIBridge:
                 if resp.status_code == 402 and self.is_cline_gateway(name):
                     # 10.4: exhausted Cline Credits — record the signal.
                     _record_cline_credit_exhausted(f"HTTP 402 from {base_url} ({model}): {detail}")
-                raise RuntimeError(f"{name} HTTP {resp.status_code}: {detail}")
+                hint = ""
+                if self.is_opencode_go(name) and resp.status_code in (401, 403):
+                    hint = " (OpenCode Go requires an active Go subscription on this key)"
+                raise RuntimeError(f"{name} HTTP {resp.status_code}: {detail}{hint}")
             buf = ""
             async for chunk in resp.aiter_bytes():
                 buf += chunk.decode(errors="replace")

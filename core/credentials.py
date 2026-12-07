@@ -58,6 +58,14 @@ def user_env_path() -> Path:
     return Path.home() / "AppData" / "Local" / "LuckyDBrowser" / ".env"
 
 
+#: Providers that reuse another provider's key variable. They are surfaced
+#: as separate entries (e.g. in the Add API key dialog and /keys) while the
+#: saved credential remains one shared key.
+_SHARED_KEY_PROVIDERS = {
+    "opencode-go": "opencode",  # shares OPENCODE_API_KEY with Zen
+}
+
+
 def provider_display(provider: str) -> str:
     """Human label for a provider id (falls back to the raw id)."""
     pid = normalize_provider_id(provider)
@@ -74,12 +82,18 @@ def provider_key_var(provider: str) -> str | None:
 
 
 def key_providers() -> list[str]:
-    """Provider ids that accept an API key, in display order."""
+    """Provider ids that accept an API key, in display order.
+
+    Providers that share one key variable are deduped, with one deliberate
+    exception: OpenCode Go shares ``OPENCODE_API_KEY`` with OpenCode Zen but
+    is a separate paid subscription, so it stays listed explicitly. Saving
+    under either entry writes the same variable.
+    """
     seen: set[str] = set()
     ordered: list[str] = []
     for pid in sorted(VALID_PROVIDERS):
         var = provider_key_var(pid)
-        if var and var not in seen:
+        if var and (var not in seen or pid == "opencode-go"):
             seen.add(var)
             ordered.append(pid)
     return ordered
@@ -168,6 +182,11 @@ def verify_key(provider: str, key: str, timeout: float = 8.0) -> tuple[bool | No
     defaults = PROVIDER_DEFAULTS.get(pid)
     if not defaults or not key:
         return None, "no verification endpoint for this provider"
+    if pid == "opencode-go":
+        # Go's /models endpoint is public (it answers 200 without a key), so
+        # it cannot validate the key OR the Go entitlement. The first chat
+        # call is the real check; don't claim a false success here.
+        return None, "saved; OpenCode checks the Go plan on the first chat request"
     base = str(defaults.get("default_base") or "").rstrip("/")
     if not base:
         return None, "no verification endpoint for this provider"
@@ -287,18 +306,25 @@ def configured(env_path: Path | None = None) -> list[dict[str, str]]:
     seen: set[str] = set()
     for pid in key_providers():
         var = provider_key_var(pid)
-        if not var or var in seen:
+        if not var:
+            continue
+        shared_with = _SHARED_KEY_PROVIDERS.get(pid)
+        # A shared-key provider is listed alongside its primary entry even
+        # though the underlying variable was already reported.
+        if var in seen and not shared_with:
             continue
         value = (os.environ.get(var, "") or "").strip() or pairs.get(var, "")
         if not value:
             continue
         seen.add(var)
-        rows.append(
-            {
-                "provider": pid,
-                "name": provider_display(pid),
-                "env_var": var,
-                "masked": mask_key(value),
-            }
-        )
+        row = {
+            "provider": pid,
+            "name": provider_display(pid),
+            "env_var": var,
+            "masked": mask_key(value),
+        }
+        if shared_with:
+            row["shared_with"] = shared_with
+            row["shared_label"] = f"same key as {provider_display(shared_with)}"
+        rows.append(row)
     return rows

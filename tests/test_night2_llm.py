@@ -235,6 +235,9 @@ class TestLLMConfig:
             "GOOGLE_API_KEY",
             "OLLAMA_MODEL",
             "ZAI_API_KEY",
+            "OPENCODE_API_KEY",
+            "OPENCODE_GO_MODEL",
+            "OPENCODE_GO_BASE_URL",
             "OPENROUTER_API_KEY",
             "CLINEPASS_API_KEY",
         ):

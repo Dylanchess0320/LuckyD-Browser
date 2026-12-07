@@ -6,6 +6,11 @@ against any OpenAI-compatible gateway without extra SDKs (frozen-safe):
 - ``opencode``   — OpenCode Zen gateway (https://opencode.ai/zen/v1).
                   Keyed since 2026-09 (OPENCODE_API_KEY; the old $0 keyless
                   tier is gone) — fast/cheap platform models.
+- ``opencode-go`` — OpenCode Go subscription gateway
+                  (https://opencode.ai/inference/go/openai/v1). Shares
+                  OPENCODE_API_KEY with Zen but is a separate gateway with
+                  its own curated coding catalog; the required stable
+                  ``x-opencode-session`` header is sent automatically.
 - ``openrouter`` — OpenRouter (https://openrouter.ai/api/v1) ``:free`` models.
 - ``ollama``     — local Ollama (http://127.0.0.1:11434/v1), free/unlimited.
 
@@ -27,6 +32,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import time
 from typing import TypeVar
 
@@ -52,6 +58,15 @@ OPENROUTER_FREE_POOL = [
     "openrouter/free",
 ]
 OLLAMA_FREE_POOL = ["llama3.2:3b"]
+# OpenCode Go pool: the subscription gateway's curated coding catalog.
+# First entry = flagship (planner/critic), second = fast (worker/synthesizer)
+# — deepseek-v4.1-flash is the gateway's recommended default, glm-5.4 the
+# stronger runner-up. Paid: the shared OPENCODE_API_KEY needs an active
+# Go / Go Plus / Go Teams plan.
+OPENCODE_GO_POOL = [
+    "deepseek-v4.1-flash",
+    "glm-5.4",
+]
 
 _BACKEND_DEFAULTS = {
     "opencode": {
@@ -59,6 +74,15 @@ _BACKEND_DEFAULTS = {
         "key_env": "OPENCODE_API_KEY",
         "model_env": "DRS_OPENCODE_MODEL",
         "pool": OPENCODE_ZEN_POOL,
+    },
+    "opencode-go": {
+        "base_url": "https://opencode.ai/inference/go/openai/v1",
+        "key_env": "OPENCODE_API_KEY",
+        "model_env": "DRS_OPENCODE_GO_MODEL",
+        # Same override var as the rest of LuckyD — the generic
+        # DRS_{BACKEND}_BASE_URL name would be invalid (hyphenated id).
+        "base_env": "OPENCODE_GO_BASE_URL",
+        "pool": OPENCODE_GO_POOL,
     },
     "openrouter": {
         "base_url": "https://openrouter.ai/api/v1",
@@ -132,6 +156,9 @@ class OpenAICompatProvider(LLMProvider):
         self._timeout = timeout_sec
         self._resolved: dict | None = None
         self._call_counts: dict[str, int] = {}
+        # Stable conversation id for OpenCode Go — the gateway asks for a
+        # real User-Agent plus a stable x-opencode-session per conversation.
+        self._opencode_session = secrets.token_hex(16)
 
     @property
     def provider_name(self) -> str:
@@ -180,11 +207,11 @@ class OpenAICompatProvider(LLMProvider):
             key = self._key_override
         elif self._spec["key_env"]:
             key = os.getenv(self._spec["key_env"], "") or ""
-        base = (
-            self._base_override
-            or os.getenv(f"DRS_{self._backend.upper()}_BASE_URL", "").strip()
-            or self._spec["base_url"]
-        )
+        # Specs may pin a base_env (e.g. OPENCODE_GO_BASE_URL) when the
+        # generic DRS_{BACKEND}_BASE_URL name would be invalid (hyphenated
+        # backend ids like opencode-go).
+        base_env = self._spec.get("base_env") or f"DRS_{self._backend.upper()}_BASE_URL"
+        base = self._base_override or os.getenv(base_env, "").strip() or self._spec["base_url"]
         if self._backend == "ollama" and not self._base_override:
             host = (
                 os.getenv("OLLAMA_HOST", "").strip() or os.getenv("DRS_OLLAMA_BASE_URL", "").strip()
@@ -232,6 +259,13 @@ class OpenAICompatProvider(LLMProvider):
         # Extra headers recommended by OpenRouter; harmless elsewhere.
         headers.setdefault("HTTP-Referer", "https://github.com/luckyd-code")
         headers.setdefault("X-Title", "LuckyD Deep Research Swarm")
+        # OpenCode Go asks clients to identify themselves with a real
+        # User-Agent and a stable x-opencode-session header; requests
+        # without a session id can't use Go models. Detected via base_url
+        # so a custom Go override keeps working.
+        if "opencode.ai/inference/go" in cfg["base_url"]:
+            headers["User-Agent"] = "LuckyD-Code/10.9"
+            headers["x-opencode-session"] = self._opencode_session
 
         pool = self._pool()
         # Role-preferred model first, then the rest of the pool.

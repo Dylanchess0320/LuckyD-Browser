@@ -117,6 +117,7 @@ The assistant auto-detects providers at launch, in this priority order:
 | 1 — Local | LM Studio | ❌ | Auto-detected on `127.0.0.1:1234` |
 | 2 | Cline free tier | Cline login | Free-tier models, rate-limited |
 | 3 | **OpenCode Zen** (keyed gateway) | `OPENCODE_API_KEY` | Registered when the key is set — serves the current platform catalog |
+| 3 | **OpenCode Go** ($10/mo subscription) | `OPENCODE_API_KEY` + Go plan | Separate gateway/catalog; LuckyD sends the required session header automatically |
 | 4 | ClinePass | Cline login | Flat-subscription gateway |
 | 4 | Google Gemini | ✔ | Free tier available |
 | 4 | Groq | ✔ | Free tier available |
@@ -197,6 +198,7 @@ The installer script (`browser\installer\LuckyDBrowser.iss`) and the AI bootstra
 - **Data folder**: `%LOCALAPPDATA%\LuckyDBrowser` (settings, history/bookmarks DB, userscripts).
 - **Provider keys** (optional): set `DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY`, …
   in a `.env` next to the app, or just use the sidebar picker. No keys = local Ollama.
+  OpenCode Go uses `OPENCODE_API_KEY` too, plus `OPENCODE_GO_MODEL` for a default model.
 - **Local model**: the bootstrap installs `llama3.2:3b` (fastest tool-capable model for CPU).
   Pull others any time, e.g. `ollama pull gemma3:4b` (adds vision) or `ollama pull qwen3:8b`
   (better quality on GPU machines) — the picker finds them automatically.
