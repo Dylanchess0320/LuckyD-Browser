@@ -36,6 +36,7 @@ _FAMILY_PREFIXES = (
     "todo",
     "subagent",
     "delegate",
+    "worktree",
     "graphify",
     "minimax",
     "session",
