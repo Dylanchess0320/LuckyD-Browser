@@ -446,10 +446,20 @@ class SettingsDialog(QDialog):
         updates = QWidget(tabs)
         uform = QFormLayout(updates)
 
-        self.auto_update = QCheckBox("Automatically check for updates", self)
-        self.auto_update.setToolTip("On startup, silently check GitHub for a newer release.")
-        self.auto_update.setChecked(bool(settings.get("update_auto_check", True)))
-        uform.addRow(self.auto_update)
+        # The in-app auto-updater is retired (Help > Check for Updates and
+        # the toolbar arrow open the GitHub releases page). The old
+        # "automatically check" checkbox wrote an update_auto_check setting
+        # nothing reads anymore — an honest info row + button instead of a
+        # dead toggle.
+        self.update_note = QLabel(
+            "Updates come from the public GitHub releases page.\n"
+            "Help > Check for Updates (or the button below) opens it."
+        )
+        self.update_note.setWordWrap(True)
+        uform.addRow(self.update_note)
+        self.update_now = QPushButton("Check for Updates")
+        self.update_now.clicked.connect(self._open_releases_page)
+        uform.addRow(self.update_now)
 
         tabs.addTab(_scrollable(updates), "Updates")
 
@@ -465,6 +475,14 @@ class SettingsDialog(QDialog):
 
     def _open_permissions(self) -> None:
         opener = getattr(self.parent(), "open_site_permissions", None)
+        if callable(opener):
+            opener()
+
+    def _open_releases_page(self) -> None:
+        """Open the GitHub releases page (the update path since the
+        in-app updater was retired — same action as Help > Check for
+        Updates)."""
+        opener = getattr(self.parent(), "_open_releases_page", None)
         if callable(opener):
             opener()
 
@@ -501,7 +519,6 @@ class SettingsDialog(QDialog):
         self._settings.set("download_dir", self.dl_dir.text().strip())
         self._settings.set("zoom_factor", float(self.zoom_box.currentData() or 1.0))
         self._settings.set("zoom_remember", self.zoom_memory.isChecked())
-        self._settings.set("update_auto_check", self.auto_update.isChecked())
         self._settings.set("browser_display_name", self.display_name.text().strip())
         self._settings.set("homepage_animation", self.home_anim.currentData() or "off")
         self._settings.set("hub_url", self.hub_url.text().strip())
