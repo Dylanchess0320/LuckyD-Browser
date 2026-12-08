@@ -1209,7 +1209,7 @@ class AIBridge:
                     "research can't use it directly"
                 )
         key = (cfg["api_key"] or "").strip()
-        headers = {"User-Agent": "LuckyDBrowser/10.9", "Content-Type": "application/json"}
+        headers = {"User-Agent": "LuckyDBrowser/11.0", "Content-Type": "application/json"}
         if self.is_opencode_go(pname):
             headers["x-opencode-session"] = self._opencode_session_id
         if key:
@@ -1314,7 +1314,7 @@ class AIBridge:
             key = (key or "").strip()
             headers = {"Authorization": f"Bearer {key}"} if key else {}
             if self.is_opencode_go(provider):
-                headers["User-Agent"] = "LuckyDBrowser/10.9"
+                headers["User-Agent"] = "LuckyDBrowser/11.0"
                 headers["x-opencode-session"] = self._opencode_session_id
             try:
                 resp = httpx.get(base_url + "/models", headers=headers, timeout=5.0)
@@ -1683,7 +1683,7 @@ class AIBridge:
             )
         )
         body["model"] = model
-        headers = {"User-Agent": "LuckyDBrowser/10.9"}
+        headers = {"User-Agent": "LuckyDBrowser/11.0"}
         if self.is_opencode_go(name):
             headers["x-opencode-session"] = self._opencode_session_id
 
