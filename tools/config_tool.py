@@ -61,10 +61,7 @@ class ConfigTool(ToolBase):
         if setting == "effort":
             if value is None:
                 return ToolOutput(
-                    text=(
-                        f"**effort** = `{_read_effort()}` "
-                        f"(choices: {', '.join(VALID_EFFORTS)})"
-                    ),
+                    text=(f"**effort** = `{_read_effort()}` (choices: {', '.join(VALID_EFFORTS)})"),
                     title="Config: effort",
                     metadata={"setting": "effort", "value": _read_effort()},
                 )

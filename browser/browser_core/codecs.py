@@ -64,9 +64,7 @@ def classify_codec_support(report: object) -> dict:
     None values, so a malformed probe can never masquerade as a missing
     codec and trigger the user-facing notice.
     """
-    if not isinstance(report, dict) or not (
-        {"h264", "h264_high", "aac", "vp9"} & report.keys()
-    ):
+    if not isinstance(report, dict) or not ({"h264", "h264_high", "aac", "vp9"} & report.keys()):
         return {"h264": None, "aac": None, "vp9": None, "probed": False}
 
     def _ok(value: object) -> bool:

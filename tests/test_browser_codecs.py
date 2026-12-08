@@ -115,13 +115,18 @@ def test_notice_silent_when_codecs_ok_or_unprobed() -> None:
 
 
 def test_probe_js_uses_codec_qualified_strings() -> None:
-    for needle in ('codecs="avc1.42E01E"', 'codecs="avc1.640028"', 'codecs="mp4a.40.2"', 'codecs="vp9"'):
+    for needle in (
+        'codecs="avc1.42E01E"',
+        'codecs="avc1.640028"',
+        'codecs="mp4a.40.2"',
+        'codecs="vp9"',
+    ):
         assert needle in CODEC_PROBE_JS
     # Returns JSON so the Python side can classify it.
     assert "JSON.stringify" in CODEC_PROBE_JS
     # No bare-container probe: 'video/mp4' alone answers 'maybe' with no
     # H.264 decoder present and would corrupt the classification.
-    assert 'cp(\'video/mp4\')' not in CODEC_PROBE_JS
+    assert "cp('video/mp4')" not in CODEC_PROBE_JS
     # Offscreen IIFE — safe to runJavaScript verbatim.
     assert CODEC_PROBE_JS.startswith("(function () {") and CODEC_PROBE_JS.rstrip().endswith("})()")
 
