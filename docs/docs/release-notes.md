@@ -1,5 +1,19 @@
 # LuckyD Browser - Release Notes
 
+## [10.9.9] - LuckyD Code depth release - 2026-12-07
+
+**[`LuckyDBrowserSetup-10.9.9.exe`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v10.9.9/LuckyDBrowserSetup-10.9.9.exe)** - Windows 10/11 x64 - per-user install - no admin needed.
+**[`LuckyDBrowser-Portable-10.9.9.zip`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v10.9.9/LuckyDBrowser-Portable-10.9.9.zip)** - unzip and run, for locked-down PCs.
+
+- **Full stdio LSP server** - hover, definition, incremental edits, live diagnostics.
+- **Plan mode + AGENTS.md (`/init`)** - project rules scaffolded and enforced; writes blocked until approved.
+- **Built-in verify loop** - ruff/tests/typecheck auto-fix plus an opt-in independent reviewer.
+- **Live session meter** - tokens, context %, and $ per turn on the CLI and `/api/cost`.
+- **Reachable checkpoints** - `/undo <id>`, `/checkpoints`, `/checkpoint diff`.
+- **Worktree subagents, detached runs, OS sandbox, translate, PiP, notes, EasyList ad blocking, password manager** - from the stability and essentials rounds.
+- **Version unification** - every runtime surface reports 10.9.9.
+- Full suite: **4,005 passed, 30 skipped, 0 failed** at release time.
+
 ## [10.9.8] - OpenCode Go provider - 2026-12-07
 
 **[`LuckyDBrowserSetup-10.9.8.exe`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v10.9.8/LuckyDBrowserSetup-10.9.8.exe)** - Windows 10/11 x64 - per-user install - no admin needed.

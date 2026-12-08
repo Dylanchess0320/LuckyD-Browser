@@ -23,7 +23,7 @@
 
 Most AI browsers rent you a chatbot. LuckyD runs the AI where you do — on your machine with Ollama, on free gateways when they're available, or on your own keys. No account required to start. No telemetry. MIT licensed.
 
-**By the numbers (v10.9.8):** **122 tools** · **18 provider entries** · **3,600+ tests** · **90% coverage** · **11 permission scopes** · **16 mesh backends**
+**By the numbers (v10.9.9):** **122 tools** · **18 provider entries** · **4,000+ tests** · **90% coverage** · **11 permission scopes** · **16 mesh backends**
 
 - 🆓 **Free AI, no catch** — no account, no API key, no subscription. The first-run setup installs Ollama and a local model, so the assistant works without an account or key.
 - 🌐 **A real browser** — Chromium engine, tabs, bookmarks, workspaces, built-in ad blocking, private mode.
@@ -166,19 +166,22 @@ Element indices in `/snapshot` and `/act` are the same ones the sidebar agent us
 - Installs to `%LOCALAPPDATA%\Programs\LuckyDBrowser`
 - Start Menu shortcut, optional desktop icon, **Settings > Apps** uninstall entry
 - Portable ZIP available on the releases page
-- Silent install: `LuckyDBrowserSetup-10.9.8.exe /VERYSILENT /NORESTART`
+- Silent install: `LuckyDBrowserSetup-10.9.9.exe /VERYSILENT /NORESTART`
 - Data folder: `%LOCALAPPDATA%\LuckyDBrowser` (settings, history/bookmarks DB, userscripts)
 
 ---
 
-## 🆕 What's new in 10.9.8
+## 🆕 What's new in 10.9.9
 
-**The OpenCode Go provider release: one key, two OpenCode gateways.**
+**The LuckyD Code depth release: the coding agent, finished.**
 
-- **OpenCode Go (`opencode-go`)** - the $10/mo OpenCode subscription gateway (`opencode.ai/inference/go`) is now a first-class provider everywhere: the browser AI assistant's model picker, the LuckyD Code CLI (`/model opencode-go <model>`), and Deep Research (`DRS_PROVIDER=opencode-go`). It shares `OPENCODE_API_KEY` with OpenCode Zen but is a separate gateway with its own curated coding catalog (DeepSeek V4.1 Flash, GLM-5.4, Kimi K3.1 Pro, Minimax M4, and more). LuckyD sends the required stable `x-opencode-session` header plus a real User-Agent automatically, and a key without an active Go plan is reported as exactly that ("no Go plan on this key") instead of a generic auth failure.
-- **Hermetic test suite on dev machines** - the suite no longer reads the developer's real saved keys (`%LOCALAPPDATA%\LuckyDBrowser\.env`) or home-dir state (`~/.luckyd/free_models_cache.json`) at import/collection time, so actively-running installs can no longer flip provider-rotation test results.
-- **Full 10.9.8 unification** - browser, installer, HUD, LuckyD Code REPL, ACP server, web harness and docs all report the same version.
-- **10.9.7 included** - the search-page `0x80000003` crash fix and full version unification.
+- **Full stdio LSP server** - hover, go-to-definition, incremental edits, and live diagnostics, so the agent understands your code like a real editor (9/9 tests, 10/10 live session).
+- **Plan mode + AGENTS.md (`/init`)** - `/init` now scaffolds a project AGENTS.md; plan mode blocks writes until you approve, and project rules reach the system prompt.
+- **Built-in verify loop** - after every code edit, ruff + tests + typecheck auto-fix, then an opt-in independent fresh-context reviewer checks the diff (enable with `LUCKYD_VERIFY_REVIEW=1` or `/verify review on`).
+- **Live session meter** - tokens, context %, and $ per turn on the CLI, plus context fields on `/api/cost`.
+- **Reachable checkpoints** - `/undo <id>` rewind, `/checkpoints` list, `/checkpoint diff` - every edit snapshotted and restorable.
+- **Worktree subagents, detached runs, OS sandbox, translate, PiP, notes, EasyList ad blocking, password manager** - from the stability and essentials rounds since 10.9.8.
+- **10.9.8 included** - the OpenCode Go provider release (one key, two gateways) and the hermetic test suite.
 
 Older changes: [full changelog](CHANGELOG.md) · [all releases](https://github.com/Dylanchess0320/LuckyD-Browser/releases).
 
@@ -212,13 +215,13 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-**3,600+ tests · 90% measured coverage · mypy clean on 204 files · ruff check + format clean.**
+**4,000+ tests · 90% measured coverage · mypy clean on 204 files · ruff check + format clean.**
 
 The installer script (`browser\installer\LuckyDBrowser.iss`) and the AI bootstrap (`browser\installer\ollama_setup.ps1`) are plain text — tweak away.
 
 ---
 
-## ⚠ Current limitations (v10.9.8)
+## ⚠ Current limitations (v10.9.9)
 
 - **Windows 10/11 x64 only** for the browser. The coding-agent CLI is cross-platform Python.
 - **No Chrome Web Store extensions.** Built-in userscripts are supported under Tools → Extensions.

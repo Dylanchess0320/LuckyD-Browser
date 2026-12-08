@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [10.9.9] - 2026-12-07
+
+The LuckyD Code depth release.
+
+### Added
+
+- **Full stdio LSP server** - hover, go-to-definition, incremental edits, and live diagnostics for the coding agent (9/9 tests, 10/10 live stdio session).
+- **Plan mode + AGENTS.md (`/init`)** - `/init` scaffolds a project AGENTS.md; plan mode blocks writes until approved and project rules reach the system prompt (12/12 live).
+- **Built-in verify loop** - ruff/tests/typecheck auto-fix after every code edit plus an opt-in independent fresh-context reviewer over the diff (`LUCKYD_VERIFY_REVIEW=1` or `/verify review on`; 12/12 live).
+- **Live session meter** - per-turn tokens/context%/$ on the CLI and context fields on `/api/cost` (14/14 live).
+- **Reachable checkpoints** - `/undo <id>` rewind, `/checkpoints` list, `/checkpoint diff` (8/8 live, bytes-restored proof).
+- **Worktree subagents + detached agent runs** - isolated git worktrees, per-subagent context, server-side jobs that survive tab close.
+- **OS sandbox for tool execution** - workspace confinement with a network allowlist.
+- **Browser translate, picture-in-picture, and notes.**
+- **EasyList-scale ad blocking, password manager with in-page autofill, lazy tool loading, git-native workflow with auto-commit and RepoMap, guided `/setup` first-run page.**
+
+### Fixed
+
+- **LSP hover/diagnostics** - jedi `hover()` replaced with `help()`, engine diagnostics corrected from 1-based lines to 0-based LSP positions, word-level fallback for unresolved symbols.
+- **Diagnostics crash on npm shims** - resolved via `shutil.which`.
+- **Toast teardown crash** - auto-dismiss timer and fade signals no longer fire on dead C++ objects.
+- **Control-API 500 observability** - failures now logged with traceback to `control-errors.log`.
+- **Approval lookups case-insensitive; permission-mode gate consults the approval table.**
+
 ## [10.9.8] - 2026-12-07
 
 The OpenCode Go provider release.
