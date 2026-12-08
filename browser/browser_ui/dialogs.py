@@ -499,9 +499,23 @@ class SettingsDialog(QDialog):
 
     def _clear_cookies(self) -> None:
         self._profile.cookieStore().deleteAllCookies()
+        # Loopback dashboard/terminal tabs authenticate with HttpOnly session
+        # cookies seeded at window creation. Clearing everything also wiped
+        # those, leaving the built-in pages logged out until a restart.
+        app = getattr(self.parent(), "_app", None)
+        install = getattr(app, "install_local_auth_cookies", None)
+        refreshed = False
+        if callable(install):
+            install(self._profile)
+            refreshed = True
         toast = getattr(self.parent(), "toast", None)
         if callable(toast):
-            toast("All cookies deleted.", "ok")
+            toast(
+                "Cookies cleared; local LuckyD sessions refreshed."
+                if refreshed
+                else "All cookies deleted.",
+                "ok",
+            )
 
     def accept(self) -> None:
         self._settings.set("homepage", self.homepage.text().strip() or "newtab")
