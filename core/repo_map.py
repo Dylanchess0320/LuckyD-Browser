@@ -116,9 +116,7 @@ def _python_symbols(source: str) -> list[_Symbol]:
                 # too would emit every method twice.
                 for sub in child.body:
                     if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                        out.append(
-                            _Symbol(sub.name, "method", "  " + _sig(sub), _first_doc(sub))
-                        )
+                        out.append(_Symbol(sub.name, "method", "  " + _sig(sub), _first_doc(sub)))
                 continue
             if depth < 1:
                 _walk(child, depth + 1)
@@ -131,8 +129,12 @@ _TS_FUNCTION_RE = re.compile(
     r"^\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z0-9_$]+)\s*\(([^)]*)\)",
     re.MULTILINE,
 )
-_TS_CLASS_RE = re.compile(r"^\s*(?:export\s+)?(?:abstract\s+)?class\s+([A-Za-z0-9_$]+)", re.MULTILINE)
-_TS_ARROW_RE = re.compile(r"^\s*(?:export\s+)?const\s+([A-Za-z0-9_$]+)\s*=\s*(?:async\s*)?\(", re.MULTILINE)
+_TS_CLASS_RE = re.compile(
+    r"^\s*(?:export\s+)?(?:abstract\s+)?class\s+([A-Za-z0-9_$]+)", re.MULTILINE
+)
+_TS_ARROW_RE = re.compile(
+    r"^\s*(?:export\s+)?const\s+([A-Za-z0-9_$]+)\s*=\s*(?:async\s*)?\(", re.MULTILINE
+)
 
 
 def _js_symbols(source: str) -> list[_Symbol]:
@@ -171,9 +173,7 @@ def _query_tokens(query: str) -> list[str]:
     return [t for t in re.split(r"[^A-Za-z0-9_]+", (query or "").lower()) if len(t) >= 3]
 
 
-def collect_symbols(
-    root: str | Path, max_files: int = 4000
-) -> list[_FileSymbols]:
+def collect_symbols(root: str | Path, max_files: int = 4000) -> list[_FileSymbols]:
     """Every code file in the repo with its symbols (unranked)."""
     root = Path(root).expanduser().resolve()
     out: list[_FileSymbols] = []
@@ -189,9 +189,7 @@ def collect_symbols(
     return out
 
 
-def rank_files(
-    files: list[_FileSymbols], query: str, limit: int = 60
-) -> list[_FileSymbols]:
+def rank_files(files: list[_FileSymbols], query: str, limit: int = 60) -> list[_FileSymbols]:
     """Relevance-rank files for the query (name hits > path hits > size)."""
     tokens = _query_tokens(query)
     for fs in files:
@@ -216,9 +214,7 @@ def rank_files(
     return ranked[:limit]
 
 
-def render_repo_map(
-    files: list[_FileSymbols], max_tokens: int = 3000, per_file: int = 12
-) -> str:
+def render_repo_map(files: list[_FileSymbols], max_tokens: int = 3000, per_file: int = 12) -> str:
     """Render the ranked map within a token budget (chars/4 estimate)."""
     lines: list[str] = []
     used = 0

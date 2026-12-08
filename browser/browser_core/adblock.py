@@ -205,8 +205,9 @@ class AdBlockInterceptor(QWebEngineUrlRequestInterceptor):
     still filtered as usual.
     """
 
-    def __init__(self, enabled: bool = True, list_path: Path = LIST_PATH,
-                 filter_dir: Path | None = None):
+    def __init__(
+        self, enabled: bool = True, list_path: Path = LIST_PATH, filter_dir: Path | None = None
+    ):
         super().__init__()
         self._enabled = enabled
         self._list_path = list_path

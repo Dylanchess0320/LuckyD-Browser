@@ -103,7 +103,7 @@ sys.modules["PySide6.QtCore"].QObject = _QtObjectStub
 sys.modules["PySide6.QtCore"].Signal = lambda *types: _FakeSignal(*types)
 # AutofillBridge decorates slots with @Slot: under the stub it must be an
 # identity decorator or the methods degrade to MagicMock instances.
-sys.modules["PySide6.QtCore"].Slot = lambda *types, **kwargs: (lambda fn: fn)
+sys.modules["PySide6.QtCore"].Slot = lambda *types, **kwargs: lambda fn: fn
 sys.modules["PySide6.QtWebEngineCore"].QWebEngineScript = _ScriptStub
 
 from browser_core.autofill import AutofillBridge, new_token
@@ -175,9 +175,7 @@ class TestPasswordManager:
         if not IS_WINDOWS:
             pytest.skip("DPAPI storage is Windows-only")
         manager.add("https://example.com", "alice", "hunter2")
-        result = manager.update(
-            "https://example.com", "alice", new_password="n3w-pass"
-        )
+        result = manager.update("https://example.com", "alice", new_password="n3w-pass")
         assert result["state"] == "ok"
         logins = manager.find_for_url("https://example.com/page")
         assert len(logins) == 1
@@ -230,7 +228,9 @@ class TestPasswordManager:
         assert "DPAPI" in result["error"]
 
     def test_delete_survives_sql_error(self, manager, monkeypatch):
-        monkeypatch.setattr(sqlite3, "connect", lambda *a, **k: (_ for _ in ()).throw(sqlite3.Error("locked")))
+        monkeypatch.setattr(
+            sqlite3, "connect", lambda *a, **k: (_ for _ in ()).throw(sqlite3.Error("locked"))
+        )
         assert manager.delete("https://x.com", "a")["state"] == "error"
 
 
@@ -507,23 +507,31 @@ class TestPasswordRoutes:
     def test_add_update_delete_fill_manage(self, passwords_server):
         port, backend = passwords_server
         status, _ = _req(
-            port, "POST", "/passwords/add",
+            port,
+            "POST",
+            "/passwords/add",
             {"origin_url": "https://a.com", "username": "u", "password": "p"},
         )
         assert status == 200
         assert backend.calls[0] == ("add", "https://a.com", "u", 1)
         status, _ = _req(
-            port, "POST", "/passwords/update",
+            port,
+            "POST",
+            "/passwords/update",
             {"origin_url": "https://a.com", "username": "u", "new_password": "q"},
         )
         assert status == 200
         status, _ = _req(
-            port, "POST", "/passwords/delete",
+            port,
+            "POST",
+            "/passwords/delete",
             {"origin_url": "https://a.com", "username": "u"},
         )
         assert status == 200
         status, _ = _req(
-            port, "POST", "/passwords/fill",
+            port,
+            "POST",
+            "/passwords/fill",
             {"origin_url": "https://a.com", "username": "u"},
         )
         assert status == 200
@@ -540,10 +548,15 @@ class TestPasswordRoutes:
                 return {"state": "error", "error": "boom"}
 
         backend.__class__ = _Failing
-        assert _req(
-            port, "POST", "/passwords/add",
-            {"origin_url": "https://a.com", "username": "u", "password": "p"},
-        )[0] == 400
+        assert (
+            _req(
+                port,
+                "POST",
+                "/passwords/add",
+                {"origin_url": "https://a.com", "username": "u", "password": "p"},
+            )[0]
+            == 400
+        )
 
     def test_opener_page_served(self, passwords_server):
         port, _ = passwords_server

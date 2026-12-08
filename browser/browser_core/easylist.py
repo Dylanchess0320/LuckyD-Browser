@@ -467,9 +467,7 @@ class FilterSet:
             opts = [o.strip().lower() for o in opt_text.split(",") if o.strip()]
             if "badfilter" in opts and pattern:
                 keep = [
-                    o
-                    for o in opt_text.split(",")
-                    if o.strip().lower() != "badfilter" and o.strip()
+                    o for o in opt_text.split(",") if o.strip().lower() != "badfilter" and o.strip()
                 ]
                 badfilters.add(pattern if not keep else f"{pattern}${','.join(keep)}")
         # Pass 2: parse and index, honouring badfilters.
@@ -536,9 +534,7 @@ class FilterSet:
         block = self._match_index(self.blocks, url, host, resource_type, first_party_host)
         if block is None:
             return None
-        exc = self._match_index(
-            self.exceptions, url, host, resource_type, first_party_host
-        )
+        exc = self._match_index(self.exceptions, url, host, resource_type, first_party_host)
         if exc is not None:
             return None
         return block

@@ -81,9 +81,12 @@ def test_full_access_is_a_no_op(policy_env):
     hook = _hook()
     # Nothing is refused; reads, writes, exec and network all pass.
     assert hook.before_tool("Write", {"file_path": str(outside / "x.txt")}, _ctx()) is None
-    assert hook.before_tool(
-        "Bash", {"command": "curl https://anything.example", "cwd": "C:\\Windows"}, _ctx()
-    ) is None
+    assert (
+        hook.before_tool(
+            "Bash", {"command": "curl https://anything.example", "cwd": "C:\\Windows"}, _ctx()
+        )
+        is None
+    )
     assert hook.before_tool("Http", {"url": "https://anything.example"}, _ctx()) is None
 
 
@@ -123,12 +126,8 @@ def test_read_only_blocks_writes_and_exec_everywhere(policy_env):
     policy.set_mode("read-only")
     hook = _hook()
 
-    assert _refusal(
-        hook.before_tool("Write", {"file_path": str(workspace / "x")}, _ctx())
-    )
-    assert _refusal(
-        hook.before_tool("Edit", {"file_path": str(workspace / "x")}, _ctx())
-    )
+    assert _refusal(hook.before_tool("Write", {"file_path": str(workspace / "x")}, _ctx()))
+    assert _refusal(hook.before_tool("Edit", {"file_path": str(workspace / "x")}, _ctx()))
     assert _refusal(hook.before_tool("Bash", {"command": "python x.py"}, _ctx()))
     assert _refusal(hook.before_tool("Process", {"op": "start", "command": "x"}, _ctx()))
     # Reads are the point of read-only: allowed everywhere.
@@ -157,11 +156,7 @@ def test_exec_cwd_and_paths_confined(policy_env):
     hook = _hook()
 
     # cwd outside the workspace is refused.
-    assert _refusal(
-        hook.before_tool(
-            "Bash", {"command": "dir", "cwd": str(outside)}, _ctx()
-        )
-    )
+    assert _refusal(hook.before_tool("Bash", {"command": "dir", "cwd": str(outside)}, _ctx()))
     # Absolute paths in the command text are refused…
     assert _refusal(
         hook.before_tool(
@@ -192,12 +187,8 @@ def test_network_off_by_default_when_engaged(policy_env):
     assert _refusal(hook.before_tool("WebFetch", {"url": "https://example.com"}, _ctx()))
     assert _refusal(hook.before_tool("WebSearch", {"query": "cats"}, _ctx()))
     # …and so are network-reaching shell commands.
-    assert _refusal(
-        hook.before_tool("Bash", {"command": "curl https://example.com"}, _ctx())
-    )
-    assert _refusal(
-        hook.before_tool("Bash", {"command": "pip install requests"}, _ctx())
-    )
+    assert _refusal(hook.before_tool("Bash", {"command": "curl https://example.com"}, _ctx()))
+    assert _refusal(hook.before_tool("Bash", {"command": "pip install requests"}, _ctx()))
     # Plain non-network commands pass.
     assert hook.before_tool("Bash", {"command": "git status"}, _ctx()) is None
 
@@ -212,9 +203,7 @@ def test_network_allow_and_deny_rules(policy_env):
     hook = _hook()
 
     # Allowed domain (suffix match covers subdomains)…
-    assert (
-        hook.before_tool("Http", {"url": "https://files.pypi.org/x"}, _ctx()) is None
-    )
+    assert hook.before_tool("Http", {"url": "https://files.pypi.org/x"}, _ctx()) is None
     # Non-listed domain is refused (allowlist semantics)…
     assert _refusal(hook.before_tool("Http", {"url": "https://other.example"}, _ctx()))
     # …and a denied domain is refused even if it would match a rule.

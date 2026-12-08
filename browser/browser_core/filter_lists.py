@@ -44,10 +44,7 @@ DOWNLOAD_TIMEOUT_SEC = 60
 #: /adblock/update refreshes anything older.
 STALE_AFTER_DAYS = 7
 
-_USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) LuckyDBrowser/1.0 "
-    "(adblock filter update)"
-)
+_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) LuckyDBrowser/1.0 (adblock filter update)"
 
 
 def _meta_path(list_id: str) -> Path:
@@ -174,12 +171,16 @@ def update_lists(ids: list[str] | None = None) -> dict[str, object]:
             meta_tmp = _meta_path(entry["id"]).with_suffix(".tmp")
             meta_tmp.write_text(json.dumps(meta, indent=1), encoding="utf-8")
             meta_tmp.replace(_meta_path(entry["id"]))
-            results.append(
-                {"id": entry["id"], "state": "ok", "rules": probe.rule_count}
-            )
+            results.append({"id": entry["id"], "state": "ok", "rules": probe.rule_count})
         except Exception as exc:
             results.append({"id": entry["id"], "state": "error", "error": str(exc)})
     ok = all(r.get("state") == "ok" for r in results) and results
-    return {"state": "ok" if ok else "partial" if any(
-        r.get("state") == "ok" for r in results
-    ) else "error", "results": results, "lists": list_state()}
+    return {
+        "state": "ok"
+        if ok
+        else "partial"
+        if any(r.get("state") == "ok" for r in results)
+        else "error",
+        "results": results,
+        "lists": list_state(),
+    }

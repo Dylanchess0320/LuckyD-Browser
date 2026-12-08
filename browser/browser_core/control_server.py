@@ -775,8 +775,8 @@ def make_handler(
                         return self._send(
                             400, {"ok": False, "error": "notes not supported by backend"}
                         )
-                    query = (query.get("query") or [""])[0]
-                    return self._ok(notes=backend.notes_state(query))
+                    notes_query = (query.get("query") or [""])[0]
+                    return self._ok(notes=backend.notes_state(notes_query))
                 if path == "/notes/page":
                     # Dashboard opener: tiny page that POSTs /notes/manage
                     # (same-origin, cookie-authed) and closes itself.
@@ -808,10 +808,10 @@ def make_handler(
                     return self._send_html(netmon_html())
                 if path == "/network/events":
                     try:
-                        since = int((query.get("since") or ["0"])[0] or 0)
+                        events_since = int((query.get("since") or ["0"])[0] or 0)
                     except ValueError:
-                        since = 0
-                    return self._ok(**backend.netmon_events(since))
+                        events_since = 0
+                    return self._ok(**backend.netmon_events(events_since))
                 if path == "/network/har":
                     har = json.dumps(backend.netmon_har(), indent=1)
                     return self._send_download(har, "luckyd-capture.har", "application/json")
@@ -1050,7 +1050,8 @@ def make_handler(
                     password = str(body.get("password", ""))
                     if not origin_url or not username or not password:
                         return self._send(
-                            400, {"ok": False, "error": "origin_url, username and password required"}
+                            400,
+                            {"ok": False, "error": "origin_url, username and password required"},
                         )
                     result = backend.passwords_add(origin_url, username, password)
                     if result.get("state") != "ok":
@@ -1586,9 +1587,7 @@ class QtBrowserBackend:
         manager = self._password_manager()
         if manager is None:
             return {"state": "error", "error": "password manager unavailable"}
-        return manager.update(
-            origin_url, username, new_origin_url, new_username, new_password
-        )
+        return manager.update(origin_url, username, new_origin_url, new_username, new_password)
 
     def passwords_delete(self, origin_url: str, username: str) -> dict:
         manager = self._password_manager()
@@ -1711,10 +1710,11 @@ class QtBrowserBackend:
             status["endpoint"] = _t.ENDPOINT
         with contextlib.suppress(Exception):
             settings = getattr(self._app, "settings", None)
-            status["target"] = str(settings.get("translate_target_lang", "en") or "en")
-            status["site_exceptions"] = list(
-                settings.get("translate_site_exceptions", []) or []
-            )
+            if settings is not None:
+                status["target"] = str(settings.get("translate_target_lang", "en") or "en")
+                status["site_exceptions"] = list(
+                    settings.get("translate_site_exceptions", []) or []
+                )
         return status
 
     def translate_page(self) -> dict:
@@ -1777,10 +1777,10 @@ class QtBrowserBackend:
             decision = classify_media(url, "")
             decision["title"] = "Pop-out video"
 
-            def _do():
+            def _do_open():
                 return bool(self._app.open_pip_decision(decision))
 
-            opened = self._invoker.run(_do)
+            opened = self._invoker.run(_do_open)
             if not opened:
                 return {"state": "error", "error": str(decision.get("reason") or "couldn't open")}
             return {"state": "ok", "kind": decision.get("kind"), "url": decision.get("url")}

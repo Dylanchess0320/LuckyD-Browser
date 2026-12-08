@@ -41,9 +41,11 @@ def test_meter_state_math():
     messages = [
         {"role": "system", "content": "s" * 4000},
         {"role": "user", "content": "u" * 400},
-        {"role": "assistant", "content": "a" * 800, "tool_calls": [
-            {"function": {"name": "Read", "arguments": '{"file_path": "x"}'}}
-        ]},
+        {
+            "role": "assistant",
+            "content": "a" * 800,
+            "tool_calls": [{"function": {"name": "Read", "arguments": '{"file_path": "x"}'}}],
+        },
     ]
     agent = _agent(messages=messages, tracker=tracker)
     state = meter_state(agent)

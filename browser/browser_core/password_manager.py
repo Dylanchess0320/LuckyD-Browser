@@ -46,9 +46,7 @@ def normalize_origin(origin_url: str) -> str:
         return ""
     scheme = parts.scheme.lower() or "https"
     port = parts.port
-    if port and not (
-        (scheme == "http" and port == 80) or (scheme == "https" and port == 443)
-    ):
+    if port and not ((scheme == "http" and port == 80) or (scheme == "https" and port == 443)):
         return f"{scheme}://{host}:{port}"
     return f"{scheme}://{host}"
 
@@ -137,9 +135,7 @@ class PasswordManager:
         final_origin = normalize_origin(new_origin_url) or origin
         final_user = str(new_username or "").strip() or user
         if new_password:
-            return self._replace(
-                origin, user, final_origin, final_user, str(new_password)
-            )
+            return self._replace(origin, user, final_origin, final_user, str(new_password))
         # No new password: keep the old one by re-adding its decrypted
         # value (in-process only, never leaves DPAPI-backed storage).
         _, _, old_pw, _ = row

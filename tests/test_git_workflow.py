@@ -28,9 +28,7 @@ from core.slash_commands import handle_slash
 
 
 def _git(*args: str, cwd: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["git", *args], cwd=str(cwd), capture_output=True, text=True, timeout=30
-    )
+    return subprocess.run(["git", *args], cwd=str(cwd), capture_output=True, text=True, timeout=30)
 
 
 @pytest.fixture()
@@ -220,9 +218,7 @@ class TestFileToolIntegration:
         tracker.set_enabled(True, cwd=repo)
         from tools.file_tools import EditTool
 
-        out = await EditTool().execute(
-            file_path=str(f), old_string="alpha", new_string="beta"
-        )
+        out = await EditTool().execute(file_path=str(f), old_string="alpha", new_string="beta")
         assert out.error is False
         assert "auto-commit" in out.text
         assert _clean_tree(repo)

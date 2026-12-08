@@ -27,6 +27,7 @@ import json
 import threading
 from collections import deque
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 from browser_core.translate import (
     TranslateError,
@@ -34,6 +35,9 @@ from browser_core.translate import (
     translate_texts,
 )
 from PySide6.QtCore import QObject, Signal, Slot
+
+if TYPE_CHECKING:
+    from PySide6.QtWebChannel import QWebChannel
 
 #: Bounded so hostile pages minting endless tokens can't grow memory.
 _PENDING_CAP = 64
@@ -67,7 +71,7 @@ class TranslateBridge(QObject):
         self._pending.add(str(token))
         self._pending_order.append(str(token))
         while len(self._pending_order) > _PENDING_CAP:
-            self._pending.popleft()
+            self._pending_order.popleft()
             if not self._pending_order:
                 break
         # Keep the set in sync with the bounded queue.
@@ -163,9 +167,7 @@ class TranslateBridge(QObject):
 _bridge: TranslateBridge | None = None
 
 
-def install(
-    settings, current_url_provider: Callable[[], str], channel: QObject
-) -> bool:
+def install(settings, current_url_provider: Callable[[], str], channel: QWebChannel) -> bool:
     """Register the translate bridge on the shared QWebChannel (idempotent)."""
     global _bridge
     if _bridge is not None:

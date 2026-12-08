@@ -77,9 +77,8 @@ class AutoCommitTracker:
     def status(self) -> str:
         if not self.enabled:
             return "Auto-commit: off (/autocommit on to enable)"
-        return (
-            f"Auto-commit: on — {len(self.session_commits)} commit(s) this session"
-            + (f"; last error: {self.last_error}" if self.last_error else "")
+        return f"Auto-commit: on — {len(self.session_commits)} commit(s) this session" + (
+            f"; last error: {self.last_error}" if self.last_error else ""
         )
 
     # ── commits ─────────────────────────────────────────────────────
@@ -99,9 +98,7 @@ class AutoCommitTracker:
             if code != 0:
                 self.last_error = f"git add -A failed: {err.strip()[:200]}"
                 return None
-        code, out, err = _run_git(
-            ["commit", "-m", message, "--no-verify"], cwd
-        )
+        code, out, err = _run_git(["commit", "-m", message, "--no-verify"], cwd)
         if code != 0:
             detail = (err or out).strip()[:200]
             # "nothing to commit" is not an error worth surfacing.
@@ -134,9 +131,7 @@ class AutoCommitTracker:
             return f"Baseline commit {short} captured your pre-existing work."
         return ""
 
-    def record_change(
-        self, file_path: str | Path, action: str, context: str = ""
-    ) -> str:
+    def record_change(self, file_path: str | Path, action: str, context: str = "") -> str:
         """One commit for one agent change. Returns a tool-result note.
 
         ``action`` is "write" or "edit" (or any short verb). ``context``

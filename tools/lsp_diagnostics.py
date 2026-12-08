@@ -184,9 +184,7 @@ async def _mypy(path: Path) -> list[Diagnostic] | None:
     return diags
 
 
-_TSC_LINE = re.compile(
-    r"^(.+?)\((\d+),(\d+)\): (error|warning|info) (TS\d+): (.*)$"
-)
+_TSC_LINE = re.compile(r"^(.+?)\((\d+),(\d+)\): (error|warning|info) (TS\d+): (.*)$")
 
 
 async def _tsc(path: Path, extra_args: list[str]) -> list[Diagnostic] | None:
@@ -286,7 +284,11 @@ class LspDiagnosticsTool(ToolBase):
     )
     aliases = ["Diagnostics", "CheckFile", "Lint"]
     parameters = {
-        "file_path": {"type": "string", "description": "Absolute path to the file", "required": True},
+        "file_path": {
+            "type": "string",
+            "description": "Absolute path to the file",
+            "required": True,
+        },
     }
 
     async def execute(self, file_path: str) -> ToolOutput:

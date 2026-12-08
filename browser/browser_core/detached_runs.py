@@ -71,9 +71,7 @@ class DetachedRunManager:
         except Exception:
             data = {}
         if isinstance(data, dict):
-            self._runs = {
-                k: v for k, v in data.items() if isinstance(v, dict)
-            }
+            self._runs = {k: v for k, v in data.items() if isinstance(v, dict)}
         # A previous browser process owned these — its death took the
         # processes with it. Say so instead of lying "running".
         for run in self._runs.values():
@@ -83,9 +81,7 @@ class DetachedRunManager:
     def _save(self) -> None:
         try:
             tmp = self._state_path.with_suffix(".tmp")
-            tmp.write_text(
-                json.dumps(self._runs, indent=1), encoding="utf-8"
-            )
+            tmp.write_text(json.dumps(self._runs, indent=1), encoding="utf-8")
             tmp.replace(self._state_path)
         except Exception:
             pass  # persistence is best-effort; the processes don't care
@@ -213,9 +209,7 @@ class DetachedRunManager:
                 key=lambda r: float(r.get("started", 0)),
                 reverse=True,
             )
-            return [
-                {k: v for k, v in run.items() if k != "prompt"} for run in runs
-            ]
+            return [{k: v for k, v in run.items() if k != "prompt"} for run in runs]
 
     def get(self, run_id: str) -> dict | None:
         self.poll()
@@ -228,9 +222,7 @@ class DetachedRunManager:
         if run is None:
             return {"state": "error", "error": "no such run"}
         try:
-            text = Path(run.get("log", "")).read_text(
-                encoding="utf-8", errors="replace"
-            )
+            text = Path(run.get("log", "")).read_text(encoding="utf-8", errors="replace")
         except Exception:
             text = ""
         since = max(0, int(since_chars or 0))
@@ -264,7 +256,8 @@ class DetachedRunManager:
             with contextlib.suppress(Exception):
                 subprocess.run(
                     ["taskkill", "/PID", str(pid), "/T", "/F"],
-                    capture_output=True, timeout=15,
+                    capture_output=True,
+                    timeout=15,
                 )
             return
         proc = self._procs.get(run_id)

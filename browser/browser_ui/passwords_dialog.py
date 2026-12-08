@@ -75,9 +75,7 @@ class _LoginEditor(QDialog):
         layout.addWidget(buttons)
 
     def _toggle_echo(self, on: bool) -> None:
-        self.pw_edit.setEchoMode(
-            QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password
-        )
+        self.pw_edit.setEchoMode(QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password)
         self.show_pw.setText("Hide" if on else "Show")
 
     def values(self) -> dict[str, str]:
@@ -153,8 +151,7 @@ class PasswordsDialog(QDialog):
         layout.addLayout(row)
 
         note = QLabel(
-            "Passwords are encrypted at rest (Windows DPAPI) and shown only "
-            "when you press Reveal.",
+            "Passwords are encrypted at rest (Windows DPAPI) and shown only when you press Reveal.",
             self,
         )
         layout.addWidget(note)

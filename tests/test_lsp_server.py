@@ -154,10 +154,10 @@ def test_initialize_capabilities(client: LspClient):
 
 def test_hover_returns_docstring(client: LspClient, tmp_path: Path):
     source = (
-        'def greet(name: str) -> str:\n'
+        "def greet(name: str) -> str:\n"
         '    """Say hello to someone."""\n'
         '    return "hi " + name\n'
-        '\n'
+        "\n"
         'value = greet("dylan")\n'
     )
     path = tmp_path / "hover_mod.py"
@@ -181,15 +181,12 @@ def test_hover_returns_docstring(client: LspClient, tmp_path: Path):
 def test_definition_crosses_files(client: LspClient, tmp_path: Path):
     library = tmp_path / "math_utils.py"
     library.write_text(
-        "def add(a: int, b: int) -> int:\n"
-        '    """Add two integers."""\n'
-        "    return a + b\n",
+        'def add(a: int, b: int) -> int:\n    """Add two integers."""\n    return a + b\n',
         encoding="utf-8",
     )
     consumer = tmp_path / "use_math.py"
     consumer.write_text(
-        "import math_utils\n\n"
-        "total = math_utils.add(2, 3)\n",
+        "import math_utils\n\ntotal = math_utils.add(2, 3)\n",
         encoding="utf-8",
     )
     client.notify(
@@ -214,13 +211,7 @@ def test_definition_crosses_files(client: LspClient, tmp_path: Path):
 
 
 def test_incremental_did_change(client: LspClient, tmp_path: Path):
-    source = (
-        "def alpha() -> int:\n"
-        '    """The first one."""\n'
-        "    return 1\n"
-        "\n"
-        "beta = alpha()\n"
-    )
+    source = 'def alpha() -> int:\n    """The first one."""\n    return 1\n\nbeta = alpha()\n'
     path = tmp_path / "incr_mod.py"
     path.write_text(source, encoding="utf-8")
     uri = _uri(path)
@@ -268,11 +259,7 @@ def test_incremental_did_change(client: LspClient, tmp_path: Path):
 def test_publish_diagnostics_live_error_and_fix(client: LspClient, tmp_path: Path):
     """The parity point: a real pyright diagnostic arrives for the open
     buffer, and CLEARS after an incremental edit fixes it."""
-    bad = (
-        "def broken() -> int:\n"
-        '    """Returns something."""\n'
-        '    return "not an int"\n'
-    )
+    bad = 'def broken() -> int:\n    """Returns something."""\n    return "not an int"\n'
     path = tmp_path / "diag_mod.py"
     path.write_text(bad, encoding="utf-8")
     uri = _uri(path)
@@ -282,9 +269,9 @@ def test_publish_diagnostics_live_error_and_fix(client: LspClient, tmp_path: Pat
     )
     diagnostics = client.wait_diagnostics(uri)
     assert diagnostics is not None, "no publishDiagnostics arrived"
-    assert any(
-        d.get("severity") == 1 for d in diagnostics
-    ), f"expected an error diagnostic, got {diagnostics}"
+    assert any(d.get("severity") == 1 for d in diagnostics), (
+        f"expected an error diagnostic, got {diagnostics}"
+    )
     # Pinned to the error's line (0-based line 2).
     assert any(d.get("range", {}).get("start", {}).get("line") == 2 for d in diagnostics)
 
@@ -343,24 +330,58 @@ def test_utf16_astral_offsets():
     assert offset_of(line, 0, 7) == 6  # the quote after the pair
     # Replacing the astral char (units 5..7) never splits the pair:
     # LSP end=7 is the quote's position — exclusive, so only 𝄞 is cut.
-    patched = apply_changes(line, [{"range": {
-        "start": {"line": 0, "character": 5},
-        "end": {"line": 0, "character": 7},
-    }, "text": "z"}])
+    patched = apply_changes(
+        line,
+        [
+            {
+                "range": {
+                    "start": {"line": 0, "character": 5},
+                    "end": {"line": 0, "character": 7},
+                },
+                "text": "z",
+            }
+        ],
+    )
     assert patched == "x = 'z' + y"
 
 
 def test_apply_changes_full_and_incremental():
     assert apply_changes("abc", [{"text": "xyz"}]) == "xyz"
-    assert apply_changes(
-        "one\ntwo\nthree",
-        [
-            {"range": {"start": {"line": 1, "character": 0}, "end": {"line": 1, "character": 3}}, "text": "TWO"},
-            {"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 3}}, "text": "ONE"},
-        ],
-    ) == "ONE\nTWO\nthree"
+    assert (
+        apply_changes(
+            "one\ntwo\nthree",
+            [
+                {
+                    "range": {
+                        "start": {"line": 1, "character": 0},
+                        "end": {"line": 1, "character": 3},
+                    },
+                    "text": "TWO",
+                },
+                {
+                    "range": {
+                        "start": {"line": 0, "character": 0},
+                        "end": {"line": 0, "character": 3},
+                    },
+                    "text": "ONE",
+                },
+            ],
+        )
+        == "ONE\nTWO\nthree"
+    )
     # Insertion at an empty range (no end == start).
-    assert apply_changes(
-        "hello",
-        [{"range": {"start": {"line": 0, "character": 5}, "end": {"line": 0, "character": 5}}, "text": "!"}],
-    ) == "hello!"
+    assert (
+        apply_changes(
+            "hello",
+            [
+                {
+                    "range": {
+                        "start": {"line": 0, "character": 5},
+                        "end": {"line": 0, "character": 5},
+                    },
+                    "text": "!",
+                }
+            ],
+        )
+        == "hello!"
+    )

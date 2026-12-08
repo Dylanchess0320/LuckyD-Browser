@@ -63,7 +63,12 @@ def _fake_fetch(lines_to_translations=None, fail=None, calls=None):
             segments = []
             for i, line in enumerate(src_lines):
                 translated = lines_to_translations(line)
-                segments.append([translated + ("\n" if i < len(src_lines) - 1 else ""), line + ("\n" if i < len(src_lines) - 1 else "")])
+                segments.append(
+                    [
+                        translated + ("\n" if i < len(src_lines) - 1 else ""),
+                        line + ("\n" if i < len(src_lines) - 1 else ""),
+                    ]
+                )
             return [segments]
         # Default: deterministic "T<n>" per line, real segment shape.
         segments = []
@@ -116,7 +121,10 @@ def test_should_offer_decisions():
     assert should_offer("hi", declared="", target="en")["reason"] == "not-enough-text"
     assert should_offer(ENGLISH, declared="", target="en")["reason"] == "unknown-language"
     dismissed = should_offer(
-        FRENCH, declared="fr", host="example.fr", target="en",
+        FRENCH,
+        declared="fr",
+        host="example.fr",
+        target="en",
         site_exceptions=["example.fr"],
     )
     assert dismissed["offer"] is False
@@ -248,7 +256,10 @@ def test_translate_texts_newlines_never_break_mapping():
     # newline-join mapping stays exact.
     cache = TranslationCache(maxsize=64)
     result = translate_texts(
-        ["first\nline", "second"], "en", source="fr", cache=cache,
+        ["first\nline", "second"],
+        "en",
+        source="fr",
+        cache=cache,
         fetch=_fake_fetch(),
     )
     assert len(result) == 2

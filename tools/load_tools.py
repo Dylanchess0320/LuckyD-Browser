@@ -145,7 +145,8 @@ class LoadToolsTool(ToolBase):
             lines.append("No tools loaded.")
         if unknown:
             lines.append(
-                "Unknown (not in the registry): " + ", ".join(unknown)
+                "Unknown (not in the registry): "
+                + ", ".join(unknown)
                 + ". Check the exact names in the tool menu."
             )
         return ToolOutput(

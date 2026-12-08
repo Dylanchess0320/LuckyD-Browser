@@ -150,9 +150,7 @@ def apply_changes(text: str, changes: list[dict]) -> str:
     return text
 
 
-_WORD_CHARS = frozenset(
-    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
-)
+_WORD_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
 
 
 def _word_at(text: str, line: int, character: int) -> str:
@@ -193,7 +191,7 @@ def _uri_to_path(uri: str) -> Path:
     raw = str(uri or "")
     for prefix in ("file:///", "file://"):
         if raw.startswith(prefix):
-            raw = raw[len(prefix):]
+            raw = raw[len(prefix) :]
             break
     from urllib.parse import unquote
 
@@ -281,8 +279,14 @@ def definition_at(text: str, path: Path, line: int, character: int) -> list[dict
             {
                 "uri": _path_to_uri(target),
                 "range": {
-                    "start": {"line": max(0, int(r.line or 1) - 1), "character": int(r.column or 0)},
-                    "end": {"line": max(0, int(r.line or 1) - 1), "character": int(r.column or 0) + 1},
+                    "start": {
+                        "line": max(0, int(r.line or 1) - 1),
+                        "character": int(r.column or 0),
+                    },
+                    "end": {
+                        "line": max(0, int(r.line or 1) - 1),
+                        "character": int(r.column or 0) + 1,
+                    },
                 },
             }
         )
@@ -308,8 +312,14 @@ def references_at(text: str, path: Path, line: int, character: int) -> list[dict
             {
                 "uri": _path_to_uri(Path(module_path)),
                 "range": {
-                    "start": {"line": max(0, int(r.line or 1) - 1), "character": int(r.column or 0)},
-                    "end": {"line": max(0, int(r.line or 1) - 1), "character": int(r.column or 0) + 1},
+                    "start": {
+                        "line": max(0, int(r.line or 1) - 1),
+                        "character": int(r.column or 0),
+                    },
+                    "end": {
+                        "line": max(0, int(r.line or 1) - 1),
+                        "character": int(r.column or 0) + 1,
+                    },
                 },
             }
         )
@@ -492,9 +502,7 @@ class LuckyDLspServer:
         text, path, position = self._text_and_path(params)
         if path.suffix.lower() != ".py":
             return None
-        return hover_at(
-            text, path, int(position.get("line", 0)), int(position.get("character", 0))
-        )
+        return hover_at(text, path, int(position.get("line", 0)), int(position.get("character", 0)))
 
     def _handle_definition(self, params: dict) -> list[dict]:
         text, path, position = self._text_and_path(params)
@@ -547,7 +555,15 @@ class LuckyDLspServer:
                 return
             path = _uri_to_path(uri)
             if path.suffix.lower() not in (
-                ".py", ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs",
+                ".py",
+                ".ts",
+                ".tsx",
+                ".mts",
+                ".cts",
+                ".js",
+                ".jsx",
+                ".mjs",
+                ".cjs",
             ):
                 return
             synced: Path | None = None

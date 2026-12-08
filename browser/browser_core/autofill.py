@@ -28,9 +28,13 @@ import json
 import secrets
 from collections import deque
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 from browser_core.password_manager import PasswordManager, host_of
 from PySide6.QtCore import QObject, Signal, Slot
+
+if TYPE_CHECKING:
+    from PySide6.QtWebChannel import QWebChannel
 
 #: Bounded so hostile pages minting endless tokens can't grow memory.
 _PENDING_CAP = 64
@@ -106,14 +110,12 @@ class AutofillBridge(QObject):
             login = logins[int(login_id)]
         except (IndexError, TypeError, ValueError):
             return
-        self.fillReady.emit(
-            str(token), str(login["username"]), str(login["password"])
-        )
+        self.fillReady.emit(str(token), str(login["username"]), str(login["password"]))
 
 
 # ── process-wide channel (created by BrowserApp, consumed by WebPage) ────
 
-_channel: QObject | None = None
+_channel: QWebChannel | None = None
 _bridge: AutofillBridge | None = None
 
 
@@ -135,7 +137,7 @@ def install(
     return True
 
 
-def channel() -> QObject | None:
+def channel() -> QWebChannel | None:
     """The shared channel to attach per-page (WebPage.setWebChannel)."""
     return _channel
 

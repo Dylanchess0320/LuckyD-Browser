@@ -266,8 +266,7 @@ def _provider_options() -> list[dict[str, str]]:
         from core.credentials import key_providers, provider_display
 
         return [
-            {"id": pid, "label": _html.escape(provider_display(pid))}
-            for pid in key_providers()
+            {"id": pid, "label": _html.escape(provider_display(pid))} for pid in key_providers()
         ]
     except Exception:
         return []
@@ -276,12 +275,7 @@ def _provider_options() -> list[dict[str, str]]:
 def setup_html(settings=None) -> str:
     """The guided first-run page (served at ``/setup``)."""
     providers = _json.dumps(_provider_options())
-    body = (
-        _BODY.replace("__MODEL__", RECOMMENDED_MODEL)
-        + _JS.replace("__MODEL__", RECOMMENDED_MODEL)
-        .replace("__PROVIDERS__", providers)
-    )
-    return (
-        page_head("Get Started — LuckyD", _SETUP_CSS, settings=settings)
-        + body
-    )
+    body = _BODY.replace("__MODEL__", RECOMMENDED_MODEL) + _JS.replace(
+        "__MODEL__", RECOMMENDED_MODEL
+    ).replace("__PROVIDERS__", providers)
+    return page_head("Get Started — LuckyD", _SETUP_CSS, settings=settings) + body

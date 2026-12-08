@@ -53,9 +53,7 @@ def classify_media(src: str, page_url: str = "", current_time: float = 0.0) -> d
             "reason": "This video uses a media-source stream that can't be "
             "popped out — only direct video links and YouTube pages can.",
         }
-    if src.startswith("data:video/") or src.startswith("http://") or src.startswith(
-        "https://"
-    ):
+    if src.startswith("data:video/") or src.startswith("http://") or src.startswith("https://"):
         return {"kind": "direct", "url": src, "start": start, "reason": ""}
     if not src:
         return {
@@ -85,9 +83,7 @@ def _youtube_embed(page_url: str, start: float) -> str:
     video_id = (parse_qs(parsed.query).get("v", [""])[0] or "").strip()
     if not re.match(r"^[\w-]{6,}$", video_id):
         return ""
-    params = urlencode(
-        {"autoplay": 1, "mute": 1, "start": int(start), "modestbranding": 1}
-    )
+    params = urlencode({"autoplay": 1, "mute": 1, "start": int(start), "modestbranding": 1})
     return f"https://www.youtube.com/embed/{video_id}?{params}"
 
 

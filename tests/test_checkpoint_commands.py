@@ -155,8 +155,11 @@ async def test_agent_writes_record_and_undo_restores(tmp_path, monkeypatch):
         return {
             "content": "",
             "tool_calls": [
-                {"id": "c1", "type": "function",
-                 "function": {"name": name, "arguments": json.dumps(args)}}
+                {
+                    "id": "c1",
+                    "type": "function",
+                    "function": {"name": name, "arguments": json.dumps(args)},
+                }
             ],
         }
 

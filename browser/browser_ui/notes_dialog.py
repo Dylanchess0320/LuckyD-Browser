@@ -154,9 +154,7 @@ class NotesDialog(QDialog):
             self._save_timer.stop()
         if self._current_id is None:
             return
-        result = self._store.update(
-            self._current_id, self.title.text(), self.body.toPlainText()
-        )
+        result = self._store.update(self._current_id, self.title.text(), self.body.toPlainText())
         if result.get("state") == "ok":
             self.status.setText(self._saved_label())
             self._reload_list()

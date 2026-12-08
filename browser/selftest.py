@@ -353,12 +353,9 @@ check(
     "easylist engine parses + matches",
     _fs.rule_count == 1
     and _fs.exception_count == 1
-    and _fs.match(
-        "https://selftest.ads.example/a.js", "selftest.ads.example", RT_SCRIPT, ""
-    )
+    and _fs.match("https://selftest.ads.example/a.js", "selftest.ads.example", RT_SCRIPT, "")
     is not None
-    and _fs.match("https://selftest.ok.example/a.js", "selftest.ok.example", RT_SCRIPT, "")
-    is None,
+    and _fs.match("https://selftest.ok.example/a.js", "selftest.ok.example", RT_SCRIPT, "") is None,
 )
 
 
@@ -898,11 +895,7 @@ def _api_checks(port: int) -> None:
         note_id = int(add.get("id", 0) or 0)
         lst = get("/notes")
         payload = lst.get("notes", {})
-        mine = [
-            n
-            for n in payload.get("notes", [])
-            if n.get("title") == "selftest-note"
-        ]
+        mine = [n for n in payload.get("notes", []) if n.get("title") == "selftest-note"]
         hits = get("/notes?query=selftest-note").get("notes", {})
         found = [n for n in hits.get("notes", []) if n.get("title") == "selftest-note"]
         dele = post("/notes/delete", {"id": note_id})

@@ -169,7 +169,10 @@ class TestMatch:
         fs = _fs()
         hit = fs.match("https://fonts.example.org/f.woff2", "fonts.example.org", RT_IMAGE, "")
         assert hit is not None and "fonts.example.org" in hit.raw
-        assert fs.match("https://x.fonts.example.org/f", "x.fonts.example.org", RT_IMAGE, "") is not None
+        assert (
+            fs.match("https://x.fonts.example.org/f", "x.fonts.example.org", RT_IMAGE, "")
+            is not None
+        )
 
     def test_sibling_host_not_blocked(self):
         fs = _fs()
@@ -178,7 +181,9 @@ class TestMatch:
 
     def test_type_scoped_rule(self):
         fs = _fs()
-        assert fs.match("https://cdn.example.net/x.js", "cdn.example.net", RT_SCRIPT, "") is not None
+        assert (
+            fs.match("https://cdn.example.net/x.js", "cdn.example.net", RT_SCRIPT, "") is not None
+        )
         assert fs.match("https://cdn.example.net/x.png", "cdn.example.net", RT_IMAGE, "") is None
 
     def test_third_party_constraint(self):
@@ -196,11 +201,19 @@ class TestMatch:
     def test_domain_option(self):
         fs = _fs()
         fp = "sub.foo.com"
-        assert fs.match("https://page.example.com/p.js", "page.example.com", RT_SCRIPT, fp) is not None
+        assert (
+            fs.match("https://page.example.com/p.js", "page.example.com", RT_SCRIPT, fp) is not None
+        )
         # excluded subdomain
-        assert fs.match("https://page.example.com/p.js", "page.example.com", RT_SCRIPT, "bar.foo.com") is None
+        assert (
+            fs.match("https://page.example.com/p.js", "page.example.com", RT_SCRIPT, "bar.foo.com")
+            is None
+        )
         # not in include list
-        assert fs.match("https://page.example.com/p.js", "page.example.com", RT_SCRIPT, "other.com") is None
+        assert (
+            fs.match("https://page.example.com/p.js", "page.example.com", RT_SCRIPT, "other.com")
+            is None
+        )
 
     def test_substring_rule(self):
         fs = _fs()
@@ -217,7 +230,10 @@ class TestMatch:
         fs = _fs()
         assert fs.match("http://evil.example/x", "evil.example", RT_SCRIPT, "") is not None
         # not at URL start
-        assert fs.match("https://ok.example/?u=http://evil.example/", "ok.example", RT_SCRIPT, "") is None
+        assert (
+            fs.match("https://ok.example/?u=http://evil.example/", "ok.example", RT_SCRIPT, "")
+            is None
+        )
 
     def test_regex_rule_matches(self):
         fs = _fs()
@@ -269,7 +285,10 @@ class TestScale:
         t0 = time.perf_counter()
         for i in range(200):
             url = f"https://innocent{i % 50}.wikipedia.org/wiki/Page_{i}"
-            assert fs.match(url, f"innocent{i % 50}.wikipedia.org", RT_SUBFRAME, "wikipedia.org") is None
+            assert (
+                fs.match(url, f"innocent{i % 50}.wikipedia.org", RT_SUBFRAME, "wikipedia.org")
+                is None
+            )
         per_query_ms = (time.perf_counter() - t0) * 1000 / 200
         assert per_query_ms < 10, f"miss path too slow: {per_query_ms:.1f} ms/query"
 
@@ -405,9 +424,7 @@ class TestFilterLists:
 
     def test_update_installs_lists(self, monkeypatch):
         sample = "||ads.one^\n||ads.two^$script\n"
-        monkeypatch.setattr(
-            filter_lists, "_download", lambda entry: sample, raising=True
-        )
+        monkeypatch.setattr(filter_lists, "_download", lambda entry: sample, raising=True)
         result = filter_lists.update_lists(["easylist"])
         assert result["state"] == "ok"
         assert filter_lists.LISTS_DIR.joinpath("easylist.txt").exists()
@@ -432,7 +449,9 @@ class TestFilterLists:
         assert installed.exists()  # previous list untouched
 
     def test_zero_rule_download_rejected(self, monkeypatch):
-        monkeypatch.setattr(filter_lists, "_download", lambda entry: "! only comments\n", raising=True)
+        monkeypatch.setattr(
+            filter_lists, "_download", lambda entry: "! only comments\n", raising=True
+        )
         result = filter_lists.update_lists(["easylist"])
         assert result["state"] == "error"
         assert not filter_lists.LISTS_DIR.joinpath("easylist.txt").exists()

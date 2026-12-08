@@ -17,9 +17,13 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 from browser_core.pip import classify_media
 from PySide6.QtCore import QObject, Signal, Slot
+
+if TYPE_CHECKING:
+    from PySide6.QtWebChannel import QWebChannel
 
 
 class PipBridge(QObject):
@@ -65,8 +69,9 @@ class PipBridge(QObject):
 _bridge: PipBridge | None = None
 
 
-def install(channel: QObject, open_media: Callable[[dict], bool],
-            notify: Callable[[str], None]) -> bool:
+def install(
+    channel: QWebChannel, open_media: Callable[[dict], bool], notify: Callable[[str], None]
+) -> bool:
     global _bridge
     if _bridge is not None:
         return True

@@ -77,6 +77,7 @@ def _default_workspace_root() -> str:
 
 # ── policy ────────────────────────────────────────────────────────────
 
+
 class SandboxPolicy:
     """Persistent sandbox rules: mode, extra roots, network allow/deny."""
 
@@ -129,9 +130,7 @@ class SandboxPolicy:
     # -- roots -----------------------------------------------------------
     @property
     def roots(self) -> list[str]:
-        return [_default_workspace_root()] + [
-            str(r) for r in self._data.get("extra_roots", [])
-        ]
+        return [_default_workspace_root()] + [str(r) for r in self._data.get("extra_roots", [])]
 
     def add_root(self, root: str) -> None:
         root = str(Path(root).expanduser().resolve())
@@ -281,14 +280,12 @@ class SandboxPolicy:
         for host in _DOMAIN_RE.findall(str(command or "")):
             ok, reason = self.network_allowed(host)
             if not ok:
-                return False, (
-                    f"Sandbox network policy: command targets '{host}' — "
-                    f"{reason}"
-                )
+                return False, (f"Sandbox network policy: command targets '{host}' — {reason}")
         return True, ""
 
 
 # ── helpers (module-level: unit-testable without the policy) ───────────
+
 
 def _normcase(path: str | Path) -> str:
     try:
@@ -304,12 +301,39 @@ _ABS_PATH_RE = re.compile(
 )
 _DOMAIN_RE = re.compile(r"\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}\b", re.IGNORECASE)
 _NETWORK_INDICATORS = (
-    "curl", "wget", "invoke-webrequest", "invoke-restmethod", "iwr ", "irm ",
-    "https://", "http://", "requests.", "urllib", "aiohttp", "httpx",
-    "socket.connect", "test-netconnection", "resolve-dnsname", "ssh ",
-    "scp ", "sftp ", "ftp ", "git clone", "git pull", "git push", "git fetch",
-    "pip install", "pip download", "npm install", "yarn add", "pnpm add",
-    "nuget", "winget", "choco", "cargo install", "go get",
+    "curl",
+    "wget",
+    "invoke-webrequest",
+    "invoke-restmethod",
+    "iwr ",
+    "irm ",
+    "https://",
+    "http://",
+    "requests.",
+    "urllib",
+    "aiohttp",
+    "httpx",
+    "socket.connect",
+    "test-netconnection",
+    "resolve-dnsname",
+    "ssh ",
+    "scp ",
+    "sftp ",
+    "ftp ",
+    "git clone",
+    "git pull",
+    "git push",
+    "git fetch",
+    "pip install",
+    "pip download",
+    "npm install",
+    "yarn add",
+    "pnpm add",
+    "nuget",
+    "winget",
+    "choco",
+    "cargo install",
+    "go get",
 )
 
 
@@ -446,9 +470,7 @@ class SandboxHook(AgentPlugin):
             return None
 
         if name in _NETWORK_TOOLS:
-            target = str(
-                tool_args.get("url", "") or tool_args.get("query", "") or ""
-            )
+            target = str(tool_args.get("url", "") or tool_args.get("query", "") or "")
             ok, reason = policy.network_allowed(target)
             if not ok:
                 return _refusal(tool_args, reason)

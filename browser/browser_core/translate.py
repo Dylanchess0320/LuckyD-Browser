@@ -78,11 +78,26 @@ _SCRIPT_RANGES: tuple[tuple[int, int, str], ...] = (
 
 #: Display names for the codes this module can offer/detect.
 LANGUAGE_NAMES: dict[str, str] = {
-    "ar": "Arabic", "hy": "Armenian", "zh": "Chinese", "en": "English",
-    "fr": "French", "ka": "Georgian", "de": "German", "el": "Greek",
-    "he": "Hebrew", "hi": "Hindi", "it": "Italian", "ja": "Japanese",
-    "ko": "Korean", "pt": "Portuguese", "ru": "Russian", "es": "Spanish",
-    "th": "Thai", "tr": "Turkish", "uk": "Ukrainian", "vi": "Vietnamese",
+    "ar": "Arabic",
+    "hy": "Armenian",
+    "zh": "Chinese",
+    "en": "English",
+    "fr": "French",
+    "ka": "Georgian",
+    "de": "German",
+    "el": "Greek",
+    "he": "Hebrew",
+    "hi": "Hindi",
+    "it": "Italian",
+    "ja": "Japanese",
+    "ko": "Korean",
+    "pt": "Portuguese",
+    "ru": "Russian",
+    "es": "Spanish",
+    "th": "Thai",
+    "tr": "Turkish",
+    "uk": "Ukrainian",
+    "vi": "Vietnamese",
 }
 
 _TAG_RE = re.compile(r"^([a-z]{2,3})(?:[-_][A-Za-z0-9]{2,8})?$")
@@ -166,6 +181,7 @@ def should_offer(
 
 # ── batching + response mapping ──────────────────────────────────────
 
+
 def chunk_texts(texts: list[str], max_chars: int = MAX_BATCH_CHARS) -> list[list[int]]:
     """Group indices into batches whose source chars fit one request."""
     batches: list[list[int]] = []
@@ -211,6 +227,7 @@ def map_segments(segments: list, texts: list[str]) -> list[str] | None:
 
 # ── endpoint access ──────────────────────────────────────────────────
 
+
 def _fetch(url: str, timeout: float) -> list:
     """One GET to the free endpoint; returns the parsed JSON array."""
     request = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
@@ -234,23 +251,25 @@ def _call_fetch(fetch, url: str, timeout: float) -> list:
     except urllib.error.HTTPError as exc:
         if exc.code in (429, 503):
             raise TranslateError(
-                "The free translation service is rate-limiting us — try again "
-                "in a minute.", "rate-limit") from exc
-        raise TranslateError(
-            f"The translation service returned HTTP {exc.code}.", "http") from exc
+                "The free translation service is rate-limiting us — try again in a minute.",
+                "rate-limit",
+            ) from exc
+        raise TranslateError(f"The translation service returned HTTP {exc.code}.", "http") from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise TranslateError(
-            "Couldn't reach the translation service — check your connection.",
-            "offline") from exc
+            "Couldn't reach the translation service — check your connection.", "offline"
+        ) from exc
     except (ValueError, UnicodeDecodeError) as exc:
         raise TranslateError(
-            "The translation service returned an unreadable response.", "parse") from exc
+            "The translation service returned an unreadable response.", "parse"
+        ) from exc
 
 
 def _request_url(texts: list[str], target: str, source: str) -> str:
     query = "\n".join(_clean_for_batch(t) for t in texts)
     params = urllib.parse.urlencode(
-        {"client": "gtx", "sl": source or "auto", "tl": target, "dt": "t", "q": query})
+        {"client": "gtx", "sl": source or "auto", "tl": target, "dt": "t", "q": query}
+    )
     return f"{ENDPOINT}?{params}"
 
 
@@ -281,6 +300,7 @@ def translate_batch(
 
 
 # ── page-level orchestration ──────────────────────────────────────────
+
 
 class TranslationCache:
     """Thread-safe bounded LRU keyed by (target, source, text)."""
@@ -341,7 +361,8 @@ def translate_texts(
     for batch in chunk_texts([clean[i] for i in pending], max_chars):
         indices = [pending[i] for i in batch]
         translated = translate_batch(
-            [clean[i] for i in indices], target, source, timeout=timeout, fetch=fetch)
+            [clean[i] for i in indices], target, source, timeout=timeout, fetch=fetch
+        )
         if len(translated) != len(indices):
             raise TranslateError("Unexpected translation response shape.", "parse")
         for local_idx, value in enumerate(translated):

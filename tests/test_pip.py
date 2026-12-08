@@ -47,8 +47,7 @@ def test_youtube_watch_maps_to_embed():
     d = classify_media("blob:https://www.youtube.com/uuid", page, 42.0)
     assert d["kind"] == "embed"
     assert d["url"] == (
-        "https://www.youtube.com/embed/dQw4w9WgXcQ"
-        "?autoplay=1&mute=1&start=42&modestbranding=1"
+        "https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1&mute=1&start=42&modestbranding=1"
     )
     # The embed id must come from the page URL, never the blob src.
     assert "blob" not in d["url"]
@@ -110,9 +109,7 @@ def test_embed_html_escapes_and_framing():
 
 
 def test_pip_userscript_exists():
-    path = (
-        _REPO_ROOT / "browser" / "assets" / "userscripts" / "pip-offer.user.js"
-    )
+    path = _REPO_ROOT / "browser" / "assets" / "userscripts" / "pip-offer.user.js"
     text = path.read_text(encoding="utf-8")
     assert "==UserScript==" in text
     assert "__luckydPopOutNow" in text

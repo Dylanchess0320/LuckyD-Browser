@@ -179,7 +179,9 @@ class TestCostTracker:
         from llm import CostTracker
 
         t = CostTracker()
-        t.add_usage({"prompt_tokens": 1_000_000, "completion_tokens": 500_000}, "opencode-go-glm/glm-5.3")
+        t.add_usage(
+            {"prompt_tokens": 1_000_000, "completion_tokens": 500_000}, "opencode-go-glm/glm-5.3"
+        )
         assert t.total_cost == pytest.approx(1.40 + 2.20)
         # exact-id entries still win over the basename fallback
         t2 = CostTracker()

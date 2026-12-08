@@ -147,9 +147,7 @@ class TestAgentDeferredLoading:
             {"role": "system", "content": "s"},
             {"role": "user", "content": "commit the fix"},
         ]
-        result = await ag._execute_tool(
-            "load_tools", {"names": ["gitcommit"], "_id": "c1"}
-        )
+        result = await ag._execute_tool("load_tools", {"names": ["gitcommit"], "_id": "c1"})
         assert "gitcommit" in result["content"]
         assert "gitcommit" in ag._loaded_tools
         selected = ag._select_tool_names(["read", "load_tools", "gitcommit"])

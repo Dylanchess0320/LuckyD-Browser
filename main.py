@@ -1760,7 +1760,13 @@ async def handle_command(agent: CodingAgent, cmd: str) -> bool:
     elif cmd in ("doctor", "mesh-doctor"):
         _cli_doctor([])
 
-    elif cmd == "undo" or cmd.startswith("undo ") or cmd == "checkpoints" or cmd == "checkpoint" or cmd.startswith("checkpoint "):
+    elif (
+        cmd == "undo"
+        or cmd.startswith("undo ")
+        or cmd == "checkpoints"
+        or cmd == "checkpoint"
+        or cmd.startswith("checkpoint ")
+    ):
         # ── Checkpoints / rewind (code-depth round: undo_to, diff and the
         # listing were manager features with NO command to reach them).
         #   /undo            undo the last file change
@@ -1772,7 +1778,9 @@ async def handle_command(agent: CodingAgent, cmd: str) -> bool:
         cm = get_checkpoint_manager()
         parts = cmd.split()
 
-        if parts[0] == "checkpoints" or (parts[0] == "checkpoint" and (len(parts) == 1 or parts[1] == "list")):
+        if parts[0] == "checkpoints" or (
+            parts[0] == "checkpoint" and (len(parts) == 1 or parts[1] == "list")
+        ):
             rows = cm.list_checkpoints()
             if not rows:
                 ui.info("No checkpoints this session — every agent Write/Edit records one.")
@@ -1795,7 +1803,9 @@ async def handle_command(agent: CodingAgent, cmd: str) -> bool:
                 text = diff.diff_text or "(no textual changes)"
                 if len(text) > 4000:
                     text = text[:4000] + "\n… [diff truncated]"
-                ui.markdown(f"**{diff.file_path}** ({diff.additions}+ / {diff.deletions}-)\n```diff\n{text}\n```")
+                ui.markdown(
+                    f"**{diff.file_path}** ({diff.additions}+ / {diff.deletions}-)\n```diff\n{text}\n```"
+                )
 
         elif len(parts) == 1:
             diff = cm.undo_last()
@@ -1816,7 +1826,9 @@ async def handle_command(agent: CodingAgent, cmd: str) -> bool:
                     f"— its own edit stays ({total_adds}+ / {total_dels}-)"
                 )
             else:
-                ui.warn(f"No rewind happened — checkpoint '{parts[1]}' not found (see /checkpoints)")
+                ui.warn(
+                    f"No rewind happened — checkpoint '{parts[1]}' not found (see /checkpoints)"
+                )
 
     elif cmd == "sessions":
         sessions = get_session_store().list(limit=10)

@@ -199,7 +199,16 @@ class TestCaseInsensitivePermissions:
         # Secrets/SQLite/CSV are REQUIRES_APPROVAL in the table but live in
         # the "system" scope whose DEFAULT policy is allow — the table
         # must win over a default, or they execute with no approval.
-        for name in ("Secrets", "secrets", "SQLite", "sqlite", "CSV", "csv", "Graphify", "LspRename"):
+        for name in (
+            "Secrets",
+            "secrets",
+            "SQLite",
+            "sqlite",
+            "CSV",
+            "csv",
+            "Graphify",
+            "LspRename",
+        ):
             decision, reason = hook.evaluate_policy(name, {}, ctx)
             assert decision == "needs_approval", (name, decision, reason)
 

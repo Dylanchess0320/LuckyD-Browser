@@ -45,9 +45,16 @@ def repo(tmp_path: Path) -> Path:
     subprocess.run(["git", "config", "user.name", "t"], cwd=str(repo), check=True)
     subprocess.run(["git", "add", "."], cwd=str(repo), check=True)
     subprocess.run(
-        ["git", "commit", "-q", "-m", "init"], cwd=str(repo), check=True,
-        env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@e.com",
-             "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@e.com"},
+        ["git", "commit", "-q", "-m", "init"],
+        cwd=str(repo),
+        check=True,
+        env={
+            **os.environ,
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@e.com",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@e.com",
+        },
     )
     return repo
 
@@ -122,17 +129,17 @@ def test_clean_success_removes_worktree(tool, repo: Path):
 
 
 def test_keep_flag_and_custom_branch(tool, repo: Path):
-    result = _run(
-        tool, "inspect", branch="my/branch-1", keep=True, runner=_runner_clean("ok")
-    )
+    result = _run(tool, "inspect", branch="my/branch-1", keep=True, runner=_runner_clean("ok"))
     assert not result.error
     assert result.metadata["kept"] is True
     assert result.metadata["branch"] == "my/branch-1"
     import subprocess
 
     branches = subprocess.run(
-        ["git", "branch", "--list", "my/branch-1"], cwd=str(repo),
-        capture_output=True, text=True,
+        ["git", "branch", "--list", "my/branch-1"],
+        cwd=str(repo),
+        capture_output=True,
+        text=True,
     ).stdout.strip()
     assert branches  # the branch survives for later merge/review
 

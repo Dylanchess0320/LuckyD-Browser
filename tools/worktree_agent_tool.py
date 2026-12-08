@@ -61,9 +61,7 @@ def _branch_name(raw: str, fallback: str) -> str:
 
 
 def _run_git(args: list[str], cwd: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["git", *args], cwd=cwd, capture_output=True, text=True, timeout=60
-    )
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=60)
 
 
 class WorktreeAgentTool(ToolBase):
@@ -104,9 +102,7 @@ class WorktreeAgentTool(ToolBase):
         target = _WORKTREE_ROOT / name
         if target.exists():
             raise RuntimeError(f"worktree dir already exists: {target}")
-        result = _run_git(
-            ["worktree", "add", str(target), "-b", branch], cwd=repo
-        )
+        result = _run_git(["worktree", "add", str(target), "-b", branch], cwd=repo)
         if result.returncode != 0:
             raise RuntimeError(
                 f"git worktree add failed: {(result.stderr or result.stdout).strip()[:300]}"
@@ -115,9 +111,7 @@ class WorktreeAgentTool(ToolBase):
 
     def remove_worktree(self, repo: str, path: Path, branch: str) -> bool:
         """Remove a CLEAN worktree (+ its branch). False when it must stay."""
-        result = _run_git(
-            ["worktree", "remove", "--force", str(path)], cwd=repo
-        )
+        result = _run_git(["worktree", "remove", "--force", str(path)], cwd=repo)
         if result.returncode != 0:
             return False  # dirty or busy — keep it, never destroy work
         _run_git(["branch", "-D", branch], cwd=repo)
@@ -223,9 +217,7 @@ class WorktreeAgentTool(ToolBase):
             return ToolOutput(text="Error: task is required", error=True)
         probe = _run_git(["rev-parse", "--is-inside-work-tree"], cwd=repo)
         if probe.returncode != 0:
-            return ToolOutput(
-                text="Error: WorktreeAgent needs a git repo (none found)", error=True
-            )
+            return ToolOutput(text="Error: WorktreeAgent needs a git repo (none found)", error=True)
 
         name = f"{time.strftime('%Y%m%d-%H%M%S')}-{_slug(task)}"
         branch = _branch_name(branch or "", f"agent/{name}")

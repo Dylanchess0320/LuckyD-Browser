@@ -35,7 +35,9 @@ def manager(tmp_path: Path) -> DetachedRunManager:
     return DetachedRunManager(
         state_path=tmp_path / "runs.json",
         cmd_builder=lambda prompt, max_turns: [
-            sys.executable, "-c", prompt,
+            sys.executable,
+            "-c",
+            prompt,
         ],
     )
 
@@ -74,9 +76,7 @@ def test_failed_run_is_honest(manager: DetachedRunManager):
 
 def test_incremental_log_reconnect(manager: DetachedRunManager):
     """The /runs page reconnect pattern: ask for chars since N."""
-    submitted = manager.submit(
-        "print('line one'); print('line two')", name="stream"
-    )
+    submitted = manager.submit("print('line one'); print('line two')", name="stream")
     run_id = submitted["id"]
     _await_status(manager, run_id, {"done", "failed"})
     first = manager.log_tail(run_id, since_chars=0)
@@ -93,9 +93,7 @@ def test_incremental_log_reconnect(manager: DetachedRunManager):
 
 def test_cancel_kills_the_whole_tree(manager: DetachedRunManager):
     submitted = manager.submit(
-        "import time\n"
-        "print('child alive', flush=True)\n"
-        "while True: time.sleep(0.2)",
+        "import time\nprint('child alive', flush=True)\nwhile True: time.sleep(0.2)",
         name="stuck",
     )
     run_id = submitted["id"]
@@ -116,9 +114,7 @@ def test_cancel_kills_the_whole_tree(manager: DetachedRunManager):
 
 def test_persistence_and_honest_abandoned(tmp_path: Path):
     state = tmp_path / "runs.json"
-    first = DetachedRunManager(
-        state_path=state, cmd_builder=lambda p, m: [sys.executable, "-c", p]
-    )
+    first = DetachedRunManager(state_path=state, cmd_builder=lambda p, m: [sys.executable, "-c", p])
     # A child that is STILL RUNNING when its owning "browser process"
     # goes away (we simply never poll it again — its state on disk says
     # running, exactly as a crash/shutdown would leave it).
