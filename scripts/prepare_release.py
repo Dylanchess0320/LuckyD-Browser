@@ -10,13 +10,17 @@ This rewrites, in one pass:
   - browser/version_info.txt              (Windows filevers/prodvers + strings)
   - browser/installer/LuckyDBrowser.iss   (AppVersion, VersionInfo*, OutputBaseFilename)
   - browser/browser_core/ai_bridge.py     (User-Agent LuckyDBrowser/M.m)
+  - core/llm_client.py,
+    features/deep_research/models/openai_compat.py
+                                            (User-Agent LuckyD-Code/M.m)
   - main.py, ui.py, acp_server.py,
     browser/browser_core/terminal_server.py (vX.Y.Z display strings)
   - apps/luckyd-ui/src/views/Agents.tsx (HQ agent-tab labels)
     (browser/browser_core/terminal_page.py derives it from __version__ live)
   - tests/test_security_40.py             (version assertions + stale guards)
   - tests/test_cov_ai_bridge.py,
-    tests/test_cov_terminal_server.py   (version assertions)
+    tests/test_cov_terminal_server.py,
+    tests/test_opencode_go.py           (version assertions)
   - docs/docs/index.md, docs/docs/release-notes.md (download links + "New in")
   - README.md                             ("What's new" section)
   - CHANGELOG.md                          (new section under [Unreleased])
@@ -40,7 +44,11 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def read_version() -> str:
-    m = re.search(r'^version = "([^"]+)"', (ROOT / "pyproject.toml").read_text(), re.M)
+    m = re.search(
+        r'^version = "([^"]+)"',
+        (ROOT / "pyproject.toml").read_text(encoding="utf-8"),
+        re.M,
+    )
     if not m:
         sys.exit("could not find version in pyproject.toml")
     return m.group(1)
@@ -75,6 +83,10 @@ def wrap_banner(version: str, headline: str) -> str:
 
 
 def main() -> None:
+    # The release notes contain emoji; don't crash after writing files just
+    # because the console code page cannot encode the progress output.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
     ap = argparse.ArgumentParser()
     ap.add_argument("version", help="new version, e.g. 10.6.0")
     ap.add_argument("--whats-new", required=True, help="one-line headline for README/WHATS_NEW")
@@ -132,6 +144,14 @@ def main() -> None:
     plan_sub(
         "browser/browser_core/ai_bridge.py", f"LuckyDBrowser/{old_mm}", f"LuckyDBrowser/{new_mm}"
     )
+    # The CLI and Deep Research identify as LuckyD-Code; keep the OpenCode Go
+    # client version in lockstep with the browser's major.minor.
+    plan_sub("core/llm_client.py", f"LuckyD-Code/{old_mm}", f"LuckyD-Code/{new_mm}")
+    plan_sub(
+        "features/deep_research/models/openai_compat.py",
+        f"LuckyD-Code/{old_mm}",
+        f"LuckyD-Code/{new_mm}",
+    )
     # Standalone fallbacks (used when browser.__version__ cannot be imported).
     plan_sub(
         "browser/browser_core/terminal_page.py",
@@ -140,11 +160,13 @@ def main() -> None:
     )
     plan_sub("web_server.py", f'_HARNESS_VERSION = "{old}"', f'_HARNESS_VERSION = "{new}"')
     for f in ("main.py", "ui.py", "acp_server.py"):
-        plan_sub_re(f, r"v10\.9\.[34]", f"v{new}")
+        plan_sub(f, f"v{old}", f"v{new}")
     plan_sub("browser/browser_core/terminal_server.py", f"v{old}", f"v{new}")
     # HQ dashboard agent-tab labels ("Agent 1 (v10.6.1)"). terminal_page.py
-    # needs no entry: it derives the version from browser.__version__ at runtime.
-    plan_sub_re("apps/luckyd-ui/src/views/Agents.tsx", r"\(v10\.9\.[34]\)", f"(v{new})")
+    # derives it from browser.__version__ at runtime; its standalone fallback
+    # is updated above.
+    plan_sub("apps/luckyd-ui/src/views/Agents.tsx", f"(v{old})", f"(v{new})")
+    plan_sub("static/index.html", f"v{old}", f"v{new}")
 
     t = "tests/test_security_40.py"
     plan_sub(t, f'browser.__version__ == "{old}"', f'browser.__version__ == "{new}"')
@@ -172,6 +194,8 @@ def main() -> None:
     plan_sub(
         "tests/test_cov_ai_bridge.py", f'"LuckyDBrowser/{old_mm}"', f'"LuckyDBrowser/{new_mm}"'
     )
+    plan_sub("tests/test_opencode_go.py", f'"LuckyDBrowser/{old_mm}"', f'"LuckyDBrowser/{new_mm}"')
+    plan_sub("tests/test_opencode_go.py", f'"LuckyD-Code/{old_mm}"', f'"LuckyD-Code/{new_mm}"')
     plan_sub(
         "tests/test_cov_terminal_server.py",
         f"LUCKYD_AGENT_VERSION=v{old}",
@@ -187,8 +211,8 @@ def main() -> None:
     if args.docs_title and args.docs_body:
         plan_sub_re(
             idx,
-            r"## New in \d+\.\d+\.\d+",
-            f"## New in {new} — {args.docs_title}\n\n{args.docs_body}\n\n\\g<0>",
+            rf"(?s)## New in {re.escape(old)} - .*?(?=\n## New in )",
+            f"## New in {new} - {args.docs_title}\n\n{args.docs_body}\n\n",
             1,
         )
         dl = f"https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v{new}"
@@ -206,12 +230,9 @@ def main() -> None:
             f"\n{bullets}\n"
             f"On top of everything from {old} below.\n\n"
         )
-        plan_sub(
-            "docs/docs/release-notes.md",
-            "# LuckyD Browser — Release Notes\n\n",
-            "# LuckyD Browser — Release Notes\n\n" + section,
-            1,
-        )
+        rn = "docs/docs/release-notes.md"
+        rn_header = (ROOT / rn).read_text(encoding="utf-8").splitlines()[0] + "\n\n"
+        plan_sub(rn, rn_header, rn_header + section, 1)
 
     # Install guides: exe names + download URLs must track the release.
     plan_sub(
@@ -227,22 +248,35 @@ def main() -> None:
             f"/releases/download/v{old}/",
             f"/releases/download/v{new}/",
         )
-    plan_sub_re(
+    plan_sub(
         "README-LuckyD-Browser.md",
-        r"LuckyDBrowserSetup-10\.9\.[34]\.exe",
+        f"LuckyDBrowserSetup-{old}.exe",
         f"LuckyDBrowserSetup-{new}.exe",
     )
 
-    # README "What's new" section — skip if the new version is already documented.
+    # README: update every current-release reference, then replace the whole
+    # "What's new" section (the old one only matched when it was a bold line,
+    # which the current heading-based layout is not).
     readme = ROOT / "README.md"
-    if f"**v{new}**" not in readme.read_text(encoding="utf-8"):
-        plan_sub_re(
-            "README.md",
-            r"\*\*v" + re.escape(old) + r"\*\* — .*?(?=\n\n)",
-            f"**v{new}** — {headline}",
-        )
-    else:
-        print(f"  README.md: **v{new}** already documented, skipping")
+    readme_text = readme.read_text(encoding="utf-8")
+    plan_sub("README.md", old, new)
+    section_match = re.search(
+        rf"(?s)## 🆕 What's new in {re.escape(new)}.*?(?=\n---\n)",
+        readme_text.replace(old, new),
+    )
+    if not section_match:
+        sys.exit("README.md What's new section not found -- aborting (no files modified)")
+    readme_bullets = ""
+    if args.notes_file:
+        raw = (ROOT / args.notes_file).read_text(encoding="utf-8")
+        lines = [ln for ln in raw.splitlines() if not ln.lstrip().startswith("###")]
+        readme_bullets = "\n".join(lines).strip()
+    new_readme_section = (
+        f"## 🆕 What's new in {new}\n\n**{headline}**\n\n{readme_bullets}\n\n"
+        "Older changes: [full changelog](CHANGELOG.md) · "
+        "[all releases](https://github.com/Dylanchess0320/LuckyD-Browser/releases).\n"
+    )
+    plan_sub("README.md", section_match.group(0), new_readme_section)
 
     # CHANGELOG entry
     cl = ROOT / "CHANGELOG.md"

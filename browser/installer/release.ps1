@@ -1,5 +1,5 @@
 # LuckyD Browser -- one-command release: bump version, build, install locally,
-# publish to GitHub Releases, and make sure existing installs auto-update.
+# and publish to GitHub Releases.
 #
 #   powershell -NoProfile -ExecutionPolicy RemoteSigned -File browser\installer\release.ps1
 #
@@ -21,9 +21,10 @@
 #      older LuckyDBrowserSetup-*.exe there first so there is only ever
 #      ONE installer on the Desktop and it is unambiguously the latest.
 #   5. Commits the version bump, tags it vX.Y.Z, and pushes both to GitHub.
-#   6. Publishes a GitHub Release for that tag with the installer .exe
-#      attached as a release asset. (The in-app auto-updater is retired:
-#      users update from the releases page via Help > Check for Updates.)
+#   6. Publishes a GitHub Release for that tag with the installer .exe and
+#      portable .zip attached as release assets. (The in-app auto-updater is
+#      retired: users update from the releases page via Help > Check for
+#      Updates.)
 
 param(
     [ValidateSet('major', 'minor', 'patch')]
@@ -111,11 +112,18 @@ $builtInstaller = Get-ChildItem (Join-Path $installerDir "output\LuckyDBrowserSe
 if (-not $builtInstaller) { throw "Expected output\LuckyDBrowserSetup-$new.exe was not produced" }
 Write-Ok "$($builtInstaller.Name)  ($('{0:N1}' -f ($builtInstaller.Length / 1MB)) MB)"
 
-# Archive older installer builds so output\ doesn't accumulate clutter.
+$builtPortable = Join-Path $installerDir "output\LuckyDBrowser-Portable-$new.zip"
+if (-not (Test-Path $builtPortable)) { throw "Expected output\LuckyDBrowser-Portable-$new.zip was not produced" }
+Write-Ok ("LuckyDBrowser-Portable-$new.zip  ({0:N1} MB)" -f ((Get-Item $builtPortable).Length / 1MB))
+
+# Archive older installer/portable builds so output\ doesn't accumulate clutter.
 $oldBuildsDir = Join-Path $installerDir 'output\old_builds'
 New-Item -ItemType Directory -Path $oldBuildsDir -Force | Out-Null
 Get-ChildItem (Join-Path $installerDir 'output\*.exe') |
     Where-Object { $_.Name -ne $builtInstaller.Name } |
+    ForEach-Object { Move-Item $_.FullName (Join-Path $oldBuildsDir $_.Name) -Force }
+Get-ChildItem (Join-Path $installerDir 'output\*.zip') |
+    Where-Object { $_.FullName -ne $builtPortable } |
     ForEach-Object { Move-Item $_.FullName (Join-Path $oldBuildsDir $_.Name) -Force }
 
 # ---- 4. Put the one, unambiguous, up-to-date installer on the Desktop -----
@@ -152,27 +160,28 @@ try {
     Pop-Location
 }
 
-# ---- 6. Publish the GitHub Release with the installer attached ------------
+# ---- 6. Publish the GitHub Release with the installer + portable attached --
 Write-Step 'Publishing GitHub Release'
 
 $gh = Get-Command gh -ErrorAction SilentlyContinue
 if (-not $gh) {
     Write-Warn2 'GitHub CLI (gh) is not installed -- cannot publish automatically.'
     Write-Warn2 'Install it (winget install --id GitHub.cli) then run:'
-    Write-Warn2 "  gh release create $tag `"$($builtInstaller.FullName)`" --repo $ghRepo --title `"LuckyD Browser $new`" --generate-notes"
+    Write-Warn2 "  gh release create $tag `"$($builtInstaller.FullName)`" `"$builtPortable`" --repo $ghRepo --title `"LuckyD Browser $new`" --generate-notes"
     exit 1
 }
 
 $ghAuth = & gh auth status 2>&1
 if ($LASTEXITCODE -ne 0) {
     Write-Warn2 'GitHub CLI is not authenticated. Run: gh auth login'
-    Write-Warn2 "Then re-run: gh release create $tag `"$($builtInstaller.FullName)`" --repo $ghRepo --title `"LuckyD Browser $new`" --generate-notes"
+    Write-Warn2 "Then re-run: gh release create $tag `"$($builtInstaller.FullName)`" `"$builtPortable`" --repo $ghRepo --title `"LuckyD Browser $new`" --generate-notes"
     exit 1
 }
 
 $ghArgs = @(
     'release', 'create', $tag,
     $builtInstaller.FullName,
+    $builtPortable,
     '--repo', $ghRepo,
     '--title', "LuckyD Browser $new"
 )
@@ -187,6 +196,7 @@ Write-Host ""
 Write-Host "=================================================================" -ForegroundColor Green
 Write-Host " LuckyD Browser $new is live." -ForegroundColor Green
 Write-Host " Desktop installer : Desktop\$($builtInstaller.Name)" -ForegroundColor Green
+Write-Host " Portable ZIP      : $builtPortable" -ForegroundColor Green
 Write-Host " GitHub release    : $releaseUrl" -ForegroundColor Green
 Write-Host " Users update from the GitHub releases page" -ForegroundColor Green
 Write-Host " (Help > Check for Updates opens it)." -ForegroundColor Green
