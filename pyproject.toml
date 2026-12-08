@@ -219,6 +219,18 @@ module = [
 follow_imports = "skip"
 ignore_missing_imports = true
 
+# CI's quality environment intentionally installs no GUI stack, so PySide6's
+# ``Slot`` is Any there and strict mypy reports its use as an untyped
+# decorator. These are the only modules that use @Slot; the decorators are
+# typed when PySide6 is installed (local release builds).
+[[tool.mypy.overrides]]
+module = [
+    "browser.browser_core.autofill",
+    "browser.browser_core.pip_bridge",
+    "browser.browser_core.translate_bridge",
+]
+disable_error_code = ["untyped-decorator"]
+
 # Tools declare explicit execute() signatures over ToolBase.execute(**kwargs):
 # deliberate design, not a bug. Silence only the override check for tools.
 [[tool.mypy.overrides]]
