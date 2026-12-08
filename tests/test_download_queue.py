@@ -94,6 +94,17 @@ class TestPersistedQueue:
         dock._clear_completed()
         assert store.download_history() == []
 
+    def test_session_only_dock_leaves_persistent_history_untouched(self, tmp_path):
+        """Incognito constructs the dock with storage=None."""
+        store = Storage(tmp_path / "browser.db")
+        store.record_download("https://example.com/normal.zip", "normal.zip", "completed")
+        dock = _dock(tmp_path, storage=None)
+        dock.handle_download(_download())
+        dock._on_state(dock._downloads[7], MagicMock(), _states().DownloadCompleted)
+        dock._clear_completed()
+        rows = store.download_history()
+        assert [row[:2] for row in rows] == [("https://example.com/normal.zip", "normal.zip")]
+
 
 class TestRetry:
     def test_interrupt_offers_retry_and_reruns_url(self, tmp_path):
