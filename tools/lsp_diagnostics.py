@@ -80,6 +80,11 @@ async def _run(args: list[str], cwd: str) -> tuple[int, str]:
     proc = await asyncio.create_subprocess_exec(
         *args,
         cwd=cwd,
+        # Never inherit the caller's stdin. When this runs inside the LSP
+        # server, stdin is the open JSON-RPC pipe; a child that touches
+        # stdin would block forever waiting for protocol bytes and the
+        # diagnostics notification would never be published.
+        stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
     )

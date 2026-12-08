@@ -3,6 +3,9 @@
 
 pytest>=8.0,<10.0
 pytest-asyncio>=0.23,<2.0
+# LSP hover/definition tests drive the real server; jedi is its navigation
+# engine, so install it in dev/CI even though it is optional at runtime.
+jedi>=0.19,<1.0
 pytest-cov>=7.0,<8.0
 pytest-xdist>=3.5,<4.0
 pytest-timeout>=2.3,<3.0

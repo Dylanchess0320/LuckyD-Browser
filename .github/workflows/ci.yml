@@ -99,7 +99,7 @@ jobs:
   test:
     name: "Tests (Python ${{ matrix.python-version }})"
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     needs: [quality]
     strategy:
       fail-fast: false

@@ -231,7 +231,13 @@ def map_segments(segments: list, texts: list[str]) -> list[str] | None:
 def _fetch(url: str, timeout: float) -> list:
     """One GET to the free endpoint; returns the parsed JSON array."""
     request = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    # Defense in depth: _request_url only ever builds this fixed HTTPS
+    # endpoint, but reject anything else before handing it to urlopen.
+    if urllib.parse.urlsplit(url).scheme != "https" or not url.startswith(ENDPOINT + "?"):
+        raise TranslateError("Refusing a non-HTTPS translation request.", "offline")
+    # Bandit B310 flags urlopen on any dynamic string; the scheme/host check
+    # above makes file: and custom schemes impossible.
+    with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310
         data = json.loads(response.read().decode("utf-8"))
     if not isinstance(data, list) or not data or not isinstance(data[0], list):
         raise TranslateError("Unexpected translation response shape.", "parse")
