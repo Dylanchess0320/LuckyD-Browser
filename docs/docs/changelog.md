@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [11.0.0] - 2026-12-07
+
+Browser security release: per-tab autofill isolation, atomic password edits, incognito isolation.
+
+The security and correctness release: credentials, passwords, and private sessions are now isolated by construction.
+
+- **Per-tab autofill isolation** - every page gets its own QWebChannel and autofill bridge bound to that page's URL. A background or malicious tab can no longer impersonate the active tab and ask for another site's credentials.
+- **Full-origin credential matching** - logins require the exact scheme, host, and effective port, so an HTTPS password is never offered to an HTTP page and one loopback port cannot read another port's logins.
+- **Atomic password edits** - updating a saved login encrypts the replacement first, then performs delete + insert in one SQLite transaction. A failed encryption or insert rolls back completely and the original password survives.
+- **Incognito isolation** - incognito windows no longer write browsing history, download history, or site-permission choices into the shared persistent stores.
+- **Imports include WAL rows** - Chrome, Edge, and Brave history and saved-login imports now use SQLite's backup API, so recent rows still in the `-wal` file are included even while the source browser runs.
+- **Clear Cookies keeps built-in pages signed in** - clearing cookies now reseeds the local HttpOnly dashboard and terminal session cookies immediately.
+- **Workspaces tolerate corrupt numbers** - malformed `current` or `updated_at` values in `workspaces.json` are sanitized on load instead of blocking startup.
+- **Goal budget hard stop** - once a LuckyD Code token budget is exhausted, no further tool calls execute, pending calls receive valid provider tool results, and background memory extraction does not spend more tokens.
+- **Effort dial reaches reasoning requests** - the configured effort level now flows into provider reasoning payloads.
+- **CLI discoverability** - `/help` and `--help` now surface goal budgets, checkpoints, autocommit, sandbox, verify, doctor, contributor, and key workflows.
+- **Agent Mesh on Windows** - npm `.cmd` launchers (`cline`, `mcode`, `mmx`, and friends) now start through `cmd.exe /d /s /c` with correct quoting for paths containing spaces.
+- **Verification** - full pytest suite: 4,057 passed, 30 skipped, zero failed; browser selftest: 135/135 live checks; live two-tab autofill proof passed, including a second port receiving neither its request result nor the bank tab's broadcast.
+
 ## [10.9.9] - 2026-12-07
 
 The LuckyD Code depth release.

@@ -196,6 +196,42 @@ class TestPasswordManager:
         kept = manager.find_for_url("https://new.com")
         assert kept and kept[0]["password"] == "hunter2"
 
+    def test_failed_replacement_rolls_back_and_preserves_original(self, manager):
+        """A committed delete followed by a failed insert loses passwords."""
+        if not IS_WINDOWS:
+            pytest.skip("DPAPI storage is Windows-only")
+        manager.add("https://old.com", "alice", "hunter2")
+        conn = sqlite3.connect(str(manager._storage.db_path))
+        try:
+            conn.execute(
+                """
+                CREATE TRIGGER reject_replacement
+                BEFORE INSERT ON logins
+                WHEN NEW.origin_url = 'https://new.com'
+                BEGIN
+                    SELECT RAISE(ABORT, 'forced replacement failure');
+                END;
+                """
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        result = manager.update(
+            "https://old.com",
+            "alice",
+            new_origin_url="new.com",
+            new_username="alicia",
+            new_password="new-secret",
+        )
+        assert result["state"] == "error"
+        assert "forced replacement failure" in str(result["error"])
+        original = manager.find_for_url("https://old.com")
+        assert len(original) == 1
+        assert original[0]["username"] == "alice"
+        assert original[0]["password"] == "hunter2"
+        assert manager.find_for_url("https://new.com") == []
+
     def test_update_missing_login(self, manager):
         assert manager.update("https://nope.com", "ghost", new_password="x")["state"] == "error"
 
@@ -348,6 +384,118 @@ class TestAutofillBridge:
 
     def test_new_token_random(self):
         assert new_token() != new_token()
+
+    def test_autofill_requires_full_origin_not_only_host(self):
+        logins = [{"origin_url": "https://example.com", "username": "alice", "password": "pw"}]
+        for url in ("http://example.com/login", "https://example.com:8443/login"):
+            br = self._bridge(logins, lambda url=url: url)
+            emitted = []
+            br.loginsReady.connect(lambda _token, payload, out=emitted: out.append(payload))
+            br.requestLogins("example.com", "tok-cross-origin")
+            assert json.loads(emitted[0]) == []
+
+        br = self._bridge(logins, lambda: "https://example.com/login")
+        emitted = []
+        br.loginsReady.connect(lambda _token, payload: emitted.append(payload))
+        br.requestLogins("example.com", "tok-same-origin")
+        assert len(json.loads(emitted[0])) == 1
+
+    def test_private_page_channels_stop_background_credential_theft(self, monkeypatch):
+        """A background page cannot borrow the active bank page's identity."""
+        import browser_core.autofill as autofill_module
+
+        class _Url:
+            def __init__(self, value):
+                self._value = value
+
+            def toString(self):  # noqa: N802 (Qt API mirror)
+                return self._value
+
+        class _Page:
+            def __init__(self, url):
+                self._url = url
+
+            def url(self):
+                return _Url(self._url)
+
+        class _Channel:
+            def __init__(self, parent):
+                self.parent = parent
+                self.objects = {}
+
+            def registerObject(self, name, obj):  # noqa: N802 (Qt API mirror)
+                self.objects[name] = obj
+
+        from types import SimpleNamespace
+
+        manager = _FakeManager(
+            [{"origin_url": "https://bank.com", "username": "alice", "password": "bank-pw"}]
+        )
+        monkeypatch.setitem(
+            sys.modules, "PySide6.QtWebChannel", SimpleNamespace(QWebChannel=_Channel)
+        )
+        monkeypatch.setattr(autofill_module, "_channel", object())
+        monkeypatch.setattr(autofill_module, "_manager", manager)
+        monkeypatch.setattr(autofill_module, "_page_factories", {})
+
+        bank_channel = autofill_module.channel_for_page(_Page("https://bank.com/login"))
+        evil_channel = autofill_module.channel_for_page(_Page("https://evil.example/"))
+        assert bank_channel is not None and evil_channel is not None
+        assert bank_channel is not evil_channel
+        bank = bank_channel.objects["autofill"]
+        evil = evil_channel.objects["autofill"]
+        assert bank is not evil
+        # Real QObject signals are bound per instance; the module's lightweight
+        # class-level stub needs explicit per-instance signals for this two-
+        # page scenario (otherwise the STUB itself broadcasts every response).
+        for page_bridge in (bank, evil):
+            page_bridge.loginsReady = _FakeSignal()
+            page_bridge.fillReady = _FakeSignal()
+
+        evil_answers = []
+        evil_fills = []
+        bank_fills = []
+        evil.loginsReady.connect(lambda _token, payload: evil_answers.append(payload))
+        evil.fillReady.connect(lambda *args: evil_fills.append(args))
+        bank.fillReady.connect(lambda *args: bank_fills.append(args))
+
+        bank.requestLogins("bank.com", "stolen-token")
+        evil.requestLogins("bank.com", "stolen-token")
+        evil.fillLogin("stolen-token", 0)
+        assert json.loads(evil_answers[0]) == []
+        assert evil_fills == []
+
+        # The legitimate bank page still works on its own private channel.
+        bank.fillLogin("stolen-token", 0)
+        assert bank_fills == [("stolen-token", "alice", "bank-pw")]
+        assert evil_fills == []
+
+    def test_page_factories_create_fresh_objects_per_channel(self, monkeypatch):
+        import browser_core.autofill as autofill_module
+
+        class _Channel:
+            def __init__(self, _parent):
+                self.objects = {}
+
+            def registerObject(self, name, obj):  # noqa: N802
+                self.objects[name] = obj
+
+        from types import SimpleNamespace
+
+        monkeypatch.setitem(
+            sys.modules, "PySide6.QtWebChannel", SimpleNamespace(QWebChannel=_Channel)
+        )
+        monkeypatch.setattr(autofill_module, "_channel", object())
+        monkeypatch.setattr(autofill_module, "_manager", _FakeManager([]))
+        monkeypatch.setattr(
+            autofill_module,
+            "_page_factories",
+            {"other": lambda _page, _parent: _QtObjectStub()},
+        )
+        first = autofill_module.channel_for_page(_QtObjectStub())
+        second = autofill_module.channel_for_page(_QtObjectStub())
+        assert first is not None and second is not None
+        assert first.objects["other"] is not second.objects["other"]
 
 
 # ── userscript + vendored client ─────────────────────────────────────────

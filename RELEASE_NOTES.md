@@ -1,61 +1,65 @@
-# LuckyD Browser v10.9.9 - Release Notes
+# LuckyD Browser v11.0.0 - Release Notes
 
-> **The LuckyD Code depth release: the coding agent, finished.**
+> **The security and correctness release: credentials, passwords and private sessions are isolated by construction.**
 
-**[`LuckyDBrowserSetup-10.9.9.exe`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v10.9.9/LuckyDBrowserSetup-10.9.9.exe)** - Windows 10/11 x64 - per-user install - no admin needed
+**[`LuckyDBrowserSetup-11.0.0.exe`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.0.0/LuckyDBrowserSetup-11.0.0.exe)** - Windows 10/11 x64 - per-user install - no admin needed
 
-**[`LuckyDBrowser-Portable-10.9.9.zip`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v10.9.9/LuckyDBrowser-Portable-10.9.9.zip)** - unzip and run, for locked-down PCs.
+**[`LuckyDBrowser-Portable-11.0.0.zip`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.0.0/LuckyDBrowser-Portable-11.0.0.zip)** - unzip and run, for locked-down PCs.
 
 ---
 
-## What's new in 10.9.9
+## What's new in 11.0.0
 
-### Full stdio LSP server
+### Per-tab autofill isolation (security)
 
-LuckyD Code now understands your code like a real editor: hover, go-to-definition, incremental edits, and live diagnostics over a stdio LSP server. Verified with a real-editor session (10/10) and 9/9 tests.
+Every page now owns a private QWebChannel and autofill bridge bound to that page's URL. A background or malicious tab can no longer impersonate the active tab and ask for another site's credentials. Logins are matched on the full origin - scheme, host and effective port - so an HTTPS password is never offered to an HTTP page and one loopback port cannot read another port's logins.
 
-### Plan mode + AGENTS.md (`/init`)
+Live proof: with a saved login on port A, a second tab on port B received an empty result for its own request and never observed port A's credential broadcast. The legitimate page on port A still received and filled its own login.
 
-`/init` scaffolds a project AGENTS.md, plan mode blocks writes until you approve, and project rules reach the system prompt. Verified live through full scripted sessions (12/12).
+### Password edits can no longer lose the original
 
-### Built-in verify loop
+Updating a saved login encrypts the replacement first, then performs delete + insert in one SQLite transaction. If encryption or the insert fails, the whole edit rolls back and the original DPAPI-encrypted password stays readable. A forced-trigger regression test proves the old delete-first sequence would have lost it.
 
-After every code edit, ruff + tests + typecheck auto-fix. The independent fresh-context reviewer is opt-in (off by default): enable it with `LUCKYD_VERIFY_REVIEW=1` or `/verify review on`.
+### Incognito stays incognito
 
-### Live session meter
+Incognito windows no longer write browsing history, download history, or site-permission choices into stores shared with normal windows. Permission prompts still work for the session, but an incognito choice cannot be saved later by another window.
 
-Tokens, context %, and $ per turn on the CLI, plus context fields on the existing `/api/cost` endpoint.
+### Imports include the newest data
 
-### Reachable checkpoints
+Chrome/Edge/Brave history and saved-login imports now use SQLite's backup API instead of copying only the main database file. Recent rows committed to the `-wal` file are included, even while the source browser is running.
 
-`/undo <id>` rewind, `/checkpoints` list, `/checkpoint diff` - every edit snapshotted and restorable, proven by bytes-restored rewinds through real agent writes.
+### Clear Cookies keeps built-in pages signed in
 
-### Everything from the rounds since 10.9.8
+Clearing cookies now immediately reseeds the local HttpOnly session cookies used by the dashboard and terminal tabs, instead of logging those pages out until restart.
 
-- **Worktree subagents + detached agent runs** - isolated git worktrees, per-subagent context, and server-side jobs that survive tab close.
-- **OS sandbox for tool execution** - workspace confinement with a network allowlist.
-- **Browser translate, picture-in-picture, and notes.**
-- **EasyList-scale ad blocking, password manager with in-page autofill, lazy tool loading, git-native workflow with auto-commit and RepoMap, and a guided `/setup` first-run page.**
-- **Crash pass** - 0 crashes across a 15-phase smoke run (YouTube, Vimeo, Reddit, GitHub, Amazon, X, Facebook, Google Docs, and more).
+### Workspaces tolerate corrupt numbers
 
-### Everything from 10.9.8, included
+Malformed `current` or `updated_at` values in `workspaces.json` are sanitized on load. A hand-edited or partially corrupted file can no longer block browser startup.
 
-- **OpenCode Go provider** - the $10/mo OpenCode subscription gateway as a first-class provider everywhere LuckyD talks to models.
-- **Hermetic test suite on dev machines.**
+### Agent Mesh on Windows
 
-### Full 10.9.9 unification
+npm global Agent Mesh launchers are `.cmd` shims, which Windows cannot execute directly. They now start through `cmd.exe /d /s /c` with correct quoting for paths containing spaces, fixing `cline`, `mcode`, `mmx` and the other mesh shells.
 
-Browser, installer, in-browser terminal HUD, LuckyD Code REPL, ACP server, web harness, package metadata, and docs all report **10.9.9**.
+### LuckyD Code correctness
 
-### Test and release hygiene
+- **Goal budget hard stop** - after the token budget is exhausted, no tool calls execute, pending calls receive valid provider tool results, and background memory extraction does not spend more tokens.
+- **Effort dial reaches reasoning** - the configured effort level now flows into provider reasoning payloads.
+- **CLI discoverability** - `/help` and `--help` now surface goal budgets, checkpoints, autocommit, sandbox, verify, doctor, contributor and key workflows.
 
-- Full suite: **4,005 passed, 30 skipped, 0 failed** at release time.
-- Browser selftest: **135/135**.
-- New repros this round: LSP live (10/10), plan live (12/12), verify live (12/12), meter live (14/14), checkpoint live (8/8).
+### Verification
+
+- Full pytest suite: 4,057 passed, 30 skipped, zero failed.
+- Browser selftest: 135/135 live checks.
+- Live two-tab autofill proof: the bank page received its own credentials; a second page on another loopback port received neither its request result nor the bank tab's broadcast.
+- New regressions cover failed password replacement rollback, WAL-only import rows, malformed workspace numbers, incognito persistence, and batch-file spawning.
+
+### Full 11.0.0 unification
+
+Browser, installer, in-browser terminal HUD, LuckyD Code REPL, ACP server, web harness, package metadata, and docs all report **11.0.0**.
 
 ## Upgrading
 
-Run `LuckyDBrowserSetup-10.9.9.exe` over your existing install - profiles, tabs, settings, workspaces, and stored keys carry over automatically. The portable ZIP is the same build with no installer.
+Run `LuckyDBrowserSetup-11.0.0.exe` over your existing install - profiles, tabs, settings, workspaces, and stored keys carry over automatically. The portable ZIP is the same build with no installer.
 
 ## Known limitations
 

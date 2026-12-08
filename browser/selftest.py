@@ -328,7 +328,9 @@ check(
     "dashboard platform tiles",
     "'/network'" in DASHBOARD_HTML
     and "'/terminal'" in DASHBOARD_HTML
-    and "'/chat'" in DASHBOARD_HTML,
+    and "'/mesh'" in DASHBOARD_HTML
+    and "'/chat'" not in DASHBOARD_HTML
+    and "'/runs/page'" not in DASHBOARD_HTML,
 )
 
 # v1.9.0 — full-page capture entry point

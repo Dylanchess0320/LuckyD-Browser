@@ -23,7 +23,7 @@
 
 Most AI browsers rent you a chatbot. LuckyD runs the AI where you do — on your machine with Ollama, on free gateways when they're available, or on your own keys. No account required to start. No telemetry. MIT licensed.
 
-**By the numbers (v10.9.9):** **122 tools** · **18 provider entries** · **4,000+ tests** · **90% coverage** · **11 permission scopes** · **16 mesh backends**
+**By the numbers (v11.0.0):** **122 tools** · **18 provider entries** · **4,000+ tests** · **90% coverage** · **11 permission scopes** · **16 mesh backends**
 
 - 🆓 **Free AI, no catch** — no account, no API key, no subscription. The first-run setup installs Ollama and a local model, so the assistant works without an account or key.
 - 🌐 **A real browser** — Chromium engine, tabs, bookmarks, workspaces, built-in ad blocking, private mode.
@@ -166,22 +166,29 @@ Element indices in `/snapshot` and `/act` are the same ones the sidebar agent us
 - Installs to `%LOCALAPPDATA%\Programs\LuckyDBrowser`
 - Start Menu shortcut, optional desktop icon, **Settings > Apps** uninstall entry
 - Portable ZIP available on the releases page
-- Silent install: `LuckyDBrowserSetup-10.9.9.exe /VERYSILENT /NORESTART`
+- Silent install: `LuckyDBrowserSetup-11.0.0.exe /VERYSILENT /NORESTART`
 - Data folder: `%LOCALAPPDATA%\LuckyDBrowser` (settings, history/bookmarks DB, userscripts)
 
 ---
 
-## 🆕 What's new in 10.9.9
+## 🆕 What's new in 11.0.0
 
-**The LuckyD Code depth release: the coding agent, finished.**
+**Browser security release: per-tab autofill isolation, atomic password edits, incognito isolation**
 
-- **Full stdio LSP server** - hover, go-to-definition, incremental edits, and live diagnostics, so the agent understands your code like a real editor (9/9 tests, 10/10 live session).
-- **Plan mode + AGENTS.md (`/init`)** - `/init` now scaffolds a project AGENTS.md; plan mode blocks writes until you approve, and project rules reach the system prompt.
-- **Built-in verify loop** - after every code edit, ruff + tests + typecheck auto-fix, then an opt-in independent fresh-context reviewer checks the diff (enable with `LUCKYD_VERIFY_REVIEW=1` or `/verify review on`).
-- **Live session meter** - tokens, context %, and $ per turn on the CLI, plus context fields on `/api/cost`.
-- **Reachable checkpoints** - `/undo <id>` rewind, `/checkpoints` list, `/checkpoint diff` - every edit snapshotted and restorable.
-- **Worktree subagents, detached runs, OS sandbox, translate, PiP, notes, EasyList ad blocking, password manager** - from the stability and essentials rounds since 10.9.8.
-- **10.9.8 included** - the OpenCode Go provider release (one key, two gateways) and the hermetic test suite.
+The security and correctness release: credentials, passwords, and private sessions are now isolated by construction.
+
+- **Per-tab autofill isolation** - every page gets its own QWebChannel and autofill bridge bound to that page's URL. A background or malicious tab can no longer impersonate the active tab and ask for another site's credentials.
+- **Full-origin credential matching** - logins require the exact scheme, host, and effective port, so an HTTPS password is never offered to an HTTP page and one loopback port cannot read another port's logins.
+- **Atomic password edits** - updating a saved login encrypts the replacement first, then performs delete + insert in one SQLite transaction. A failed encryption or insert rolls back completely and the original password survives.
+- **Incognito isolation** - incognito windows no longer write browsing history, download history, or site-permission choices into the shared persistent stores.
+- **Imports include WAL rows** - Chrome, Edge, and Brave history and saved-login imports now use SQLite's backup API, so recent rows still in the `-wal` file are included even while the source browser runs.
+- **Clear Cookies keeps built-in pages signed in** - clearing cookies now reseeds the local HttpOnly dashboard and terminal session cookies immediately.
+- **Workspaces tolerate corrupt numbers** - malformed `current` or `updated_at` values in `workspaces.json` are sanitized on load instead of blocking startup.
+- **Goal budget hard stop** - once a LuckyD Code token budget is exhausted, no further tool calls execute, pending calls receive valid provider tool results, and background memory extraction does not spend more tokens.
+- **Effort dial reaches reasoning requests** - the configured effort level now flows into provider reasoning payloads.
+- **CLI discoverability** - `/help` and `--help` now surface goal budgets, checkpoints, autocommit, sandbox, verify, doctor, contributor, and key workflows.
+- **Agent Mesh on Windows** - npm `.cmd` launchers (`cline`, `mcode`, `mmx`, and friends) now start through `cmd.exe /d /s /c` with correct quoting for paths containing spaces.
+- **Verification** - full pytest suite: 4,057 passed, 30 skipped, zero failed; browser selftest: 135/135 live checks; live two-tab autofill proof passed, including a second port receiving neither its request result nor the bank tab's broadcast.
 
 Older changes: [full changelog](CHANGELOG.md) · [all releases](https://github.com/Dylanchess0320/LuckyD-Browser/releases).
 
@@ -221,7 +228,7 @@ The installer script (`browser\installer\LuckyDBrowser.iss`) and the AI bootstra
 
 ---
 
-## ⚠ Current limitations (v10.9.9)
+## ⚠ Current limitations (v11.0.0)
 
 - **Windows 10/11 x64 only** for the browser. The coding-agent CLI is cross-platform Python.
 - **No Chrome Web Store extensions.** Built-in userscripts are supported under Tools → Extensions.

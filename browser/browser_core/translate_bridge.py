@@ -1,7 +1,7 @@
 """Translate bridge: the page-side half of in-page translation.
 
-A QWebChannel object registered as ``ltranslate`` on the SAME process-wide
-channel the autofill bridge owns (installed by BrowserApp — see
+A QWebChannel object registered as ``ltranslate`` on the SAME private
+per-page channel as autofill (installed by BrowserApp — see
 browser_app._install_autofill). The built-in userscript
 (assets/userscripts/translate-offer.user.js) talks to it:
 
@@ -9,12 +9,12 @@ browser_app._install_autofill). The built-in userscript
   translation? Pure decision via translate.should_offer (settings live on
   the GUI thread; slots run there).
 * ``translateRequest(token, source, target, jsonTexts)`` — translate the
-  page's visible texts off the GUI thread, then broadcast
-  ``pageTranslated(token, jsonList)``. Token-gated like autofill so only
-  the requesting page-load can use the answer.
+  page's visible texts off the GUI thread, then answer on its private
+  channel via ``pageTranslated(token, jsonList)``. Each page has its own
+  bridge, so responses cannot leak into another tab.
 * ``neverForSite(token, host)`` — persist "never offer on this site";
-  the page-supplied host is cross-checked against the ACTIVE tab's host
-  (same rule as autofill: a page can only dismiss itself).
+  the page-supplied host is cross-checked against its own page's host
+  (a page can only dismiss itself, including while it is backgrounded).
 
 Failure is honest: network/endpoint errors broadcast
 ``translateFailed(token, message)`` and the bar shows the message verbatim.
@@ -99,7 +99,7 @@ class TranslateBridge(QObject):
 
     @Slot(str, str, str, str)
     def detectOffer(self, token: str, lang_attr: str, sample: str, host: str) -> None:  # noqa: N802
-        """Decide + broadcast whether this page should offer translation."""
+        """Decide on this page's private channel whether to offer translation."""
         host = str(host or "").strip().lower()
         if host != self._active_host():
             # A page may only ask about its own host (the autofill rule):
@@ -116,7 +116,7 @@ class TranslateBridge(QObject):
 
     @Slot(str, str, str, str)
     def neverForSite(self, token: str, host: str) -> None:  # noqa: N802
-        """Persist "never offer on this site" (active-host checked)."""
+        """Persist "never offer on this site" (page-host checked)."""
         host = str(host or "").strip().lower()
         if not host or host != self._active_host():
             return
@@ -130,7 +130,7 @@ class TranslateBridge(QObject):
     def translateRequest(  # noqa: N802
         self, token: str, source: str, target: str, json_texts: str
     ) -> None:
-        """Translate texts off the GUI thread; broadcast results."""
+        """Translate texts off the GUI thread; answer on this page's channel."""
         token = str(token)
         try:
             texts = [str(t) for t in json.loads(str(json_texts or "[]"))][:1500]
@@ -162,17 +162,30 @@ class TranslateBridge(QObject):
         threading.Thread(target=_work, name="ld-translate", daemon=True).start()
 
 
-# ── process-wide bridge (created by BrowserApp, on the autofill channel) ─
+# ── per-page bridges (created by BrowserApp, on each autofill channel) ──
 
 _bridge: TranslateBridge | None = None
 
 
 def install(settings, current_url_provider: Callable[[], str], channel: QWebChannel) -> bool:
-    """Register the translate bridge on the shared QWebChannel (idempotent)."""
+    """Register the startup template and a factory for every real page."""
     global _bridge
     if _bridge is not None:
         return True
     try:
+        from browser_core.autofill import register_page_factory
+
+        def for_page(page: QObject, parent: QObject) -> TranslateBridge:
+            def page_url() -> str:
+                try:
+                    get_url = getattr(page, "url", None)
+                    return str(get_url().toString() or "") if callable(get_url) else ""
+                except Exception:
+                    return ""
+
+            return TranslateBridge(settings, page_url, parent=parent)
+
+        register_page_factory("ltranslate", for_page)
         _bridge = TranslateBridge(settings, current_url_provider)
         channel.registerObject("ltranslate", _bridge)
         return True

@@ -593,7 +593,9 @@ class MainWindow(QMainWindow):
         self.downloads = DownloadsDock(
             self.settings,
             self,
-            storage=self._app.storage,
+            # Incognito downloads are session-only: never read or write the
+            # persistent download history shared with normal windows.
+            storage=None if self.incognito else self._app.storage,
             retry_handler=self._retry_download_url,
         )
         self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.downloads)
@@ -653,6 +655,7 @@ class MainWindow(QMainWindow):
         self.workspaces_menu.aboutToShow.connect(self._rebuild_workspaces_menu)
         file_menu.addSeparator()
         self._add(file_menu, "Open File…", self.open_file, "Ctrl+O")
+        self._add(file_menu, "Import from Another Browser…", self.import_from_browser_dialog)
         file_menu.addSeparator()
         self._add(file_menu, "Print…", self.print_page, "Ctrl+P")
         self._add(file_menu, "Save Page As…", self.save_page, "Ctrl+S")
@@ -1158,7 +1161,9 @@ class MainWindow(QMainWindow):
             self._update_nav_state(view)
         url = view.url()
         if ok and url.scheme() in ("http", "https"):
-            self.storage.add_visit(url.toString(), view.title())
+            # Browsing history is never recorded for incognito windows.
+            if not self.incognito:
+                self.storage.add_visit(url.toString(), view.title())
             self.omnibox.refresh_completions()
 
     def on_url_changed(self, url) -> None:
@@ -1416,6 +1421,55 @@ class MainWindow(QMainWindow):
             self.storage.clear_history()
             self.omnibox.refresh_completions()
             self.toasts.show("History cleared", kind="ok")
+
+    def import_from_browser_dialog(self) -> None:
+        """File > Import from Another Browser: one-click Chrome/Edge/Brave import."""
+        from browser_core.importer import detect_browsers, import_from_browser
+
+        found = detect_browsers()
+        if not found:
+            QMessageBox.information(
+                self,
+                "Import from Another Browser",
+                "No Chrome, Edge or Brave profile was found on this computer.",
+            )
+            return
+        names = [browser["name"] for browser in found]
+        name, ok = QInputDialog.getItem(
+            self,
+            "Import from Another Browser",
+            "Import bookmarks, history and saved passwords from:",
+            names,
+            0,
+            False,
+        )
+        if not ok or not name:
+            return
+        answer = QMessageBox.question(
+            self,
+            "Import from Another Browser",
+            f"Import bookmarks, history and saved passwords from {name} into LuckyD Browser?",
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        result = import_from_browser(name, self.storage)
+        self.refresh_bookmark_bar()
+        self.omnibox.refresh_completions()
+        summary = (
+            f"Imported from {result['browser']}:\n"
+            f"• {result['bookmarks']} bookmarks\n"
+            f"• {result['history']} history entries\n"
+            f"• {result['passwords']} saved passwords"
+        )
+        if result["skipped_passwords"]:
+            summary += f"\n• {result['skipped_passwords']} passwords skipped"
+        if result["password_note"]:
+            summary += f"\n\nNote: {result['password_note']}"
+        QMessageBox.information(self, "Import Complete", summary)
+        self.toast(
+            f"Imported {result['bookmarks']} bookmarks from {result['browser']}",
+            kind="ok",
+        )
 
     # ── find in page ─────────────────────────────────────────────────
 
@@ -1889,8 +1943,11 @@ class MainWindow(QMainWindow):
         # open — calling into the deleted C++ object would crash the app.
         with contextlib.suppress(RuntimeError):
             page.setFeaturePermission(origin, feature, grant if ok else deny_pol)
-        if store is not None and host:
-            store.set(host, key, ALLOW if ok else DENY, persist=persist)
+        # Incognito decisions apply to this page load only. Writing even with
+        # persist=False mutates the process-wide store that normal windows
+        # later save, leaking an incognito choice into permanent settings.
+        if store is not None and host and persist:
+            store.set(host, key, ALLOW if ok else DENY)
 
     @staticmethod
     def _permission_policies():

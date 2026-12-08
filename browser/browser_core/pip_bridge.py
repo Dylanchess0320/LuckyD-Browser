@@ -1,6 +1,6 @@
 """PiP bridge: the page's "pop this video out" request path.
 
-A QWebChannel object registered as ``lpip`` on the shared channel. The
+A QWebChannel object registered as ``lpip`` on each page's private channel. The
 built-in userscript (assets/userscripts/pip-offer.user.js) adds a
 Chromium-style pill on hovered videos; clicking it sends the video's
 currentSrc/currentTime/page URL here, the bridge RE-CLASSIFIES
@@ -8,9 +8,9 @@ server-side (browser_core.pip.classify_media — the userscript is not
 trusted to decide), and either opens the native overlay window or shows
 the honest refusal toast.
 
-``pipOpened(token)`` broadcasts back so the requesting page can pause
-its own video (the overlay is a second stream — without the pause, the
-user hears the same video twice). Token-gated like the other bridges.
+``pipOpened(token)`` answers on the requesting page's private channel so
+it can pause its own video (the overlay is a second stream — without the
+pause, the user hears the same video twice). Tokens also guard navigation.
 """
 
 from __future__ import annotations
@@ -64,7 +64,7 @@ class PipBridge(QObject):
         self.pipOpened.emit(str(token))
 
 
-# ── process-wide bridge (created by BrowserApp, on the shared channel) ─
+# ── per-page bridges (created by BrowserApp, on each private channel) ───
 
 _bridge: PipBridge | None = None
 
@@ -76,6 +76,11 @@ def install(
     if _bridge is not None:
         return True
     try:
+        from browser_core.autofill import register_page_factory
+
+        register_page_factory(
+            "lpip", lambda _page, parent: PipBridge(open_media, notify, parent=parent)
+        )
         _bridge = PipBridge(open_media, notify)
         channel.registerObject("lpip", _bridge)
         return True

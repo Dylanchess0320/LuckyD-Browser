@@ -23,10 +23,12 @@ Security notes:
 
 from __future__ import annotations
 
+import contextlib
 import sqlite3
+import time
 from urllib.parse import urlsplit
 
-from browser_core.storage import Storage
+from browser_core.storage import Storage, dpapi_encrypt
 
 
 def normalize_origin(origin_url: str) -> str:
@@ -124,8 +126,8 @@ class PasswordManager:
     ) -> dict[str, object]:
         """Edit one login (matched by exact origin + username).
 
-        Implemented as delete + re-add so the new password always goes
-        through Storage/DPAPI — no second crypto path ever exists.
+        The replacement uses Storage's DPAPI primitive and one SQLite
+        transaction, so a failed insert can never delete the original.
         """
         origin = normalize_origin(origin_url)
         user = str(username or "").strip()
@@ -144,12 +146,36 @@ class PasswordManager:
     def _replace(
         self, origin: str, user: str, new_origin: str, new_user: str, password: str
     ) -> dict[str, object]:
-        if not self._delete_row(origin, user):
-            return {"state": "error", "error": "login not found"}
+        """Delete + reinsert atomically, reusing Storage's exact DPAPI path."""
+        conn: sqlite3.Connection | None = None
         try:
-            self._storage.add_login(new_origin, new_user, password)
+            # Encrypt BEFORE opening the transaction: DPAPI failures leave the
+            # old row untouched and do not hold a SQLite write lock.
+            encrypted = dpapi_encrypt(password.encode("utf-8"))
+            conn = sqlite3.connect(str(self._storage.db_path), timeout=5)
+            conn.execute("BEGIN IMMEDIATE")
+            cur = conn.execute(
+                "DELETE FROM logins WHERE origin_url = ? AND username = ?",
+                (origin, user),
+            )
+            if cur.rowcount <= 0:
+                conn.rollback()
+                return {"state": "error", "error": "login not found"}
+            conn.execute(
+                "INSERT INTO logins (origin_url, username, password_encrypted, created)"
+                " VALUES (?, ?, ?, ?)",
+                (new_origin, new_user, encrypted, time.time()),
+            )
+            conn.commit()
         except Exception as exc:
+            if conn is not None:
+                with contextlib.suppress(Exception):
+                    conn.rollback()
             return {"state": "error", "error": f"could not update login: {exc}"}
+        finally:
+            if conn is not None:
+                with contextlib.suppress(Exception):
+                    conn.close()
         return {"state": "ok", "origin_url": new_origin, "username": new_user}
 
     def delete(self, origin_url: str, username: str) -> dict[str, object]:

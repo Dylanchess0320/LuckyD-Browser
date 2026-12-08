@@ -7,12 +7,11 @@
 // In-page login autofill prompt. Talks to the LuckyD AutofillBridge over
 // the profile's QWebChannel (see browser_core/autofill.py):
 //   1. only runs on http/https pages WITH a visible password field,
-//   2. asks the bridge for saved logins for THIS page's host (the bridge
-//      cross-checks against the active tab's URL — other sites' logins
-//      can never be requested),
+//   2. asks this page's PRIVATE bridge for logins at its full origin (other
+//      sites, schemes, and ports can never be requested, even in background),
 //   3. shows a small dismissible bar with usernames only,
-//   4. Fill asks the bridge for credentials; the response is token-gated
-//      so only this page-load can use it.
+//   4. Fill asks for credentials; the response stays on this page's channel
+//      and is also token-gated against stale navigations.
 // Passwords are never displayed or logged here — only written into the
 // form fields.
 

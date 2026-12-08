@@ -72,7 +72,7 @@ class BrowserApp:
         # DPAPI logins + the in-page autofill prompt bridge.
         self.passwords = PasswordManager(self.storage)
         self._install_autofill()
-        # In-page translation bridge rides the same QWebChannel.
+        # In-page translation bridge rides each page's private QWebChannel.
         self._install_translate()
         # Native pop-out video (PiP) bridge + overlay window owner.
         self.pip_window = None
@@ -219,7 +219,7 @@ class BrowserApp:
             self.codec_support = {"probed": False}
 
     def _current_page_url(self) -> str:
-        """URL of the active tab (autofill host cross-check; GUI thread)."""
+        """Active-tab URL for startup templates (real pages bind themselves)."""
         target = self.qapp.activeWindow()
         if target not in self.windows and self.windows:
             target = self.windows[-1]
@@ -229,12 +229,13 @@ class BrowserApp:
         return view.url().toString() if view is not None else ""
 
     def _install_autofill(self) -> None:
-        """QWebChannel + bridge for in-page login prompts (never fatal).
+        """Initialize private per-page channels for login prompts.
 
-        Registers the shared channel loader too: qwebchannel.js owns the
+        Registers the shared JavaScript loader too: qwebchannel.js owns the
         transport's single ``onmessage`` slot, so exactly ONE client may
         call ``new QWebChannel`` per page — the loader publishes it as
-        ``window.__ldChannelReady`` for every bridge userscript.
+        ``window.__ldChannelReady`` for every bridge userscript. The Qt
+        channel and every credential-bearing bridge are per-page, not shared.
         """
         try:
             if not autofill_install(self.passwords, self._current_page_url, self.qapp):
@@ -251,11 +252,11 @@ class BrowserApp:
             print(f"[browser] autofill bridge not installed: {exc}")
 
     def _install_translate(self) -> None:
-        """Register the translate bridge on the shared QWebChannel.
+        """Register translate on every page's private QWebChannel.
 
-        The channel itself belongs to autofill (it must exist first); this
-        only adds the ``ltranslate`` object. Never fatal — the context
-        menu's legacy proxy fallback still works without it.
+        Autofill initializes the channel factory first; this adds fresh
+        ``ltranslate`` objects per page. Never fatal — the context menu's
+        legacy proxy fallback still works without it.
         """
         try:
             from browser_core.autofill import channel as autofill_channel

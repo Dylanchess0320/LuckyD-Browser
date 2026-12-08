@@ -5,7 +5,7 @@
 <p class="tagline">The AI browser that runs <em>your</em> models — local, unlimited, offline — plus a full coding agent and real terminals in one window.</p>
 
 <div class="cta-row" markdown>
-[⬇ Download v10.9.9](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v10.9.9/LuckyDBrowserSetup-10.9.9.exe){ .luckyd-btn }
+[⬇ Download v11.0.0](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.0.0/LuckyDBrowserSetup-11.0.0.exe){ .luckyd-btn }
 [Getting started](getting-started.md){ .luckyd-btn-ghost }
 [What's new](release-notes.md){ .luckyd-btn-ghost }
 </div>
@@ -76,12 +76,12 @@
 
 ## Install in 10 seconds
 
-1. Get [**LuckyDBrowserSetup-10.9.9.exe**](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v10.9.9/LuckyDBrowserSetup-10.9.9.exe)
+1. Get [**LuckyDBrowserSetup-11.0.0.exe**](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.0.0/LuckyDBrowserSetup-11.0.0.exe)
 2. Run it — per-user, **no admin**, installs to `%LOCALAPPDATA%\Programs\LuckyDBrowser`
 3. Optional: run `ollama_setup.ps1` from the install folder → Ollama + `llama3.2:3b` (~2 GB, one time)
 4. `Ctrl+Shift+A` → chat offline. Or bring your own keys (Gemini, Groq, DeepSeek, OpenAI, Anthropic, Z.ai, OpenRouter, Cline, OpenCode)
 
-Windows 10/11 x64 only. Silent install: `LuckyDBrowserSetup-10.9.9.exe /VERYSILENT /NORESTART`
+Windows 10/11 x64 only. Silent install: `LuckyDBrowserSetup-11.0.0.exe /VERYSILENT /NORESTART`
 
 ## Why LuckyD
 
@@ -98,9 +98,9 @@ Most "AI browsers" rent you a chatbot behind an account. LuckyD is a **real Chro
 
 > The others rent you their AI. **LuckyD runs yours.**
 
-## New in 10.9.9 - LuckyD Code, deepened
+## New in 11.0.0 - Browser security, hardened
 
-LuckyD Code is now a finished coding agent: a full stdio LSP server (hover, definition, live diagnostics), plan mode with `/init` scaffolding your project's AGENTS.md, a built-in verify loop that auto-fixes lint/tests/types (with an opt-in independent review), a live session meter (tokens, context %, $), and reachable checkpoints (`/undo <id>`). Every runtime surface now reports 10.9.9.
+Autofill credentials are isolated per tab and matched on full origin. Password edits are atomic, incognito no longer persists anything, browser imports include WAL rows, and Agent Mesh .cmd launchers start correctly.
 
 ## New in 10.9.8 - OpenCode Go Provider
 
@@ -262,6 +262,6 @@ A hardened foundation: every local service now authenticates with HttpOnly sessi
 
 <p align="center">
   <b>MIT © LuckyD</b> · Chromium · Ollama · Qt · xterm.js · pywinpty · PyInstaller · Inno Setup<br>
-  <a href="https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v10.9.9/LuckyDBrowserSetup-10.9.9.exe">Download v10.9.9</a>
+  <a href="https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.0.0/LuckyDBrowserSetup-11.0.0.exe">Download v11.0.0</a>
   · <a href="https://www.youtube.com/@LuckyDYoutube">YouTube</a>
 </p>

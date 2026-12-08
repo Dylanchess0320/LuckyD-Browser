@@ -27,14 +27,14 @@ class WebPage(QWebEnginePage):
     def __init__(self, profile, parent, main_window):
         super().__init__(profile, parent)
         self._mw = main_window
-        # Autofill bridge channel (browser_core.autofill): the in-page
-        # prompt userscript talks to it via qt.webChannelTransport. Shared
-        # process-wide channel; absent when QtWebChannel is unavailable.
+        # Private per-page channel: URL checks and credential responses are
+        # bound to THIS page, never whichever tab happens to be active.
         with contextlib.suppress(Exception):
-            from browser_core.autofill import channel as _autofill_channel
+            from browser_core.autofill import channel_for_page
 
-            _chan = _autofill_channel()
+            _chan = channel_for_page(self)
             if _chan is not None:
+                self._luckyd_channel = _chan
                 self.setWebChannel(_chan)
         # URLs whose renderer already died in this tab. Kept so the generic
         # "transient network error" retry never fights the crash overlay and

@@ -44,6 +44,15 @@ CREATE TABLE IF NOT EXISTS downloads (
     finished_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_downloads_time ON downloads(finished_at DESC);
+
+CREATE TABLE IF NOT EXISTS logins (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    origin_url TEXT NOT NULL,
+    username TEXT NOT NULL DEFAULT '',
+    password_encrypted BLOB NOT NULL,
+    created REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_logins_origin ON logins(origin_url);
 """
 
 
@@ -89,10 +98,10 @@ class Storage:
 
     # ── history ──────────────────────────────────────────────────────
 
-    def add_visit(self, url: str, title: str) -> None:
+    def add_visit(self, url: str, title: str, visit_time: float | None = None) -> None:
         self._conn.execute(
             "INSERT INTO history (url, title, visit_time) VALUES (?, ?, ?)",
-            (url, title or "", time.time()),
+            (url, title or "", time.time() if visit_time is None else visit_time),
         )
         self._conn.commit()
 
@@ -178,3 +187,94 @@ class Storage:
     def clear_download_history(self) -> None:
         self._conn.execute("DELETE FROM downloads")
         self._conn.commit()
+
+    # ── logins ─────────────────────────────────────────────────────────
+    # Saved logins imported from Chromium browsers (see importer.py).
+    # Passwords are stored encrypted at rest with Windows DPAPI
+    # (current-user scope) and decrypted only on read.
+
+    def add_login(self, origin_url: str, username: str, password_plaintext: str) -> None:
+        encrypted = dpapi_encrypt(password_plaintext.encode("utf-8"))
+        self._conn.execute(
+            "INSERT INTO logins (origin_url, username, password_encrypted, created)"
+            " VALUES (?, ?, ?, ?)",
+            (origin_url or "", username or "", encrypted, time.time()),
+        )
+        self._conn.commit()
+
+    def list_logins(self) -> list[tuple[str, str, str, float]]:
+        """All saved logins as (origin_url, username, password, created).
+
+        Rows whose password cannot be decrypted (e.g. DPAPI key changed)
+        are skipped rather than raising.
+        """
+        cur = self._conn.execute(
+            "SELECT origin_url, username, password_encrypted, created FROM logins "
+            "ORDER BY origin_url, username"
+        )
+        rows = []
+        for origin_url, username, blob, created in cur.fetchall():
+            try:
+                password = dpapi_decrypt(bytes(blob)).decode("utf-8")
+            except Exception:
+                continue
+            rows.append((origin_url, username, password, created))
+        return rows
+
+
+def dpapi_encrypt(data: bytes) -> bytes:
+    """Encrypt bytes with Windows DPAPI (current-user scope).
+
+    Raises RuntimeError off Windows and OSError when DPAPI itself fails.
+    """
+    if sys.platform != "win32":
+        raise RuntimeError("DPAPI encryption is only available on Windows")
+    import ctypes
+    from ctypes import wintypes
+
+    class _DataBlob(ctypes.Structure):
+        _fields_ = [
+            ("cbData", wintypes.DWORD),
+            ("pbData", ctypes.POINTER(ctypes.c_byte)),
+        ]
+
+    crypt32 = ctypes.windll.crypt32
+    in_blob = _DataBlob(len(data), (ctypes.c_byte * len(data)).from_buffer_copy(data))
+    out_blob = _DataBlob()
+    if not crypt32.CryptProtectData(
+        ctypes.byref(in_blob), None, None, None, None, 0, ctypes.byref(out_blob)
+    ):
+        raise OSError("CryptProtectData failed")
+    try:
+        return bytes(ctypes.string_at(out_blob.pbData, out_blob.cbData))
+    finally:
+        ctypes.windll.kernel32.LocalFree(out_blob.pbData)
+
+
+def dpapi_decrypt(data: bytes) -> bytes:
+    """Decrypt bytes previously encrypted with :func:`dpapi_encrypt`.
+
+    Raises RuntimeError off Windows and OSError when DPAPI itself fails.
+    """
+    if sys.platform != "win32":
+        raise RuntimeError("DPAPI decryption is only available on Windows")
+    import ctypes
+    from ctypes import wintypes
+
+    class _DataBlob(ctypes.Structure):
+        _fields_ = [
+            ("cbData", wintypes.DWORD),
+            ("pbData", ctypes.POINTER(ctypes.c_byte)),
+        ]
+
+    crypt32 = ctypes.windll.crypt32
+    in_blob = _DataBlob(len(data), (ctypes.c_byte * len(data)).from_buffer_copy(data))
+    out_blob = _DataBlob()
+    if not crypt32.CryptUnprotectData(
+        ctypes.byref(in_blob), None, None, None, None, 0, ctypes.byref(out_blob)
+    ):
+        raise OSError("CryptUnprotectData failed")
+    try:
+        return bytes(ctypes.string_at(out_blob.pbData, out_blob.cbData))
+    finally:
+        ctypes.windll.kernel32.LocalFree(out_blob.pbData)
