@@ -1808,9 +1808,7 @@ class CodingAgent:
                     AgentEventType.ERROR,
                     {"error": final_text, "budget_exhausted": True},
                 )
-                self._emit_event(
-                    AgentEventType.TURN_END, {"final": True, "budget_exhausted": True}
-                )
+                self._emit_event(AgentEventType.TURN_END, {"final": True, "budget_exhausted": True})
                 break
             if _budget == "warn" and _goal is not None:
                 self._warn_budget_once(_goal)
@@ -1943,27 +1941,6 @@ class CodingAgent:
                 assistant_msg.to_dict() if hasattr(assistant_msg, "to_dict") else assistant_msg
             )
 
-            # 10/10: enforce the goal budget now that this turn's usage is
-            # known. Warn at 80%, hard-stop at the cap — no extra model call
-            # for a closing summary (that would spend the tokens the budget
-            # just ran out of; budget_stop_text explains instead).
-            _goal = self.goals.goal
-            _budget = budget_state(_goal)
-            if _budget == "warn" and _goal is not None:
-                self._warn_budget_once(_goal)
-            if _budget == "exhausted" and _goal is not None:
-                self.messages.append(assistant_msg)
-                final_text = budget_stop_text(_goal)
-                print(f"\n{final_text}")
-                self._emit_event(
-                    AgentEventType.ERROR,
-                    {"error": final_text, "budget_exhausted": True},
-                )
-                self._emit_event(
-                    AgentEventType.TURN_END, {"final": True, "budget_exhausted": True}
-                )
-                break
-
             self.messages.append(assistant_msg)
             self._emit_event(
                 AgentEventType.MODEL_RESPONSE,
@@ -1972,6 +1949,38 @@ class CodingAgent:
                     "has_tool_calls": bool(assistant_msg.get("tool_calls")),
                 },
             )
+
+            # Enforce the goal budget now that this turn's usage is known.
+            # Warn at 80%, hard-stop at the cap without another model call.
+            _goal = self.goals.goal
+            _budget = budget_state(_goal)
+            if _budget == "warn" and _goal is not None:
+                self._warn_budget_once(_goal)
+            if _budget == "exhausted" and _goal is not None:
+                # OpenAI-compatible transcripts require one tool response for
+                # every tool call before another user message. Do not execute
+                # tools after the stop, but record explicit cancellations so
+                # raising the budget and resuming cannot produce an HTTP 400.
+                for idx, call in enumerate(assistant_msg.get("tool_calls") or []):
+                    call_id = call.get("id") or f"call_{idx}"
+                    self.messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": call_id,
+                            "content": (
+                                "Error: Tool execution cancelled because the goal "
+                                "token budget was exhausted."
+                            ),
+                        }
+                    )
+                final_text = budget_stop_text(_goal)
+                print(f"\n{final_text}")
+                self._emit_event(
+                    AgentEventType.ERROR,
+                    {"error": final_text, "budget_exhausted": True},
+                )
+                self._emit_event(AgentEventType.TURN_END, {"final": True, "budget_exhausted": True})
+                break
 
             content = assistant_msg.get("content", "")
             tool_calls = assistant_msg.get("tool_calls", [])
@@ -2102,12 +2111,14 @@ class CodingAgent:
             self.messages.append({"role": "user", "content": "\n".join(queued)})
             note = "[queued] " + " | ".join(queued)
             final_text = f"{final_text}\n{note}" if final_text else note
-        # Extract long-term memories in the background (extra LLM call)
-        # so the user gets the prompt back immediately.
-        self._last_extraction_msg_count = len(self.messages)
-        task = asyncio.create_task(self._extract_session_memories(user_message))
-        self._background_tasks.add(task)
-        task.add_done_callback(self._background_tasks.discard)
+        # Extract long-term memories in the background (extra LLM call) so
+        # the user gets the prompt back immediately. An exhausted goal is a
+        # hard spending stop: even this background request must stay off.
+        if budget_state(self.goals.goal) != "exhausted":
+            self._last_extraction_msg_count = len(self.messages)
+            task = asyncio.create_task(self._extract_session_memories(user_message))
+            self._background_tasks.add(task)
+            task.add_done_callback(self._background_tasks.discard)
         self._emit_event(AgentEventType.SESSION_END, {"final_text_length": len(final_text)})
         return final_text
 

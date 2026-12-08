@@ -380,24 +380,59 @@ class TestGoalBudgetEnforcement:
         ag.callbacks.on_event = lambda e: events.append(e)
         ag.set_goal("ship it")
         ag.goals.set_budget(100)
-        # Turn 1 spends exactly the cap via usage, and asks for a tool —
-        # without enforcement the loop would run turn 2.
+        # Turn 1 spends exactly the cap and requests two tools. Neither may
+        # execute, but both need cancellation results or the resumed
+        # OpenAI-compatible transcript is invalid (HTTP 400).
         ag.llm_client = AsyncMock()
         ag.llm_client.chat_stream = AsyncMock(
             side_effect=[
-                _usage_msg(prompt=80, completion=20, tool_calls=[_tool_call("nope_tool_xyz", "c1")])
+                _usage_msg(
+                    prompt=80,
+                    completion=20,
+                    tool_calls=[
+                        _tool_call("nope_tool_xyz", "c1"),
+                        _tool_call("another_nope_tool_xyz", "c2"),
+                    ],
+                ),
+                _usage_msg(prompt=2, completion=1, text="resumed"),
             ]
         )
+        ag._run_tool_call = AsyncMock(wraps=ag._run_tool_call)
         result = await ag.run("do the thing", max_turns=20)
         assert result.startswith("[BUDGET]")
         assert ag.llm_client.chat_stream.call_count == 1, "must stop before billing turn 2"
         assert ag.goals.goal is not None and ag.goals.goal.spent == 100
+        ag._run_tool_call.assert_not_called()
+        ag._extract_session_memories.assert_not_called()
         stopped = [
-            e
-            for e in events
-            if e.type.name == "ERROR" and e.payload.get("budget_exhausted")
+            e for e in events if e.type.name == "ERROR" and e.payload.get("budget_exhausted")
         ]
         assert stopped, "expected an ERROR event flagged budget_exhausted=True"
+        responses = [e for e in events if e.type.name == "MODEL_RESPONSE"]
+        assert len(responses) == 1 and responses[0].payload["has_tool_calls"] is True
+
+        cancelled = [m for m in ag.messages if m.get("role") == "tool"]
+        assert [m["tool_call_id"] for m in cancelled] == ["c1", "c2"]
+        assert all("cancelled" in m["content"] for m in cancelled)
+
+        # Clearing the cap and resuming must put BOTH tool responses between
+        # the assistant calls and the next user message on the actual request.
+        ag.goals.set_budget(None)
+        assert await ag.run("continue", max_turns=2) == "resumed"
+        resumed_messages = ag.llm_client.chat_stream.await_args_list[1].kwargs["messages"]
+        assistant_idx = next(
+            idx for idx, message in enumerate(resumed_messages) if message.get("tool_calls")
+        )
+        assert [m.get("role") for m in resumed_messages[assistant_idx + 1 : assistant_idx + 4]] == [
+            "tool",
+            "tool",
+            "user",
+        ]
+        tool_call_ids = {call["id"] for call in resumed_messages[assistant_idx]["tool_calls"]}
+        tool_response_ids = {
+            m.get("tool_call_id") for m in resumed_messages[assistant_idx + 1 : assistant_idx + 3]
+        }
+        assert tool_response_ids == tool_call_ids == {"c1", "c2"}
 
     @pytest.mark.asyncio
     async def test_exhausted_goal_stops_before_first_model_call(self):
@@ -412,6 +447,7 @@ class TestGoalBudgetEnforcement:
         result = await ag.run("continue the work", max_turns=20)
         assert result.startswith("[BUDGET]")
         assert ag.llm_client.chat_stream.call_count == 0
+        ag._extract_session_memories.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_warn_at_80_percent_and_continue(self, capsys):
@@ -421,7 +457,9 @@ class TestGoalBudgetEnforcement:
         ag.llm_client = AsyncMock()
         ag.llm_client.chat_stream = AsyncMock(
             side_effect=[
-                _usage_msg(prompt=800, completion=50, tool_calls=[_tool_call("nope_tool_xyz", "c1")]),
+                _usage_msg(
+                    prompt=800, completion=50, tool_calls=[_tool_call("nope_tool_xyz", "c1")]
+                ),
                 _usage_msg(prompt=30, completion=10, text="done"),
             ]
         )
