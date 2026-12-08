@@ -4,7 +4,7 @@ Served from the same origin as the Control API (127.0.0.1:9777 by default),
 so the page can call its endpoints directly — no CORS, no auth juggling,
 no external server. It is the one-window hub:
 
-  * one-tap tiles — the AI assistant, LuckyD Chat, terminal, bookmarks,
+  * one-tap tiles — the AI assistant, terminal, bookmarks,
     history, downloads, settings, shortcuts
   * web search box + user speed-dial tiles (localStorage, shared with the
     classic static new-tab page)
@@ -175,7 +175,6 @@ const ENGINES = { bing: 'https://www.bing.com/search?q=',
 const APPS = [
   ['🤖', 'AI Assistant', 'luckyd://assistant'],
   ['🖥️', 'Multi Agent Terminal', '/mesh'],
-  ['💬', 'LuckyD Chat', '/chat'],
   ['🖥️', 'Agent Terminal', '/terminal'],
   ['📡', 'Network', '/network'],
   ['🔖', 'Bookmarks', 'luckyd://bookmarks'],
@@ -183,7 +182,6 @@ const APPS = [
   ['⬇️', 'Downloads', 'luckyd://downloads'],
   ['🔑', 'Passwords', '/passwords/page'],
   ['📝', 'Notes', '/notes/page'],
-  ['🏃', 'Agent Runs', '/runs/page'],
   ['🧩', 'Extensions', 'luckyd://extensions'],
   ['🎨', 'Settings', 'luckyd://settings'],
   ['⌨️', 'Keyboard Shortcuts', 'luckyd://shortcuts'],

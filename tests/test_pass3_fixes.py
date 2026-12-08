@@ -410,7 +410,8 @@ def test_mesh_page_is_embed_mode_with_focus_and_new_name() -> None:
     assert "MULTI AGENT TERMINAL" in term  # dock heading renamed
     dash = _src("browser_core/dashboard.py")
     assert "'Multi Agent Terminal', '/mesh'" in dash  # route stays /mesh
-    assert "'LuckyD Chat', '/chat'" in dash
+    assert "'LuckyD Chat', '/chat'" not in dash  # tile retired 2026-12-07
+    assert "'Agent Runs', '/runs/page'" not in dash  # tile retired 2026-12-07
 
 
 # ── Feature 13: LuckyD Chat ────────────────────────────────────────────

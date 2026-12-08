@@ -85,10 +85,10 @@ def test_dashboard_has_no_retired_surfaces() -> None:
         "/hq",
         "/research",
         "/workflows",
+        "LuckyD Chat",  # tile retired 2026-12-07; /chat route stays live
+        "Agent Runs",  # tile retired 2026-12-07; /runs/* routes stay live
     ):
         assert gone not in html, gone
-    # The live Hub chat tile stays.
-    assert "LuckyD Chat" in html and "/chat" in html
 
 
 def test_retired_routes_are_404_and_chat_stays_live() -> None:
