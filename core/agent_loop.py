@@ -31,7 +31,7 @@ from memory.store import get_memory
 from tools.registry import registry
 
 from .compaction import maybe_compact
-from .goals import GoalStore, goal_from_session
+from .goals import GoalStore, budget_state, budget_stop_text, goal_from_session
 from .hooks import get_hooks
 from .llm_client import LLMClient
 from .message_builder import MessageBuilder
@@ -330,6 +330,9 @@ class CodingAgent:
         )
         # Active objective (9.8) + mid-run steer/queue buffers.
         self.goals = GoalStore()
+        # 10/10 round: budget warnings fire once per budget VALUE (re-arms
+        # when the user raises/lowers the cap via /goal budget=…).
+        self._budget_warned_for: int | None = None
         self._pending_steer: list[str] = []
         self._pending_queue: list[str] = []
         # Signature of the last goal revision injected into the prompt, so a
@@ -850,6 +853,29 @@ class CodingAgent:
     def goal_status(self) -> str:
         """One-line status of the active goal (or the empty-goal message)."""
         return self.goals.describe()
+
+    def _warn_budget_once(self, goal) -> None:
+        """80%-of-budget warning line, once per budget value.
+
+        Re-arms automatically when the user changes the cap (the guard is
+        the budget VALUE, not a boolean), so raising /goal budget=50K to
+        100K allows one fresh warning at the new 80% mark. Purely advisory
+        printing — enforcement (the hard stop) lives in run().
+        """
+        try:
+            budget = goal.budget
+            if budget is None or self._budget_warned_for == budget:
+                return
+            self._budget_warned_for = int(budget)
+            pct = (goal.spent / budget * 100) if budget else 0.0
+            print(
+                f"\n  [BUDGET] Goal budget is {pct:.0f}% spent "
+                f"({goal.spent} of {budget} tokens) - the run will hard-stop "
+                "at the cap (/goal budget=clear lifts it).",
+                flush=True,
+            )
+        except Exception:
+            pass  # an advisory print must never break a run
 
     def steer(self, text: str) -> str:
         """Inject mid-run guidance for the CURRENT response."""
@@ -1769,6 +1795,26 @@ class CodingAgent:
             # message mid-run guiding the current response").
             self._drain_steer_into_messages()
 
+            # 10/10: goal budget gate BEFORE the model call. A goal already
+            # over the cap (spend accrued in an earlier run or a resumed
+            # session) must not cost another request. Paused goals are the
+            # documented escape hatch and are exempt.
+            _goal = self.goals.goal
+            _budget = budget_state(_goal)
+            if _budget == "exhausted" and _goal is not None:
+                final_text = budget_stop_text(_goal)
+                print(f"\n{final_text}")
+                self._emit_event(
+                    AgentEventType.ERROR,
+                    {"error": final_text, "budget_exhausted": True},
+                )
+                self._emit_event(
+                    AgentEventType.TURN_END, {"final": True, "budget_exhausted": True}
+                )
+                break
+            if _budget == "warn" and _goal is not None:
+                self._warn_budget_once(_goal)
+
             # Context compaction first: summarize stale history (per-model
             # thresholds) while the full transcript still exists. Never raises.
             await maybe_compact(self)
@@ -1896,6 +1942,27 @@ class CodingAgent:
             assistant_msg = (
                 assistant_msg.to_dict() if hasattr(assistant_msg, "to_dict") else assistant_msg
             )
+
+            # 10/10: enforce the goal budget now that this turn's usage is
+            # known. Warn at 80%, hard-stop at the cap — no extra model call
+            # for a closing summary (that would spend the tokens the budget
+            # just ran out of; budget_stop_text explains instead).
+            _goal = self.goals.goal
+            _budget = budget_state(_goal)
+            if _budget == "warn" and _goal is not None:
+                self._warn_budget_once(_goal)
+            if _budget == "exhausted" and _goal is not None:
+                self.messages.append(assistant_msg)
+                final_text = budget_stop_text(_goal)
+                print(f"\n{final_text}")
+                self._emit_event(
+                    AgentEventType.ERROR,
+                    {"error": final_text, "budget_exhausted": True},
+                )
+                self._emit_event(
+                    AgentEventType.TURN_END, {"final": True, "budget_exhausted": True}
+                )
+                break
 
             self.messages.append(assistant_msg)
             self._emit_event(

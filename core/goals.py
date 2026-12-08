@@ -226,6 +226,48 @@ class GoalStore:
         return self.describe()
 
 
+BUDGET_WARN_FRACTION = 0.8
+
+
+def budget_state(goal: Goal | None) -> str:
+    """Classify a goal's budget: ``off`` | ``ok`` | ``warn`` | ``exhausted``.
+
+    Pure policy helper so the agent loop stays thin and the enforcement
+    rules are unit-testable without a live loop:
+
+    * ``off`` — no goal, no budget, or the goal is paused (pausing is the
+      documented escape hatch that lifts enforcement).
+    * ``warn`` — at/above 80% of the budget (one-line warning per run).
+    * ``exhausted`` — at/over the cap: the loop hard-stops before the next
+      model call instead of billing past the user's limit.
+
+    A zero budget counts as exhausted immediately — that is the honest
+    reading of ``/goal budget=0``.
+    """
+    if goal is None or goal.paused or goal.budget is None:
+        return "off"
+    if goal.spent >= goal.budget:
+        return "exhausted"
+    if goal.spent >= int(goal.budget * BUDGET_WARN_FRACTION):
+        return "warn"
+    return "ok"
+
+
+def budget_stop_text(goal: Goal) -> str:
+    """The hard-stop message shown when a goal's budget is exhausted.
+
+    Locally composed on purpose: asking the model for a closing summary
+    would spend the very tokens the budget just ran out of.
+    """
+    budget = goal.budget if goal.budget is not None else 0
+    return (
+        f"[BUDGET] Stopped: this goal's token budget is exhausted "
+        f"({goal.spent} spent of {budget}). Progress so far is kept in the "
+        "session. Continue with /goal budget=<larger>, lift the cap with "
+        "/goal budget=clear, or pause the goal with /goal pause."
+    )
+
+
 def goal_from_session(record: dict[str, Any] | None) -> Goal | None:
     """Extract a Goal from a session record (or its meta)."""
     if not record:

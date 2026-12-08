@@ -350,3 +350,120 @@ class TestApiUnreachableMessage:
         msg = ag._api_unreachable_message()
         assert "Could not reach" in msg
         assert "network" in msg.lower()
+
+
+def _usage_msg(prompt=80, completion=20, text="", tool_calls=None):
+    """A chat_stream-style assistant dict carrying token usage."""
+    msg: dict = {
+        "role": "assistant",
+        "content": text,
+        "_usage": {"prompt_tokens": prompt, "completion_tokens": completion},
+    }
+    if tool_calls:
+        msg["tool_calls"] = tool_calls
+    return msg
+
+
+class TestGoalBudgetEnforcement:
+    """10/10: /goal budget=<N> now WARNS at 80% and HARD-STOPS at the cap.
+
+    Previously the budget was tracked and announced but never enforced —
+    the run sailed past the user's cap. Now the loop stops before the
+    next model call (no closing summary: that would spend the tokens the
+    budget just ran out of).
+    """
+
+    @pytest.mark.asyncio
+    async def test_hard_stop_when_budget_exhausted_mid_run(self):
+        ag = _make_agent()
+        events = []
+        ag.callbacks.on_event = lambda e: events.append(e)
+        ag.set_goal("ship it")
+        ag.goals.set_budget(100)
+        # Turn 1 spends exactly the cap via usage, and asks for a tool —
+        # without enforcement the loop would run turn 2.
+        ag.llm_client = AsyncMock()
+        ag.llm_client.chat_stream = AsyncMock(
+            side_effect=[
+                _usage_msg(prompt=80, completion=20, tool_calls=[_tool_call("nope_tool_xyz", "c1")])
+            ]
+        )
+        result = await ag.run("do the thing", max_turns=20)
+        assert result.startswith("[BUDGET]")
+        assert ag.llm_client.chat_stream.call_count == 1, "must stop before billing turn 2"
+        assert ag.goals.goal is not None and ag.goals.goal.spent == 100
+        stopped = [
+            e
+            for e in events
+            if e.type.name == "ERROR" and e.payload.get("budget_exhausted")
+        ]
+        assert stopped, "expected an ERROR event flagged budget_exhausted=True"
+
+    @pytest.mark.asyncio
+    async def test_exhausted_goal_stops_before_first_model_call(self):
+        """A goal over its cap (resumed session / earlier run) must not
+        cost even one request on the next run()."""
+        ag = _make_agent()
+        ag.set_goal("ship it")
+        ag.goals.set_budget(100)
+        ag.goals.add_spent(150)
+        ag.llm_client = AsyncMock()
+        ag.llm_client.chat_stream = AsyncMock(side_effect=[_usage_msg(text="done")])
+        result = await ag.run("continue the work", max_turns=20)
+        assert result.startswith("[BUDGET]")
+        assert ag.llm_client.chat_stream.call_count == 0
+
+    @pytest.mark.asyncio
+    async def test_warn_at_80_percent_and_continue(self, capsys):
+        ag = _make_agent()
+        ag.set_goal("ship it")
+        ag.goals.set_budget(1000)
+        ag.llm_client = AsyncMock()
+        ag.llm_client.chat_stream = AsyncMock(
+            side_effect=[
+                _usage_msg(prompt=800, completion=50, tool_calls=[_tool_call("nope_tool_xyz", "c1")]),
+                _usage_msg(prompt=30, completion=10, text="done"),
+            ]
+        )
+        result = await ag.run("do the thing", max_turns=20)
+        # The warning did not stop the run — it finished naturally.
+        assert result == "done"
+        assert ag.llm_client.chat_stream.call_count == 2
+        out = capsys.readouterr().out
+        assert out.count("[BUDGET]") == 1, "one 80% warning, not one per turn"
+        assert "85%" in out  # the actual fill level, not the threshold
+        assert ag._budget_warned_for == 1000
+
+    @pytest.mark.asyncio
+    async def test_paused_goal_is_the_escape_hatch(self):
+        ag = _make_agent()
+        ag.set_goal("ship it")
+        ag.goals.set_budget(100)
+        ag.goals.add_spent(150)
+        ag.goals.pause()
+        ag.llm_client = AsyncMock()
+        ag.llm_client.chat_stream = AsyncMock(side_effect=[_usage_msg(text="done")])
+        result = await ag.run("keep going anyway", max_turns=20)
+        assert result == "done"
+        assert ag.llm_client.chat_stream.call_count == 1
+
+    def test_warning_rearms_when_budget_value_changes(self, capsys):
+        """Raising the cap allows one fresh warning at the new 80% mark.
+
+        The guard is the budget VALUE, not a boolean — /goal budget=1000 →
+        2000 re-arms, re-setting the same value does not. Unit-level on
+        purpose: through run() the carried-over spend would trip the hard
+        stop before a second warning could matter.
+        """
+        from core.goals import Goal
+
+        ag = _make_agent()
+        goal = Goal(text="ship it", budget=1000, spent=850)
+        ag._warn_budget_once(goal)  # first crossing: warns
+        ag._warn_budget_once(goal)  # same budget value: suppressed
+        goal.budget = 2000
+        goal.spent = 1600
+        ag._warn_budget_once(goal)  # new value: warns again
+        out = capsys.readouterr().out
+        assert out.count("[BUDGET]") == 2
+        assert "85%" in out and "80%" in out

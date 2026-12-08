@@ -1,9 +1,12 @@
 import pytest
 
 from core.goals import (
+    BUDGET_WARN_FRACTION,
     Goal,
     GoalStore,
     _format_budget,
+    budget_state,
+    budget_stop_text,
     goal_from_session,
     goal_into_session,
     parse_budget,
@@ -236,3 +239,69 @@ def test_session_helpers():
     result = goal_into_session(payload, None)
     assert result["goal"] is None
     assert "goal" not in result["meta"]
+
+
+# ── 10/10 round: budget enforcement policy (hard stop at the cap) ────
+
+
+def test_budget_state_off_cases():
+    # No goal, no budget, or paused goal -> enforcement disabled (pausing
+    # is the documented escape hatch).
+    assert budget_state(None) == "off"
+    assert budget_state(Goal(text="x")) == "off"
+    assert budget_state(Goal(text="x", budget=None, spent=10_000)) == "off"
+    paused = Goal(text="x", budget=100, spent=200)
+    paused.paused = True
+    assert budget_state(paused) == "off"
+
+
+def test_budget_state_ok_and_warn():
+    g = Goal(text="x", budget=1000, spent=100)
+    assert budget_state(g) == "ok"
+    # 80% is the warning edge (inclusive), just below it is not.
+    g.spent = 799
+    assert budget_state(g) == "ok"
+    g.spent = 800
+    assert budget_state(g) == "warn"
+    g.spent = 999
+    assert budget_state(g) == "warn"
+
+
+def test_budget_state_exhausted():
+    g = Goal(text="x", budget=1000)
+    g.spent = 1000
+    assert budget_state(g) == "exhausted"
+    g.spent = 5000
+    assert budget_state(g) == "exhausted"
+    # A zero budget stops immediately — the honest reading of budget=0.
+    assert budget_state(Goal(text="x", budget=0, spent=0)) == "exhausted"
+
+
+def test_budget_warn_fraction_is_80_percent():
+    assert BUDGET_WARN_FRACTION == 0.8
+
+
+def test_budget_stop_text_is_self_sufficient():
+    g = Goal(text="Fix the parser", budget=5000, spent=5123)
+    text = budget_stop_text(g)
+    # Says what happened, where the progress lives, and the three ways out.
+    assert text.startswith("[BUDGET]")
+    assert "5123" in text and "5000" in text
+    assert "session" in text
+    assert "/goal budget=" in text
+    assert "/goal pause" in text
+    # No extra model call for a summary — the message is composed locally,
+    # so it must not ask the model for anything.
+    assert "summar" not in text.lower()
+
+
+def test_budget_state_survives_session_roundtrip():
+    # A resumed session must keep its exhaustion status: restore a goal
+    # over its cap and the loop must stop before the first model call.
+    store = GoalStore()
+    store.set("Big refactor")
+    store.set_budget(1000)
+    store.add_spent(1200)
+    restored = goal_from_session({"goal": store.to_dict()})
+    assert restored is not None
+    assert budget_state(restored) == "exhausted"
