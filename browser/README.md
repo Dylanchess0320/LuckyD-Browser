@@ -289,13 +289,17 @@ browsers). **H.264/AAC-only videos don't** — you get a format error on
 some news sites' embeds and direct `.mp4` links.
 
 Why: Qt WebEngine (the PySide6 wheels we build on) is compiled WITHOUT
-proprietary codecs — a build-time flag (`-webengine-proprietary-codecs`),
-with FFmpeg statically linked into `Qt6WebEngineCore.dll` (there is no
-drop-in codec pack, unlike Electron/Chrome). Qt's own documentation
-warns that anyone *distributing* codec-enabled builds must acquire the
-MPEG-LA / Via-LA patent licences themselves, and no official PySide6/Qt
-binary ships them — so LuckyD doesn't either (probed 2026-12-07:
-`canPlayType('video/mp4; codecs="avc1.42E01E"')` returns `''`).
+proprietary codecs — a build-time flag (`-webengine-proprietary-codecs`)
+gated inside Chromium itself. The engine loads Qt's LGPL FFmpeg DLLs at
+runtime (the frozen build must bundle them — see
+`LuckyDBrowser.spec`), but those builds contain no H.264/AAC decoders,
+and swapping in other DLLs cannot add codecs the engine refuses at build
+time (no drop-in codec pack exists, unlike Electron/Chrome). Qt's own
+documentation warns that anyone *distributing* codec-enabled builds
+must acquire the MPEG-LA / Via-LA patent licences themselves, and no
+official PySide6/Qt binary ships them — so LuckyD doesn't either
+(probed 2026-12-07: `canPlayType('video/mp4; codecs="avc1.42E01E"')`
+returns `''`).
 
 The browser detects this at startup (`browser_core/codecs.py`) and
 explains it with a one-time toast instead of leaving a failed video to

@@ -2,8 +2,11 @@
 
 Why this exists (stability round, 2026-12-07): the stock PyPI PySide6
 wheels build Qt WebEngine WITHOUT proprietary codecs — a compile-time flag
-(``-webengine-proprietary-codecs``), with FFmpeg statically linked into
-``Qt6WebEngineCore`` (no drop-in codec pack exists, unlike Electron).
+(``-webengine-proprietary-codecs``) gated inside Chromium. Qt WebEngine
+6.8+ loads its LGPL FFmpeg DLLs at runtime (frozen builds must bundle
+them), but Qt's builds contain no H.264/AAC decoders, and swapping DLLs
+cannot add codecs the engine refuses at build time (no drop-in codec
+pack exists, unlike Electron).
 Empirically, on PySide6 6.11.3 / Chromium 140:
 
 * ``canPlayType('video/mp4; codecs="avc1.42E01E"')`` -> ``''``

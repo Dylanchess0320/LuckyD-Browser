@@ -27,7 +27,7 @@ if str(_BROWSER_DIR) not in sys.path:
 if str(_REPO_ROOT) not in sys.path:
     sys.path.append(str(_REPO_ROOT))
 
-from browser_core.codecs import (  # noqa: E402
+from browser_core.codecs import (
     CODEC_PROBE_JS,
     classify_codec_support,
     codec_notice_text,

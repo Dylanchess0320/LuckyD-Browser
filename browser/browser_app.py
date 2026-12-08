@@ -183,13 +183,12 @@ class BrowserApp:
         try:
             import json as _json
 
-            from PySide6.QtWebEngineCore import QWebEnginePage
-
             from browser_core.codecs import (
                 CODEC_PROBE_JS,
                 classify_codec_support,
                 codec_notice_text,
             )
+            from PySide6.QtWebEngineCore import QWebEnginePage
 
             page = QWebEnginePage(self.profile, None)
 
