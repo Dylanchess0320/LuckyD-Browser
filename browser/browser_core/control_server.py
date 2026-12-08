@@ -1480,6 +1480,17 @@ class QtBrowserBackend:
         )
         with contextlib.suppress(Exception):
             info["ads_blocked"] = int(self._app.adblock.blocked_count)
+        with contextlib.suppress(Exception):
+            # Engine codec capability (offscreen probe at startup) — lets
+            # dashboards/agents explain H.264-only video failures instead
+            # of misreporting them as site bugs.
+            from browser_core.codecs import CODEC_EXPLAINER, codecs_missing
+
+            support = getattr(self._app, "codec_support", None)
+            if isinstance(support, dict) and support.get("probed"):
+                info["codecs"] = dict(support)
+                if codecs_missing(support):
+                    info["codecs"]["note"] = CODEC_EXPLAINER
         try:  # harness reachability — network stays off the GUI thread
             import httpx
 

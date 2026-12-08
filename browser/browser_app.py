@@ -112,6 +112,10 @@ class BrowserApp:
         # Session cookies so our own tabs authenticate to the loopback
         # servers without JS-visible tokens (4.0).
         self.install_local_auth_cookies(self.profile)
+        # Engine codec capability (H.264/AAC) — detected once, offscreen;
+        # powers the one-time "some videos won't play" notice and /status.
+        self.codec_support: dict = {"probed": False}
+        self._probe_codecs_async()
         self.qapp.aboutToQuit.connect(self.stop_control_server)
         self.qapp.aboutToQuit.connect(self.stop_terminal_server)
         self.qapp.aboutToQuit.connect(self.stop_harness)
@@ -163,6 +167,57 @@ class BrowserApp:
     def apply_adblock(self, enabled: bool) -> None:
         self.settings.set("adblock_enabled", enabled)
         self.adblock.set_enabled(enabled)
+
+    # ── engine codec capability ─────────────────────────────────────
+    def _probe_codecs_async(self) -> None:
+        """One-shot offscreen probe of the engine's H.264/AAC support.
+
+        The stock PySide6 wheels build Qt WebEngine without proprietary
+        codecs, so H.264-only videos fail with a format error while
+        YouTube (VP9/Opus) plays fine. Rather than letting that read as a
+        browser bug, record the capability and explain it once. The
+        runJavaScript callback only ever fires from the event loop — i.e.
+        after __init__ has created the windows — so the toast has a
+        window to land on. Detection must never block or crash startup.
+        """
+        try:
+            import json as _json
+
+            from PySide6.QtWebEngineCore import QWebEnginePage
+
+            from browser_core.codecs import (
+                CODEC_PROBE_JS,
+                classify_codec_support,
+                codec_notice_text,
+            )
+
+            page = QWebEnginePage(self.profile, None)
+
+            def _done(raw) -> None:
+                try:
+                    if isinstance(raw, str):
+                        with contextlib.suppress(Exception):
+                            support = classify_codec_support(_json.loads(raw))
+                    else:
+                        support = classify_codec_support(None)
+                    self.codec_support = support
+                    if support.get("probed"):
+                        self.settings.set("codec_h264", bool(support.get("h264")))
+                        self.settings.set("codec_aac", bool(support.get("aac")))
+                    notice = codec_notice_text(support)
+                    if notice and not bool(self.settings.get("codec_notice_shown", False)):
+                        self.settings.set("codec_notice_shown", True)
+                        for win in list(self.windows):
+                            with contextlib.suppress(Exception):
+                                win.toasts.show(notice, kind="warn")
+                except Exception:
+                    pass  # capability detection is cosmetic, never fatal
+                finally:
+                    page.deleteLater()
+
+            page.runJavaScript(CODEC_PROBE_JS, _done)
+        except Exception:
+            self.codec_support = {"probed": False}
 
     def _current_page_url(self) -> str:
         """URL of the active tab (autofill host cross-check; GUI thread)."""

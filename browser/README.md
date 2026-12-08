@@ -281,6 +281,32 @@ bills. A 402 means "balance negative / credits insufficient" — a block,
 not a charge. The model picker labels each entry `· flat subscription` or
 `· credit-billed ⚠` so the boundary is always visible.
 
+## Video codecs (H.264/AAC) — known, deliberate limitation
+
+Videos on **YouTube and most sites play fine** (the engine ships the open
+VP9/AV1/Opus decoders, and YouTube serves those to Chromium-family
+browsers). **H.264/AAC-only videos don't** — you get a format error on
+some news sites' embeds and direct `.mp4` links.
+
+Why: Qt WebEngine (the PySide6 wheels we build on) is compiled WITHOUT
+proprietary codecs — a build-time flag (`-webengine-proprietary-codecs`),
+with FFmpeg statically linked into `Qt6WebEngineCore.dll` (there is no
+drop-in codec pack, unlike Electron/Chrome). Qt's own documentation
+warns that anyone *distributing* codec-enabled builds must acquire the
+MPEG-LA / Via-LA patent licences themselves, and no official PySide6/Qt
+binary ships them — so LuckyD doesn't either (probed 2026-12-07:
+`canPlayType('video/mp4; codecs="avc1.42E01E"')` returns `''`).
+
+The browser detects this at startup (`browser_core/codecs.py`) and
+explains it with a one-time toast instead of leaving a failed video to
+look like a browser bug; `GET /status` reports the capability as
+`codecs: {h264, aac, vp9, probed}`.
+
+Enabling them anyway is a **distributor decision** (licence cost/legal
+exposure) plus a custom Qt WebEngine build (~100 GB, Chromium-scale): if
+you want that, the steps are in `browser_core/codecs.py`'s docstring and
+`qa-logs/repro_crash_media.py` is the acceptance test.
+
 ## Roadmap (not built yet)
 
 - **Vision agent** — the screenshot pipeline is DONE (`browser_core/
