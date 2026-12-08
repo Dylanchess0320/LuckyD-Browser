@@ -279,6 +279,77 @@ _PROVIDER_ALIASES = {
     # its own provider again, so "opencode" resolves to opencode itself.
 }
 
+# Provider prefixes for "/model <provider> <name>" direct switches and bare
+# "/model <provider>" pickers -- one list for the REPL, the in-picker prompt,
+# and the CLI `model` subcommand. They used to be three drifting copies,
+# which is why opencode/opencode-go worked in one place and not another.
+# Longest first so "opencode-go-glm" wins over "opencode-go" over
+# "opencode", and the cline-* ids win over bare "cline".
+_MODEL_PROVIDER_PREFIXES = (
+    "opencode-go-glm",
+    "cline-usage",
+    "cline-pass",
+    "opencode-go",
+    "clinepass",
+    "openrouter",
+    "anthropic",
+    "deepseek",
+    "moonshot",
+    "opencode",
+    "minimax",
+    "mistral",
+    "google",
+    "gemini",
+    "ollama",
+    "openai",
+    "cline",
+    "groq",
+    "meta",
+    "xai",
+    "zai",
+)
+
+
+def _bare_provider_query(low: str) -> str | None:
+    """Provider key for a bare ``/model <provider>`` query, else None.
+
+    Accepts an optional ``list``/``all`` suffix (``openrouter list``) and
+    resolves aliases (``cline`` -> ``cline-usage``, ``gemini`` -> ``google``).
+    """
+    bare = low.strip()
+    for suffix in (" list", " all"):
+        if bare.endswith(suffix):
+            bare = bare[: -len(suffix)].strip()
+            break
+    if bare in _MODEL_PROVIDER_PREFIXES:
+        return _PROVIDER_ALIASES.get(bare, bare)
+    return None
+
+
+def _provider_sections(sections: list[dict], pkey: str) -> list[dict]:
+    """Only one provider's groups (free + paid) from catalog sections."""
+    from core.providers import provider_key_from_label
+
+    display = _PROVIDER_DISPLAY_NAMES.get(pkey, pkey)
+    out: list[dict] = []
+    for section in sections or []:
+        groups = []
+        for group in section.get("groups", []) or []:
+            gkey = str(group.get("provider_key") or "").lower() or provider_key_from_label(
+                str(group.get("provider", ""))
+            )
+            if gkey == pkey:
+                groups.append(group)
+        if groups:
+            out.append(
+                {
+                    "tier": section.get("tier", "free"),
+                    "label": f"{section.get('label', 'Models')} - {display}",
+                    "groups": groups,
+                }
+            )
+    return out
+
 
 def _contributor_on() -> bool:
     """Contributor tier is opt-in only (see core/contributor.py)."""
@@ -1172,7 +1243,32 @@ def _resolve_provider(provider_hint: str | None, model_name: str) -> dict:
             "thinking": False,
         }
 
-    # No provider hint — try to detect from model name itself
+    if provider:
+        # Custom providers (lucky-code custom-provider add ...) live outside
+        # PROVIDER_DEFAULTS. Resolve them explicitly: an explicit provider
+        # hint must never silently fall through to the DeepSeek default.
+        try:
+            from core.custom_providers import get_provider
+
+            custom = get_provider(provider)
+        except Exception:
+            custom = None
+        if custom is not None:
+            resolved_model = model_name or (custom.models[0] if custom.models else "")
+            if not resolved_model:
+                ui.warn(f"{provider} model name required. Try: /model {provider} <name>")
+                return None
+            return {
+                "api_key": (os.environ.get(custom.api_key_env, "") if custom.api_key_env else ""),
+                "base_url": custom.base_url,
+                "model": resolved_model,
+                "provider": custom.id,
+                "thinking": False,
+            }
+        ui.warn(f"Unknown provider: {provider}. Run: lucky-code providers")
+        return None
+
+    # No provider hint -- try to detect from model name itself
     model_lower = (model_name or "").lower()
     for p in ("openai", "anthropic", "google", "ollama"):
         if model_lower.startswith(p):
@@ -1277,8 +1373,8 @@ def _persist_model_selection(provider: str, model: str) -> None:
         "moonshot": "MOONSHOT_MODEL",
         "meta": "META_MODEL",
         "mistral": "MISTRAL_MODEL",
-    }.get(provider)
-    if not env_key or not model:
+    }.get(provider, "CODING_AGENT_MODEL")
+    if not model:
         return
     try:
         lines = ENV_FILE.read_text(encoding="utf-8-sig").splitlines() if ENV_FILE.exists() else []
@@ -1353,6 +1449,7 @@ async def handle_model_command(agent: CodingAgent, cmd: str) -> bool:
     # "/model free" / list  → same (explicit)
     # "/model all"          → full catalog (free + paid)
     # "/model 12"           → pick by number from free catalog
+    # "/model <provider>"   -> that provider\'s catalog picker
     # "/model <provider> <name>" → direct provider switch
     # "/model <fuzzy>"      → fuzzy across all free models (e.g. nemotron, kimi, qwen, spark)
     raw = cmd[len("model") :].strip()
@@ -1375,27 +1472,6 @@ async def handle_model_command(agent: CodingAgent, cmd: str) -> bool:
                     idx += 1
                     flat[idx] = (pkey, str(m))
         return flat
-
-    def _openrouter_sections() -> list[dict]:
-        """Only OpenRouter groups, free + paid, from the live catalog."""
-        sections = model_catalog(free_only=False, live=True)
-        out: list[dict] = []
-        for section in sections or []:
-            groups = [
-                g
-                for g in section.get("groups", []) or []
-                if str(g.get("provider_key") or "").lower() == "openrouter"
-                or "openrouter" in str(g.get("provider", "")).lower()
-            ]
-            if groups:
-                out.append(
-                    {
-                        "tier": section.get("tier", "free"),
-                        "label": f"{section.get('label', 'Models')} · OpenRouter",
-                        "groups": groups,
-                    }
-                )
-        return out
 
     async def _pick_from(sections: list[dict]) -> None:
         """Show a catalog and switch to the numbered/fuzzy pick."""
@@ -1421,26 +1497,7 @@ async def handle_model_command(agent: CodingAgent, cmd: str) -> bool:
             else:
                 ui.warn(f"No model #{choice} — pick 1…{len(flat)}")
             return
-        for p in (
-            "cline-usage",
-            "cline-pass",
-            "clinepass",
-            "cline",
-            "openrouter",
-            "groq",
-            "zai",
-            "google",
-            "ollama",
-            "deepseek",
-            "openai",
-            "anthropic",
-            "xai",
-            "moonshot",
-            "meta",
-            "mistral",
-            "opencode",
-            "opencode-go",
-        ):
+        for p in _MODEL_PROVIDER_PREFIXES:
             if choice.lower().startswith(p + " "):
                 _switch_model(
                     agent,
@@ -1475,9 +1532,20 @@ async def handle_model_command(agent: CodingAgent, cmd: str) -> bool:
         await _pick_from(model_catalog(free_only=True, live=True))
         return False
 
-    # "/model openrouter" → every live OpenRouter model, free + paid
-    if low in ("openrouter", "openrouter list", "openrouter all"):
-        await _pick_from(_openrouter_sections())
+    # "/model <provider>" -> that provider's catalog picker (free + paid)
+    bare_provider = _bare_provider_query(low)
+    if bare_provider:
+        sections = _provider_sections(
+            model_catalog(free_only=False, live=bare_provider == "openrouter"),
+            bare_provider,
+        )
+        if sections:
+            await _pick_from(sections)
+        else:
+            ui.warn(
+                f"No catalog models for {bare_provider} -- "
+                f"switch directly: /model {bare_provider} <model-name>"
+            )
         return False
 
     if low in ("all", "paid", "free all", "all free", "show all", "full"):
@@ -1486,7 +1554,7 @@ async def handle_model_command(agent: CodingAgent, cmd: str) -> bool:
             current_model=getattr(agent, "model", "") or "",
         )
         ui.info(
-            "Tip: /model openrouter for the full live roster · "
+            "Tip: /model <provider> for one provider's roster · "
             "/model <name> fuzzy-switches · /model free for free-only"
         )
         return False
@@ -1510,28 +1578,7 @@ async def handle_model_command(agent: CodingAgent, cmd: str) -> bool:
     # Provider-prefixed direct switch: "/model cline kimi"
     provider = None
     desired = raw
-    for p in (
-        "cline-usage",
-        "cline-pass",
-        "clinepass",
-        "cline",
-        "openrouter",
-        "groq",
-        "anthropic",
-        "deepseek",
-        "openai",
-        "google",
-        "gemini",
-        "ollama",
-        "zai",
-        "minimax",
-        "xai",
-        "moonshot",
-        "meta",
-        "mistral",
-        "opencode",
-        "opencode-go",
-    ):
+    for p in _MODEL_PROVIDER_PREFIXES:
         if low.startswith(p + " "):
             provider = _PROVIDER_ALIASES.get(p, p)
             desired = raw[len(p) + 1 :].strip()
@@ -2268,25 +2315,7 @@ def _resolve_model_query(raw_query: str) -> tuple[str, str] | None:
     # Provider-prefixed direct switch
     provider = None
     picked = ""
-    for p in (
-        "cline-usage",
-        "cline-pass",
-        "clinepass",
-        "cline",
-        "openrouter",
-        "groq",
-        "zai",
-        "google",
-        "ollama",
-        "deepseek",
-        "openai",
-        "anthropic",
-        "minimax",
-        "xai",
-        "moonshot",
-        "meta",
-        "mistral",
-    ):
+    for p in _MODEL_PROVIDER_PREFIXES:
         if raw_query.lower().startswith(p + " "):
             provider = _PROVIDER_ALIASES.get(p, p)
             picked = raw_query[len(p) + 1 :].strip()
