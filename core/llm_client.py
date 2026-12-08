@@ -16,6 +16,7 @@ import httpx
 
 from .cline_credit import record_cline_credit_exhausted
 from .context_manager import ContextManager
+from .effort import get_effort
 
 # Models whose thinking mode makes function-call thought signatures mandatory
 _GEMINI_THINKING_RE = re.compile(r"gemini-[3-9]|thinking", re.IGNORECASE)
@@ -630,7 +631,9 @@ class LLMClient:
             self.model.endswith("-free") or "free" in self.model.lower()
         ):
             payload["thinking"] = {"type": "enabled"}
-            payload["reasoning_effort"] = "high"
+            # 10/10: effort dial — the Config tool's `effort` setting now
+            # reaches the payload (was hardcoded "high"; default unchanged).
+            payload["reasoning_effort"] = get_effort()
         return payload
 
     @staticmethod

@@ -38,6 +38,7 @@ def test_terminal_help_covers_every_builtin_command():
 
     visible = {command.split()[0].lstrip("/") for command, _ in SLASH_COMMANDS}
     assert set(sc.BUILTIN_COMMANDS) <= visible
+    assert {"doctor", "contributor", "checkpoints", "undo", "handoff"} <= visible
 
 
 def test_cli_help_surfaces_workflow_commands(capsys):

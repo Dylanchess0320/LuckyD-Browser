@@ -161,6 +161,8 @@ SLASH_COMMANDS: list[tuple[str, str]] = [
     ("/model <name>", "Fuzzy switch — e.g. /model nemotron, /model kimi, /model qwen"),
     ("/model <n>", "Pick by number from the catalog"),
     ("/providers", "List AI providers — status, cost tier, current"),
+    ("/doctor", "Check provider and Multi Agent Terminal backend health"),
+    ("/contributor on|off", "Explicitly opt into or leave the contributor model tier"),
     ("/apikey", "Paste & enable a provider API key (saved to .env)"),
     ("/apikey <provider>", "Hidden input - e.g. /apikey openrouter"),
     ("/apikey remove <provider>", "Remove a saved API key"),
