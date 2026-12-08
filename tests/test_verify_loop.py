@@ -5,7 +5,8 @@ file, mypy really flags a type error, the affected pytest files really
 run, the independent-reviewer callback really rides the report, and the
 agent loop really appends the [verify] block to a Write tool result.
 
-Opt-outs (LUCKYD_NO_VERIFY=1, /verify off, reviewer-disable attribute)
+Opt-outs (LUCKYD_NO_VERIFY=1, /verify off, reviewer-disable attribute),
+the reviewer's opt-in default (LUCKYD_VERIFY_REVIEW=1, /verify review on),
 and the honest skip paths are pinned too.
 """
 
@@ -48,6 +49,53 @@ def test_disabled_flag_and_env(monkeypatch):
     assert verify_loop.is_enabled() is True
     monkeypatch.setenv("LUCKYD_NO_VERIFY", "1")
     assert verify_loop.is_enabled() is False
+
+
+def test_review_opt_in_default_off(monkeypatch):
+    """The reviewer is OFF by default; env opt-in and the session flag turn it on."""
+    monkeypatch.delenv("LUCKYD_VERIFY_REVIEW", raising=False)
+    monkeypatch.delenv("LUCKYD_NO_VERIFY", raising=False)
+    old_enabled = verify_loop.is_enabled()
+    old_review = verify_loop.is_review_enabled()
+    verify_loop.set_enabled(True)
+    verify_loop.set_review_enabled(False)
+    try:
+        assert verify_loop.is_review_enabled() is False
+        verify_loop.set_review_enabled(True)
+        assert verify_loop.is_review_enabled() is True
+        verify_loop.set_review_enabled(False)
+        monkeypatch.setenv("LUCKYD_VERIFY_REVIEW", "1")
+        assert verify_loop.is_review_enabled() is True
+        monkeypatch.setenv("LUCKYD_VERIFY_REVIEW", "0")
+        assert verify_loop.is_review_enabled() is False
+        monkeypatch.delenv("LUCKYD_VERIFY_REVIEW", raising=False)
+        verify_loop.set_review_enabled(True)
+        monkeypatch.setenv("LUCKYD_NO_VERIFY", "1")
+        assert verify_loop.is_review_enabled() is False  # loop off vetoes review
+    finally:
+        verify_loop.set_enabled(old_enabled)
+        verify_loop.set_review_enabled(old_review)
+
+
+async def test_review_off_by_default_no_callback(tmp_path: Path, monkeypatch):
+    """Default: the reviewer callback is never invoked and no review key lands."""
+    monkeypatch.delenv("LUCKYD_VERIFY_REVIEW", raising=False)
+    monkeypatch.delenv("LUCKYD_NO_VERIFY", raising=False)
+    verify_loop.set_enabled(True)
+    verify_loop.set_review_enabled(False)
+    target = tmp_path / "default_off_mod.py"
+    target.write_text("x = 1\n", encoding="utf-8")
+    called = []
+
+    async def fake_reviewer(diff_text: str) -> str:
+        called.append(diff_text)
+        return "VERDICT: OK"
+
+    report = await verify_loop.run_verify_loop(target, reviewer=fake_reviewer)
+    assert called == []
+    assert "review" not in report
+    assert "VERDICT" not in verify_loop.render_report(report)
+    assert "lint" in report  # mechanical legs still ran
 
 
 async def test_disabled_loop_returns_skipped(tmp_path: Path):
@@ -148,54 +196,73 @@ async def test_tests_leg_pass_and_fail(tmp_path: Path):
     assert "test_mod_b.py" in tests_leg.get("files", [])
 
 
-async def test_reviewer_callback_and_skips(tmp_path: Path):
+async def test_reviewer_callback_and_skips(tmp_path: Path, monkeypatch):
     target = tmp_path / "reviewed_mod.py"
     target.write_text("x = 1\n", encoding="utf-8")
+    monkeypatch.delenv("LUCKYD_VERIFY_REVIEW", raising=False)
+    verify_loop.set_review_enabled(True)
+    try:
 
-    async def fake_reviewer(diff_text: str) -> str:
-        assert "x = 1" in diff_text or "new file" in diff_text
-        return "Independent pass looks fine.\nVERDICT: OK"
+        async def fake_reviewer(diff_text: str) -> str:
+            assert "x = 1" in diff_text or "new file" in diff_text
+            return "Independent pass looks fine.\nVERDICT: OK"
 
-    report = await verify_loop.run_verify_loop(target, reviewer=fake_reviewer)
-    review = report.get("review") or {}
-    assert review.get("state") == "ok"
-    assert "VERDICT: OK" in str(review.get("verdict"))
-    assert "VERDICT: OK" in verify_loop.render_report(report)
+        report = await verify_loop.run_verify_loop(target, reviewer=fake_reviewer)
+        review = report.get("review") or {}
+        assert review.get("state") == "ok"
+        assert "VERDICT: OK" in str(review.get("verdict"))
+        assert "VERDICT: OK" in verify_loop.render_report(report)
 
-    async def boom(diff_text: str) -> str:
-        raise RuntimeError("review channel down")
+        async def boom(diff_text: str) -> str:
+            raise RuntimeError("review channel down")
 
-    report = await verify_loop.run_verify_loop(target, reviewer=boom)
-    review = report.get("review") or {}
-    assert review.get("state") == "error"
-    assert "lint" in report  # the other legs still ran
+        report = await verify_loop.run_verify_loop(target, reviewer=boom)
+        review = report.get("review") or {}
+        assert review.get("state") == "error"
+        assert "lint" in report  # the other legs still ran
 
-    report = await verify_loop.run_verify_loop(target, reviewer=None)
-    review = report.get("review") or {}
-    assert review.get("state") == "skipped"
-    assert "no independent reviewer" in str(review.get("note"))
+        report = await verify_loop.run_verify_loop(target, reviewer=None)
+        review = report.get("review") or {}
+        assert review.get("state") == "skipped"
+        assert "no independent reviewer" in str(review.get("note"))
+    finally:
+        verify_loop.set_review_enabled(False)
 
 
 # ── slash command ───────────────────────────────────────────────────────
 
 
-def test_slash_verify_on_off_status():
+def test_slash_verify_on_off_status(monkeypatch):
     from core import slash_commands as sc
 
+    monkeypatch.delenv("LUCKYD_VERIFY_REVIEW", raising=False)
+    monkeypatch.delenv("LUCKYD_NO_VERIFY", raising=False)
     old = verify_loop.is_enabled()
+    old_review = verify_loop.is_review_enabled()
     try:
         handled, off = sc.handle_slash("/verify off", None)
-        assert handled and "DISABLED" in off
+        assert handled and "DISABLED" in str(off)
         assert verify_loop.is_enabled() is False
         handled, on = sc.handle_slash("/verify on", None)
-        assert handled and "ENABLED" in on
+        assert handled and "ENABLED" in str(on)
         assert verify_loop.is_enabled() is True
+        assert verify_loop.is_review_enabled() is True  # /verify on opts the reviewer in
         handled, status = sc.handle_slash("/verify status", None)
-        assert handled and "enabled" in status
+        assert handled and "enabled" in str(status)
+        assert "reviewer" in str(status).lower()
+        # Granular reviewer toggle; the loop itself is untouched.
+        handled, roff = sc.handle_slash("/verify review off", None)
+        assert handled and "REVIEWER disabled" in str(roff)
+        assert verify_loop.is_review_enabled() is False
+        assert verify_loop.is_enabled() is True
+        handled, ron = sc.handle_slash("/verify review on", None)
+        assert handled and "enabled" in str(ron).lower()
+        assert verify_loop.is_review_enabled() is True
         handled, help_text = sc.handle_slash("/help", None)
-        assert handled and "/verify" in help_text
+        assert handled and "/verify" in str(help_text)
     finally:
         verify_loop.set_enabled(old)
+        verify_loop.set_review_enabled(old_review)
 
 
 # ── agent-loop integration: the report rides a REAL Write ────────────────
@@ -232,8 +299,8 @@ def _make_agent():
     async def _noop_refresh(query):
         return False
 
-    ag._extract_session_memories = _noop_extract
-    ag._refresh_memory_context = _noop_refresh
+    ag._extract_session_memories = _noop_extract  # type: ignore[method-assign]
+    ag._refresh_memory_context = _noop_refresh  # type: ignore[method-assign]
     return ag
 
 
@@ -249,6 +316,7 @@ async def test_agent_write_gets_verify_report(tmp_path: Path, monkeypatch):
     target = tmp_path / "agent_written.py"
     content = "import os\n\n\ndef g():\n    return 2\n"
     monkeypatch.delenv("LUCKYD_NO_VERIFY", raising=False)
+    monkeypatch.setenv("LUCKYD_VERIFY_REVIEW", "1")  # opt the reviewer in for this test
     verify_loop.set_enabled(True)
 
     async def fake_review(diff_text: str) -> str:
@@ -269,7 +337,11 @@ async def test_agent_write_gets_verify_report(tmp_path: Path, monkeypatch):
     )
     await ag.run("write it", max_turns=4)
 
-    results = {m.get("tool_call_id"): str(m.get("content", "")) for m in ag.messages if m.get("role") == "tool"}
+    results = {
+        m.get("tool_call_id"): str(m.get("content", ""))
+        for m in ag.messages
+        if m.get("role") == "tool"
+    }
     out = results.get("c1", "")
     assert "Error" not in out[:20]
     assert "[verify]" in out
@@ -277,6 +349,44 @@ async def test_agent_write_gets_verify_report(tmp_path: Path, monkeypatch):
     assert "VERDICT: OK" in out
     # The auto-fix REALLY happened through the whole chain.
     assert "import os" not in target.read_text(encoding="utf-8")
+
+
+async def test_agent_write_review_off_by_default(tmp_path: Path, monkeypatch):
+    """Default end to end: [verify] rides the Write, but no reviewer runs."""
+    target = tmp_path / "agent_default_off.py"
+    content = "import os\n\n\ndef g():\n    return 2\n"
+    monkeypatch.delenv("LUCKYD_NO_VERIFY", raising=False)
+    monkeypatch.delenv("LUCKYD_VERIFY_REVIEW", raising=False)
+    verify_loop.set_enabled(True)
+    verify_loop.set_review_enabled(False)
+
+    async def fake_review(diff_text: str) -> str:
+        return "Fresh-context pass: nothing suspicious.\nVERDICT: OK"
+
+    ag = _make_agent()
+    ag._fresh_context_review = fake_review
+    ag.llm_client = _FakeLLMClient(
+        [
+            {
+                "content": "",
+                "tool_calls": [
+                    _tool_call("Write", "c1", {"file_path": str(target), "content": content})
+                ],
+            },
+            {"content": "done"},
+        ]
+    )
+    await ag.run("write it", max_turns=4)
+
+    results = {
+        m.get("tool_call_id"): str(m.get("content", ""))
+        for m in ag.messages
+        if m.get("role") == "tool"
+    }
+    out = results.get("c1", "")
+    assert "[verify]" in out
+    assert "ruff: clean (auto-fixed)" in out
+    assert "VERDICT" not in out  # reviewer never ran
 
 
 async def test_agent_verify_opt_outs(tmp_path: Path, monkeypatch):
@@ -297,7 +407,11 @@ async def test_agent_verify_opt_outs(tmp_path: Path, monkeypatch):
         ]
     )
     await ag.run("write a note", max_turns=4)
-    results = {m.get("tool_call_id"): str(m.get("content", "")) for m in ag.messages if m.get("role") == "tool"}
+    results = {
+        m.get("tool_call_id"): str(m.get("content", ""))
+        for m in ag.messages
+        if m.get("role") == "tool"
+    }
     assert "[verify]" not in results.get("c1", "")
 
     # Reviewer agents (marked _verify_disabled) never trigger the loop.
@@ -316,7 +430,11 @@ async def test_agent_verify_opt_outs(tmp_path: Path, monkeypatch):
         ]
     )
     await ag2.run("write it", max_turns=4)
-    results = {m.get("tool_call_id"): str(m.get("content", "")) for m in ag2.messages if m.get("role") == "tool"}
+    results = {
+        m.get("tool_call_id"): str(m.get("content", ""))
+        for m in ag2.messages
+        if m.get("role") == "tool"
+    }
     assert "[verify]" not in results.get("c2", "")
 
     # The env opt-out kills the loop globally.
@@ -328,12 +446,18 @@ async def test_agent_verify_opt_outs(tmp_path: Path, monkeypatch):
             {
                 "content": "",
                 "tool_calls": [
-                    _tool_call("Write", "c3", {"file_path": str(code_target2), "content": "z = 4\n"})
+                    _tool_call(
+                        "Write", "c3", {"file_path": str(code_target2), "content": "z = 4\n"}
+                    )
                 ],
             },
             {"content": "done"},
         ]
     )
     await ag3.run("write it", max_turns=4)
-    results = {m.get("tool_call_id"): str(m.get("content", "")) for m in ag3.messages if m.get("role") == "tool"}
+    results = {
+        m.get("tool_call_id"): str(m.get("content", ""))
+        for m in ag3.messages
+        if m.get("role") == "tool"
+    }
     assert "[verify]" not in results.get("c3", "")

@@ -34,7 +34,7 @@ BUILTIN_COMMANDS: dict[str, str] = {
     "keys": "List providers that already have a saved API key",
     "diff": "Show this session's agent commits + the working tree status",
     "autocommit": "Per-change agent commits (opt-in): /autocommit on|off|status",
-    "verify": "Post-edit verification loop: /verify on|off|status",
+    "verify": "Post-edit verification loop: /verify on|off|status|review on|off",
     "sandbox": "OS sandbox for agent tools: /sandbox status|read-only|workspace-write|full-access|"
     " network on|off| allow-domain D | deny-domain D | add-root P | remove-root P",
 }
@@ -316,24 +316,43 @@ def _handle_sandbox(agent: Any, args: str) -> str:
 
 
 def _handle_verify(agent: Any, args: str) -> str:
-    """/verify on|off|status — the post-edit verification loop.
+    """``/verify on|off|status|review on|off`` - the post-edit verification loop.
 
     The loop runs after every agent Write/Edit on a code file: ruff with
-    safe auto-fixes, mypy (or tsc), the affected pytest files, and an
-    independent fresh-context review of the diff — the report rides the
-    tool result so the model sees ground truth without asking.
+    safe auto-fixes, mypy (or tsc), and the affected pytest files. The
+    independent fresh-context review of the diff is OPT-IN (off by
+    default): it costs a second model pass per edit, so enable it only
+    when you want it - ``LUCKYD_VERIFY_REVIEW=1`` (env), ``/verify on``
+    (loop + reviewer), or ``/verify review on`` (reviewer only).
+    ``/verify off`` (or ``LUCKYD_NO_VERIFY=1``) disables the whole loop.
     """
     del agent  # the loop is process-wide, not per-agent
     try:
         from core import verify_loop
 
         arg = (args or "").strip().lower()
+        if arg in ("review on", "review 1", "review true", "review yes"):
+            verify_loop.set_review_enabled(True)
+            return (
+                "Verify REVIEWER enabled: after the mechanical checks, an "
+                "independent fresh-context review runs over each edit's diff "
+                "(a second model pass per edit - bounded by "
+                "LUCKYD_VERIFY_REVIEW_TIMEOUT=240s). Turn it off with "
+                "/verify review off."
+            )
+        if arg in ("review off", "review 0", "review false", "review no"):
+            verify_loop.set_review_enabled(False)
+            return (
+                "Verify REVIEWER disabled: edits still get ruff(+fix) + "
+                "mypy/tsc + the affected tests, but no second-model review."
+            )
         if arg in ("on", "1", "true", "yes"):
             verify_loop.set_enabled(True)
+            verify_loop.set_review_enabled(True)
             return (
-                "Verify loop ENABLED: every code edit is followed by "
-                "ruff(+fix) + mypy/tsc + the affected tests + an independent "
-                "fresh-context review."
+                "Verify loop ENABLED (reviewer ON): every code edit is "
+                "followed by ruff(+fix) + mypy/tsc + the affected tests + an "
+                "independent fresh-context review."
             )
         if arg in ("off", "0", "false", "no"):
             verify_loop.set_enabled(False)
@@ -343,11 +362,14 @@ def _handle_verify(agent: Any, args: str) -> str:
             )
         state = "enabled" if verify_loop.is_enabled() else "disabled"
         note = " (LUCKYD_NO_VERIFY=1 forces it off)" if os.environ.get("LUCKYD_NO_VERIFY") else ""
+        review_state = "enabled" if verify_loop.is_review_enabled() else "disabled (opt-in)"
         return (
             f"Verify loop is {state}{note}.\n"
+            f"Independent reviewer is {review_state} - enable with "
+            "/verify review on or LUCKYD_VERIFY_REVIEW=1.\n"
             "After each agent Write/Edit on a code file it runs: ruff check "
-            "--fix + re-check, mypy (Python) or tsc (TS/JS), the affected "
-            "pytest files, and an independent fresh-context diff review."
+            "--fix + re-check, mypy (Python) or tsc (TS/JS), and the affected "
+            "pytest files."
         )
     except Exception as e:
         return f"/verify failed: {e}."

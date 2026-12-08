@@ -1267,14 +1267,16 @@ class CodingAgent:
         return tool_result_msg
 
     async def _run_verify_loop(self, tool_args: dict) -> str:
-        """Post-edit verify loop: ruff(+fix) + affected tests + mypy/tsc,
-        then an independent fresh-context review of the diff.
+        """Post-edit verify loop: ruff(+fix) + affected tests + mypy/tsc.
 
-        Default ON for code edits; opt out with ``LUCKYD_NO_VERIFY=1`` or
-        ``/verify off``. Reviewer agents run with the loop disabled
-        (``_verify_disabled``) so reviews never nest. Fail-open: any
-        internal error degrades to a one-line note — the edit result is
-        never lost.
+        The mechanical legs are ON by default for code edits; opt out with
+        ``LUCKYD_NO_VERIFY=1`` or ``/verify off``. The independent
+        fresh-context review of the diff is OPT-IN (off by default — it
+        costs a second model pass per edit): enable with
+        ``LUCKYD_VERIFY_REVIEW=1``, ``/verify on``, or ``/verify review on``.
+        Reviewer agents run with the loop disabled (``_verify_disabled``)
+        so reviews never nest. Fail-open: any internal error degrades to a
+        one-line note — the edit result is never lost.
         """
         if getattr(self, "_verify_disabled", False):
             return ""

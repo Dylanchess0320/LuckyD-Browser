@@ -17,11 +17,16 @@ having to remember to ask:
   4. review  — an INDEPENDENT fresh-context pass over the diff (reviewer
                supplied by the agent loop: different prompt, no shared
                working memory) before the change is declared done.
+               OPT-IN, off by default (see above): a second model pass
+               per edit, so it only runs when explicitly enabled.
 
-Opt-out: ``LUCKYD_NO_VERIFY=1`` (env) or ``/verify off`` (session). The
-reviewer agent itself runs with the loop disabled — no nested loops.
-Fail-open by design: every leg degrades to an honest note and the edit
-result itself is never lost.
+Opt-out: ``LUCKYD_NO_VERIFY=1`` (env) or ``/verify off`` (session).
+The independent reviewer is OPT-IN (off by default): it only runs when
+``LUCKYD_VERIFY_REVIEW=1`` (env) or ``/verify review on`` (session)
+enables it - the mechanical legs (lint/types/tests) always run while
+the loop is on. The reviewer agent itself runs with the loop disabled
+— no nested loops. Fail-open by design: every leg degrades to an
+honest note and the edit result itself is never lost.
 """
 
 from __future__ import annotations
@@ -63,6 +68,11 @@ Reviewer = Callable[[str], Awaitable[str]]
 
 _enabled = True
 
+#: Independent-reviewer default: OFF. The reviewer costs a second model
+#: pass (and up to _REVIEW_TIMEOUT latency) per edit, so it only runs
+#: when explicitly opted in (LUCKYD_VERIFY_REVIEW=1 or /verify review on).
+_review_enabled = False
+
 
 def is_enabled() -> bool:
     """Loop state: session flag AND the env opt-out both apply."""
@@ -74,6 +84,23 @@ def is_enabled() -> bool:
 def set_enabled(value: bool) -> None:
     global _enabled
     _enabled = bool(value)
+
+
+def is_review_enabled() -> bool:
+    """Reviewer state: the loop must be on, then env opt-in or session flag."""
+    if not is_enabled():
+        return False
+    env = os.environ.get("LUCKYD_VERIFY_REVIEW", "").strip().lower()
+    if env in ("1", "true", "yes", "on"):
+        return True
+    if env in ("0", "false", "no", "off"):
+        return False
+    return _review_enabled
+
+
+def set_review_enabled(value: bool) -> None:
+    global _review_enabled
+    _review_enabled = bool(value)
 
 
 def is_code_file(path: str | Path) -> bool:
@@ -143,7 +170,9 @@ async def _lint_leg(path: Path) -> dict:
     )
     if code == 0:
         return {"state": "clean", "autofixed": autofixed, "issues": []}
-    issues = [line.strip() for line in out.splitlines() if line.strip() and not line.startswith("Found ")]
+    issues = [
+        line.strip() for line in out.splitlines() if line.strip() and not line.startswith("Found ")
+    ]
     issues = [i for i in issues if not i.startswith("[")]  # rule-closing markers
     return {
         "state": "issues",
@@ -179,7 +208,9 @@ async def _types_leg(path: Path) -> dict:
         for line in out.splitlines():
             match = _MYPY_LINE.match(line.strip())
             if match:
-                issues.append(f"{match.group(2)}:{match.group(3) or '1'} {match.group(4)}: {match.group(5)}")
+                issues.append(
+                    f"{match.group(2)}:{match.group(3) or '1'} {match.group(4)}: {match.group(5)}"
+                )
         issues = issues[:_MAX_ISSUES]
         return {"engine": "mypy", "state": "clean" if not issues else "issues", "issues": issues}
     # TS/JS: the real compiler through the existing single-shot engine.
@@ -213,7 +244,9 @@ def find_affected_tests(path: Path) -> list[Path]:
         tests_dir = base / "tests"
         if not tests_dir.is_dir():
             continue
-        matches = sorted(set(tests_dir.glob(f"test_{stem}.py")) | set(tests_dir.glob(f"test_{stem}_*.py")))
+        matches = sorted(
+            set(tests_dir.glob(f"test_{stem}.py")) | set(tests_dir.glob(f"test_{stem}_*.py"))
+        )
         return [m for m in matches if m.is_file()][:_MAX_TEST_FILES]
     return []
 
@@ -241,15 +274,25 @@ async def _tests_leg(path: Path) -> dict:
         cwd=root,
     )
     if code == 124:
-        return {"state": "error", "note": "affected tests timed out", "files": [f.name for f in files]}
-    failures = [line.strip() for line in out.splitlines() if line.startswith("FAILED")][:_MAX_FAILURES]
+        return {
+            "state": "error",
+            "note": "affected tests timed out",
+            "files": [f.name for f in files],
+        }
+    failures = [line.strip() for line in out.splitlines() if line.startswith("FAILED")][
+        :_MAX_FAILURES
+    ]
     summary = ""
     for line in reversed(out.splitlines()):
         if " passed" in line or " failed" in line or " error" in line or " no tests ran" in line:
             summary = line.strip()
             break
     if code == 5:
-        return {"state": "skipped", "note": "matching test file collected no tests", "files": [f.name for f in files]}
+        return {
+            "state": "skipped",
+            "note": "matching test file collected no tests",
+            "files": [f.name for f in files],
+        }
     return {
         "state": "passed" if code == 0 else "failed",
         "summary": summary,
@@ -290,7 +333,11 @@ def _diff_for_review(path: Path) -> str:
         if root is not None and git is not None:
             rel = path.relative_to(root)
             out = subprocess.run(  # nosec B603 (fixed argv, no shell)
-                [git, "diff", "--", str(rel)], cwd=str(root), capture_output=True, text=True, timeout=15
+                [git, "diff", "--", str(rel)],
+                cwd=str(root),
+                capture_output=True,
+                text=True,
+                timeout=15,
             )
             if out.stdout.strip():
                 return out.stdout[:_MAX_DIFF_CHARS]
@@ -344,11 +391,18 @@ async def run_verify_loop(file_path: str | Path, reviewer: Reviewer | None = Non
             report["tests"] = await _tests_leg(path)
         elif suffix in _TS_SUFFIXES:
             report["types"] = await _types_leg(path)
-            report["tests"] = {"state": "skipped", "note": "non-Python file: no pytest leg", "files": []}
+            report["tests"] = {
+                "state": "skipped",
+                "note": "non-Python file: no pytest leg",
+                "files": [],
+            }
         else:
             report["skipped"] = "not a code file"
             return report
-        report["review"] = await _review_leg(path, reviewer)
+        if is_review_enabled():
+            report["review"] = await _review_leg(path, reviewer)
+        # Reviewer is opt-in: when off, no review key at all, so the
+        # rendered [verify] block shows only the legs that actually ran.
     except Exception as exc:  # fail-open: the report degrades, never raises
         report["internal_error"] = str(exc)[:200]
     return report
@@ -384,7 +438,9 @@ def render_report(report: dict) -> str:
     tests = report.get("tests") or {}
     if tests:
         if tests.get("state") == "passed":
-            parts.append(f"tests: {tests.get('summary') or 'passed'} ({', '.join(tests.get('files', []))})")
+            parts.append(
+                f"tests: {tests.get('summary') or 'passed'} ({', '.join(tests.get('files', []))})"
+            )
         elif tests.get("state") == "failed":
             detail = (tests.get("failures") or [""])[0][:200]
             parts.append(f"tests: FAILED ({', '.join(tests.get('files', []))}) — {detail}")
