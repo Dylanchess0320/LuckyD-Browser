@@ -8,6 +8,7 @@ loads the target. Pure JSON: unit-testable without Qt.
 from __future__ import annotations
 
 import json
+import math
 import os
 import secrets
 import sys
@@ -53,6 +54,24 @@ def sanitize_tabs(tabs: list) -> list[dict]:
 _List = list
 
 
+def _safe_int(value, default: int = 0) -> int:
+    """Persisted JSON is untrusted input: one bad number must not block startup."""
+    try:
+        return int(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+
+
+def _safe_float(value, default: float = 0.0) -> float:
+    try:
+        out = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    # NaN/inf survive float() (and Python's json parser) but poison sorting
+    # and re-serialize as invalid JSON -- treat them as corrupt too.
+    return out if math.isfinite(out) else default
+
+
 class WorkspaceStore:
     def __init__(self, path: Path | None = None):
         self._path = path or (_data_dir() / "workspaces.json")
@@ -82,8 +101,8 @@ class WorkspaceStore:
                         "id": str(item["id"]),
                         "name": str(item.get("name") or "Workspace")[:60],
                         "tabs": sanitize_tabs(item.get("tabs") or []),
-                        "current": int(item.get("current") or 0),
-                        "updated_at": float(item.get("updated_at") or 0),
+                        "current": _safe_int(item.get("current"), 0),
+                        "updated_at": _safe_float(item.get("updated_at"), 0.0),
                     }
                 )
         self._workspaces = out

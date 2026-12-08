@@ -124,6 +124,33 @@ def test_load_skips_items_without_id(tmp_path):
     assert store.active_id == "ws_x"
 
 
+def test_load_tolerates_malformed_numeric_fields(tmp_path):
+    """Hand-edited/corrupt numbers must not crash browser startup."""
+    store = WorkspaceStore(
+        _write(
+            tmp_path / "ws.json",
+            {
+                "active": "ws_a",
+                "workspaces": [
+                    {"id": "ws_a", "current": "not-a-number", "updated_at": "yesterday"},
+                    {"id": "ws_b", "current": None, "updated_at": [1]},
+                    {"id": "ws_c", "current": float("nan"), "updated_at": float("inf")},
+                    {"id": "ws_d", "current": "3", "updated_at": "nan"},
+                ],
+            },
+        )
+    )
+    assert store.get("ws_a")["current"] == 0
+    assert store.get("ws_a")["updated_at"] == 0.0
+    assert store.get("ws_b")["current"] == 0
+    assert store.get("ws_b")["updated_at"] == 0.0
+    assert store.get("ws_c")["current"] == 0
+    assert store.get("ws_c")["updated_at"] == 0.0
+    assert store.get("ws_d")["current"] == 3
+    assert store.get("ws_d")["updated_at"] == 0.0
+    assert store.active_id == "ws_a"
+
+
 def test_load_resets_unknown_active_id(tmp_path):
     store = WorkspaceStore(
         _write(tmp_path / "ws.json", {"active": "ws_missing", "workspaces": [{"id": "ws_a"}]})
