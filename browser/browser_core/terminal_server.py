@@ -343,7 +343,7 @@ def _agent2_command(cli2_path: str = "") -> list[str]:
                 )
             return [interp, str(p)]
         if p.suffix.lower() in (".bat", ".cmd"):
-            return ["cmd.exe", "/c", str(p)]
+            return _batch_command(p)
         return [str(p)]
     root = _agent2_dir()
     if root is not None:
@@ -931,6 +931,16 @@ def _wsl_muse_command() -> list[str]:
     return [exe, "-d", MUSE_WSL_DISTRO, "--", "bash", "-lic", MUSE_WSL_BOOT]
 
 
+def _batch_command(path: str | Path, *args: str) -> list[str]:
+    """Wrap a batch file in cmd.exe (CreateProcess cannot execute .cmd/.bat).
+
+    ``/d`` skips AutoRun commands, ``/s`` gives predictable quote handling,
+    and ``/c`` runs the command then exits. ``_spawn_pty`` turns this into a
+    correctly double-quoted command line for paths containing spaces.
+    """
+    return ["cmd.exe", "/d", "/s", "/c", str(path), *args]
+
+
 def _mesh_shell_command(shell: str) -> list[str]:
     """Resolve a mesh-* shell to its spawn command (allowlisted).
 
@@ -952,7 +962,10 @@ def _mesh_shell_command(shell: str) -> list[str]:
     # exe appears between availability check and spawn.
     if not Path(exe).is_file():
         raise FileNotFoundError(f"Multi Agent Terminal shell '{shell}' resolved to non-file: {exe}")
-    return [exe, *MESH_SHELL_ARGS.get(shell, [])]
+    args = MESH_SHELL_ARGS.get(shell, [])
+    if Path(exe).suffix.lower() in (".bat", ".cmd"):
+        return _batch_command(exe, *args)
+    return [exe, *args]
 
 
 def _shell_command(shell: str, cli_path: str = "", cli2_path: str = "") -> list[str]:
@@ -1036,7 +1049,21 @@ def _spawn_pty(
     pty = PTY(cols, rows)
     cmd = _shell_command(shell, cli_path, cli2_path)
     appname, rest = cmd[0], cmd[1:]
-    cmdline = subprocess.list2cmdline(rest) if rest else None
+    cmdline: str | None
+    # Batch files are not spawnable executables. cmd.exe also needs the
+    # classic `""C:\path with spaces\x.cmd" args"` outer wrapper: list2cmdline
+    # alone splits the quoted path at the first space.
+    if (
+        Path(appname).name.lower() == "cmd.exe"
+        and len(rest) >= 4
+        and rest[:3] == ["/d", "/s", "/c"]
+        and Path(rest[3]).suffix.lower() in (".bat", ".cmd")
+    ):
+        batch = rest[3]
+        quoted_args = subprocess.list2cmdline(rest[4:]) if len(rest) > 4 else ""
+        cmdline = f'/d /s /c ""{batch}"{f" {quoted_args}" if quoted_args else ""}"'
+    else:
+        cmdline = subprocess.list2cmdline(rest) if rest else None
     # Agent sessions boot in their own project (their workspace); system
     # shells open in the user's home directory like a fresh console would.
     if shell == "agent":
@@ -1054,7 +1081,7 @@ def _spawn_pty(
     if shell == "agent":
         env["LUCKYD_AGENT_SLOT"] = "1"
         env["LUCKYD_AGENT_NAME"] = "Agent 1"
-        env["LUCKYD_AGENT_VERSION"] = "v10.9.9"
+        env["LUCKYD_AGENT_VERSION"] = "v11.0.0"
         # Hub slice 9: where this CLI reads/writes the shared handoff
         # note (core/hub_handoff.py). Only the LuckyD Code CLIs get it —
         # mesh shells are third-party CLIs that would ignore it.
@@ -1062,7 +1089,7 @@ def _spawn_pty(
     elif shell == "agent2":
         env["LUCKYD_AGENT_SLOT"] = "2"
         env["LUCKYD_AGENT_NAME"] = "Agent 2"
-        env["LUCKYD_AGENT_VERSION"] = "v10.9.9"
+        env["LUCKYD_AGENT_VERSION"] = "v11.0.0"
         env["LUCKYD_HUB_URL"] = (hub_url or "").strip() or DEFAULT_HUB_URL
     # Slice 8: drop any override inherited from the browser process env
     # first, then pin the shared pick — agent shells only.

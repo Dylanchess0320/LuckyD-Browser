@@ -399,7 +399,7 @@ def test_agent2_command_override_py_no_interpreter_raises(monkeypatch, tmp_path)
 def test_agent2_command_override_bat_runs_via_cmd(tmp_path) -> None:
     bat = tmp_path / "run.bat"
     bat.touch()
-    assert _agent2_command(str(bat)) == ["cmd.exe", "/c", str(bat)]
+    assert _agent2_command(str(bat)) == ["cmd.exe", "/d", "/s", "/c", str(bat)]
 
 
 def test_agent2_command_override_exe_passthrough(tmp_path) -> None:
@@ -412,7 +412,7 @@ def test_agent2_command_env_var_override(monkeypatch, tmp_path) -> None:
     bat = tmp_path / "run.bat"
     bat.touch()
     monkeypatch.setenv("LUCKYD_CLI2", str(bat))
-    assert _agent2_command("") == ["cmd.exe", "/c", str(bat)]
+    assert _agent2_command("") == ["cmd.exe", "/d", "/s", "/c", str(bat)]
 
 
 def test_agent2_command_checkout_main_py(monkeypatch, tmp_path) -> None:
@@ -584,6 +584,20 @@ def test_mesh_shell_command_plain_exe(monkeypatch, tmp_path) -> None:
     assert _mesh_shell_command("mesh-codex") == [str(exe.resolve())]
 
 
+def test_mesh_shell_command_npm_cmd_shim_runs_via_cmd(monkeypatch, tmp_path) -> None:
+    """npm's global Mesh launchers are .cmd files, not spawnable EXEs."""
+    shim = tmp_path / "cline.cmd"
+    shim.touch()
+    monkeypatch.setattr(ts, "_find_mesh_exe", lambda name: str(shim))
+    assert _mesh_shell_command("mesh-cline") == [
+        "cmd.exe",
+        "/d",
+        "/s",
+        "/c",
+        str(shim.resolve()),
+    ]
+
+
 def test_mesh_shell_command_not_installed_raises(monkeypatch) -> None:
     monkeypatch.setattr(ts, "_find_mesh_exe", lambda name: None)
     with pytest.raises(FileNotFoundError, match="not installed"):
@@ -687,6 +701,18 @@ def test_spawn_pty_cmd_has_no_cmdline(monkeypatch) -> None:
     assert kw["cmdline"] is None
 
 
+def test_spawn_pty_batch_uses_double_quoted_path_with_spaces(monkeypatch, tmp_path) -> None:
+    """cmd.exe /s needs ""C:\\path with spaces\\x.cmd" args" as one token."""
+    _install_fake_winpty(monkeypatch)
+    bat = tmp_path / "agent tools" / "run.cmd"
+    bat.parent.mkdir()
+    bat.touch()
+    _spawn_pty(shell="agent2", cli2_path=str(bat))
+    kw = _FakePTYFactory.instances[-1].spawn_kwargs
+    assert kw["appname"] == "cmd.exe"
+    assert kw["cmdline"] == f'/d /s /c ""{bat}""'
+
+
 def test_spawn_pty_agent_gets_workspace_cwd_and_env(monkeypatch, tmp_path) -> None:
     _install_fake_winpty(monkeypatch)
     exe = tmp_path / "cli.exe"
@@ -697,7 +723,7 @@ def test_spawn_pty_agent_gets_workspace_cwd_and_env(monkeypatch, tmp_path) -> No
     parts = _env_parts(kw["env"])
     assert "LUCKYD_AGENT_SLOT=1" in parts
     assert "LUCKYD_AGENT_NAME=Agent 1" in parts
-    assert "LUCKYD_AGENT_VERSION=v10.9.9" in parts
+    assert "LUCKYD_AGENT_VERSION=v11.0.0" in parts
 
 
 def test_spawn_pty_agent2_gets_slot2_env(monkeypatch, tmp_path) -> None:
@@ -712,7 +738,7 @@ def test_spawn_pty_agent2_gets_slot2_env(monkeypatch, tmp_path) -> None:
     parts = _env_parts(kw["env"])
     assert "LUCKYD_AGENT_SLOT=2" in parts
     assert "LUCKYD_AGENT_NAME=Agent 2" in parts
-    assert "LUCKYD_AGENT_VERSION=v10.9.9" in parts
+    assert "LUCKYD_AGENT_VERSION=v11.0.0" in parts
 
 
 def test_spawn_pty_agent_gets_hub_url_env(monkeypatch, tmp_path) -> None:
@@ -769,7 +795,7 @@ def test_spawn_pty_agent_overrides_inherited_identity(monkeypatch, tmp_path) -> 
     parts = _env_parts(_FakePTYFactory.instances[-1].spawn_kwargs["env"])
     assert "LUCKYD_AGENT_SLOT=1" in parts
     assert "LUCKYD_AGENT_NAME=Agent 1" in parts
-    assert "LUCKYD_AGENT_VERSION=v10.9.9" in parts
+    assert "LUCKYD_AGENT_VERSION=v11.0.0" in parts
     assert "LUCKYD_AGENT_SLOT=2" not in parts
 
 
