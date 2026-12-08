@@ -3092,10 +3092,14 @@ Options:
   -v, --version      Show version
   --help             Show this help
 
-REPL slash commands (9.8): /goal <text> | /goal budget=50K | /goal pause|resume|clear,
-  /steer <guidance> (guide the current response), /btw <text> (queue follow-up),
-  /model, /providers, /doctor, /cost [turns], /sessions, /resume, /contributor, /compact, /review, /init,
-  /verify on|off|status (post-edit lint/tests/typecheck + independent review).
+REPL slash commands:
+  /goal <text> | /goal budget=50K | /goal pause|resume|clear
+  /steer <guidance> (guide the current response) | /btw <text> (queue follow-up)
+  /undo [id] | /checkpoints | /checkpoint diff [id]
+  /diff | /autocommit on|off|status | /sandbox status|<mode>
+  /verify on|off|status (post-edit lint/tests/typecheck + independent review)
+  /model, /providers, /doctor, /cost [turns], /sessions, /resume,
+  /contributor, /compact, /review, /init — run /help for the complete list.
 
 Environment:
   <PROVIDER>_API_KEY   Set in .env for your provider

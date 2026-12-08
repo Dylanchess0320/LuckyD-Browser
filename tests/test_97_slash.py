@@ -32,6 +32,24 @@ def test_help_lists_commands():
         assert name in response
 
 
+def test_terminal_help_covers_every_builtin_command():
+    """The REPL's rich help must not hide commands added to the dispatcher."""
+    from ui import SLASH_COMMANDS
+
+    visible = {command.split()[0].lstrip("/") for command, _ in SLASH_COMMANDS}
+    assert set(sc.BUILTIN_COMMANDS) <= visible
+
+
+def test_cli_help_surfaces_workflow_commands(capsys):
+    """--help should advertise the checkpoint, safety, and git workflows."""
+    import main
+
+    main._print_help()
+    output = capsys.readouterr().out
+    for command in ("/checkpoints", "/diff", "/autocommit", "/sandbox", "/verify"):
+        assert command in output
+
+
 def test_non_slash_not_handled():
     handled, response = sc.handle_slash("hello world", None)
     assert not handled
