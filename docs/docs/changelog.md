@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [11.2.2] - 2026-12-10
+
+Smoother YouTube playback, seek-stall rescue, and a stable AI sidebar that no longer resizes the page.
+
+### Smoother YouTube playback
+
+- **Balanced video decoding is the new default** - Settings → Video decoding now offers Balanced (recommended), Software, and Hardware. Balanced keeps hardware decode and GPU compositing/rasterization on with the sRGB color pin; the old software default also disabled GPU compositing, which measured ~29% extra CPU during 1080p60 playback for no color benefit. Software mode is still one click away for drivers whose hardware video path corrupts colors. Existing `hw_video_decode` settings migrate automatically (hardware opt-in → Balanced, software choice stays Software).
+- **VP9 instead of software AV1 on GPUs without AV1 hardware** - new built-in "YouTube AV1 Block (prefer VP9)" userscript hides AV1 support so YouTube serves VP9, which GPUs like AMD Vega decode in hardware instead of falling back to software dav1d. It self-reverts on hardware that does accelerate AV1, and can be toggled in Extensions (userscripts).
+- **Ad-block script no longer fights seeks or hitches playback** - it never acts while a seek is in progress, inspects only added DOM nodes instead of re-scanning the whole document on every mutation batch, passes unchanged player responses through untouched, and identity-guards its periodic scrub so it stops walking megabyte-scale page objects every 1.5 seconds.
+
+### Skip-ahead no longer freezes
+
+- **Seek-stall rescue** - on this engine, skipping to an unbuffered position intermittently stalls (spinner for ~19 seconds, then "Something went wrong"). If a seek is still dead after 6 seconds, the YouTube ad-block script now reloads the watch page at that timestamp — initial loads take the reliable path — one-shot per target so it cannot loop.
+
+### AI assistant sidebar no longer resizes the browser
+
+- **Stable dock width** - the AI sidebar is a dock widget and took its width from its contents: it jumped from 293px to 368px at launch and drifted again as models loaded or agent buttons appeared, visibly stretching the page while the assistant processed. It now has a constant minimum width, fixed combo-box minimums, and a settled 360px allocation after first show. Dragging it wider still works.
+
+### Verification
+
+- **Verification** - full pytest suite: 4,884 passed, 30 skipped; ruff format/check and mypy clean on changed files. Live engine checks: 1080p60 YouTube CPU during playback dropped from 55.0s to 20.3s of process time with zero dropped frames, hardware-decode colors match the software path on the dev machine's AMD driver, the seek-stall rescue lands playback on the skipped-to timestamp, and the sidebar width stays constant through navigation and simulated agent processing.
+
 ## [11.2.1] - 2026-12-10
 
 Coverage restored to 92% with fixes for the verify loop, plugin safety, and control server.

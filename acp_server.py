@@ -12,7 +12,7 @@ from typing import Any
 
 ACP_VERSION = "0.1"
 AGENT_NAME = "LuckyD Code"
-AGENT_VERSION = "v11.2.1"
+AGENT_VERSION = "v11.2.2"
 
 _TRUTHY = ("1", "true", "yes", "on")
 

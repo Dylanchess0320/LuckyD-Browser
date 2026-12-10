@@ -23,7 +23,7 @@
 
 Most AI browsers rent you a chatbot. LuckyD runs the AI where you do — on your machine with Ollama, on free gateways when they're available, or on your own keys. No account required to start. No telemetry. MIT licensed.
 
-**By the numbers (v11.2.1):** **125 tools** · **18 provider entries** · **4,800+ tests** · **92% coverage** · **11 permission scopes** · **15 mesh backends**
+**By the numbers (v11.2.2):** **125 tools** · **18 provider entries** · **4,800+ tests** · **92% coverage** · **11 permission scopes** · **15 mesh backends**
 
 - 🆓 **Free AI, no catch** — no account, no API key, no subscription. The first-run setup installs Ollama and a local model, so the assistant works without an account or key.
 - 🌐 **A real browser** — Chromium engine, tabs, bookmarks, workspaces, built-in ad blocking, private mode.
@@ -166,24 +166,27 @@ Element indices in `/snapshot` and `/act` are the same ones the sidebar agent us
 - Installs to `%LOCALAPPDATA%\Programs\LuckyDBrowser`
 - Start Menu shortcut, optional desktop icon, **Settings > Apps** uninstall entry
 - Portable ZIP available on the releases page
-- Silent install: `LuckyDBrowserSetup-11.2.1.exe /VERYSILENT /NORESTART`
+- Silent install: `LuckyDBrowserSetup-11.2.2.exe /VERYSILENT /NORESTART`
 - Data folder: `%LOCALAPPDATA%\LuckyDBrowser` (settings, history/bookmarks DB, userscripts)
 
 ---
 
-## 🆕 What's new in 11.2.1
+## 🆕 What's new in 11.2.2
 
-**Coverage restored to 92% with fixes for the verify loop, plugin safety, and control server**
+**Smoother YouTube playback, seek-stall rescue, and a stable AI sidebar that no longer resizes the page.**
 
-- **781 new tests close the biggest gaps** - control_server, browser_tools, ai_bridge, slash_commands, verify_loop, plugins, translate_bridge, pip_bridge, first_run_setup, harness_bridge, agent_loop, minimax_cli, and openrouter_catalog now sit at 99-100% in the combined run. Combined CI-style coverage: 86.25% -> 92.03% with 4,881 tests passing.
-- **Verify loop autofix actually iterates** - the lint leg assigned the post-fix snapshot before its break check, so the second autofix cycle could never run; fixed and pinned with a two-cycle regression test.
-- **Plugin path traversal closed** - plugin names containing separators or `../` could escape the plugins directory and reach remove/enable/disable unchecked; names are now validated to a single path component inside the plugins root.
-- **Control server correctness fixes** - the press action always failed (`str.format` on JS with literal braces and a `__KEY__` token; now substituted by replace), bare `::1` Host headers were rejected, `/notes/page` and `/runs/page` joined the friendly-unauthorized nav set, `POST /chat/task` now maps error states to HTTP 400 like its sibling routes, and `/passwords/add` rejects whitespace-only passwords.
-- **Browser tools fail honestly** - emulate/headless state rolls back when the restart fails, intercepts are recorded only after their route is live (and cleared only after a successful restart), console `limit=0` explicitly returns none, and non-dict JSON from the Control API is reported as a protocol error instead of a fake network failure. The pip bridge likewise degrades on non-dict JSON, bridge installs publish their singleton only after registration succeeds, the first-run launcher honors its never-raises contract, and harness stop survives a failing process wait.
+- **Balanced video decoding is the new default** - Settings → Video decoding now offers Balanced (recommended), Software, and Hardware. Balanced keeps hardware decode and GPU compositing/rasterization on with the sRGB color pin; the old software default also disabled GPU compositing, which measured ~29% extra CPU during 1080p60 playback for no color benefit. Software mode is still one click away for drivers whose hardware video path corrupts colors. Existing `hw_video_decode` settings migrate automatically (hardware opt-in → Balanced, software choice stays Software).
+- **VP9 instead of software AV1 on GPUs without AV1 hardware** - new built-in "YouTube AV1 Block (prefer VP9)" userscript hides AV1 support so YouTube serves VP9, which GPUs like AMD Vega decode in hardware instead of falling back to software dav1d. It self-reverts on hardware that does accelerate AV1, and can be toggled in Extensions (userscripts).
+- **Ad-block script no longer fights seeks or hitches playback** - it never acts while a seek is in progress, inspects only added DOM nodes instead of re-scanning the whole document on every mutation batch, passes unchanged player responses through untouched, and identity-guards its periodic scrub so it stops walking megabyte-scale page objects every 1.5 seconds.
 
 
-- **MiniMax Media (mmx) removed** - the mesh-mmx terminal pane was dead on arrival (bare `mmx` exits after printing help) and no MiniMax credentials are configured by default (`mmx auth login` is an interactive OAuth flow), so the broken shell and its `mmx` passthrough tool are gone. MiniMax Code (`mcode`) stays.
-- **Verification** - full pytest suite: 4,881 passed, 30 skipped, 0 failed; coverage 92.03%; ruff format/check, mypy, and bandit clean; browser selftest 135/135; coding eval 14/14.
+- **Seek-stall rescue** - on this engine, skipping to an unbuffered position intermittently stalls (spinner for ~19 seconds, then "Something went wrong"). If a seek is still dead after 6 seconds, the YouTube ad-block script now reloads the watch page at that timestamp — initial loads take the reliable path — one-shot per target so it cannot loop.
+
+
+- **Stable dock width** - the AI sidebar is a dock widget and took its width from its contents: it jumped from 293px to 368px at launch and drifted again as models loaded or agent buttons appeared, visibly stretching the page while the assistant processed. It now has a constant minimum width, fixed combo-box minimums, and a settled 360px allocation after first show. Dragging it wider still works.
+
+
+- **Verification** - full pytest suite: 4,884 passed, 30 skipped; ruff format/check and mypy clean on changed files. Live engine checks: 1080p60 YouTube CPU during playback dropped from 55.0s to 20.3s of process time with zero dropped frames, hardware-decode colors match the software path on the dev machine's AMD driver, the seek-stall rescue lands playback on the skipped-to timestamp, and the sidebar width stays constant through navigation and simulated agent processing.
 
 Older changes: [full changelog](CHANGELOG.md) · [all releases](https://github.com/Dylanchess0320/LuckyD-Browser/releases).
 
@@ -223,7 +226,7 @@ The installer script (`browser\installer\LuckyDBrowser.iss`) and the AI bootstra
 
 ---
 
-## ⚠ Current limitations (v11.2.1)
+## ⚠ Current limitations (v11.2.2)
 
 - **Windows 10/11 x64 only** for the browser. The coding-agent CLI is cross-platform Python.
 - **No Chrome Web Store extensions.** Built-in userscripts are supported under Tools → Extensions.
