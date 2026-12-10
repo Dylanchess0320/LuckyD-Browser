@@ -49,6 +49,8 @@ class PipBridge(QObject):
             info = json.loads(str(json_info or "{}"))
         except Exception:
             info = {}
+        if not isinstance(info, dict):
+            info = {}
         decision = classify_media(
             src=str(src or ""),
             page_url=str(page_url or info.get("page_url", "") or ""),
@@ -81,8 +83,11 @@ def install(
         register_page_factory(
             "lpip", lambda _page, parent: PipBridge(open_media, notify, parent=parent)
         )
-        _bridge = PipBridge(open_media, notify)
-        channel.registerObject("lpip", _bridge)
+        # Publish the singleton only AFTER registration succeeds, so a
+        # failed install leaves no half-installed state for bridge()/retry.
+        candidate = PipBridge(open_media, notify)
+        channel.registerObject("lpip", candidate)
+        _bridge = candidate
         return True
     except Exception:
         return False

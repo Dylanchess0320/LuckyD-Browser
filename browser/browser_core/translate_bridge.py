@@ -186,8 +186,11 @@ def install(settings, current_url_provider: Callable[[], str], channel: QWebChan
             return TranslateBridge(settings, page_url, parent=parent)
 
         register_page_factory("ltranslate", for_page)
-        _bridge = TranslateBridge(settings, current_url_provider)
-        channel.registerObject("ltranslate", _bridge)
+        # Publish the singleton only AFTER registration succeeds, so a
+        # failed install leaves no half-installed state for bridge()/retry.
+        candidate = TranslateBridge(settings, current_url_provider)
+        channel.registerObject("ltranslate", candidate)
+        _bridge = candidate
         return True
     except Exception:
         return False

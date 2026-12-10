@@ -13,6 +13,7 @@ to display or feed back into the agent (the REPL wiring lives in main.py).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import inspect
 import os
 from pathlib import Path
@@ -127,6 +128,10 @@ def _handle_compact(agent: Any) -> str:
             except RuntimeError:
                 compacted = asyncio.run(pending)
             else:
+                # Close the dropped coroutine so it does not surface as a
+                # "never awaited" RuntimeWarning at GC time.
+                with contextlib.suppress(Exception):
+                    pending.close()
                 return "COMPACT_DEFERRED"
         else:
             compacted = pending
@@ -386,6 +391,8 @@ def handle_slash(text: str, agent: Any = None) -> tuple[bool, str | None]:
 
     stripped = text.strip()[1:]
     parts = stripped.split(None, 1)
+    if not parts:
+        return True, "Unknown command. Try /help."
     command = parts[0].lower()
     args = parts[1] if len(parts) > 1 else ""
 

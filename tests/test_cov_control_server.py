@@ -505,6 +505,7 @@ def test_cookie_token_exception_yields_empty():
         "127.0.0.1:9777",
         "[::1]",
         "[::1]:9777",
+        "::1",
     ],
 )
 def test_host_ok_loopback_variants(host):
@@ -513,12 +514,8 @@ def test_host_ok_loopback_variants(host):
     assert h._host_ok() is True
 
 
-@pytest.mark.parametrize(
-    "host", ["evil.example.com", "127.0.0.2", "[::2]", "localhost.evil.com", "::1"]
-)
+@pytest.mark.parametrize("host", ["evil.example.com", "127.0.0.2", "[::2]", "localhost.evil.com"])
 def test_host_ok_rejects_non_loopback(host):
-    # NOTE: bare "::1" is rejected too — "…".split(":")[0] yields "", even
-    # though the code comment claims "::1 (bracketed or not)" is allowed.
     h = _handler()
     h.headers = {"Host": host}
     assert h._host_ok() is False
@@ -1235,15 +1232,12 @@ def test_perform_act_type_and_select():
     assert _SELECT_JS.format(i=1, text=json.dumps("b")) in page.calls
 
 
-def test_perform_act_press_raises_valueerror():
-    """REAL BUG (not fixed — production code untouched): _PRESS_JS uses a
-    ``__KEY__`` placeholder, but _perform_act formats it with
-    ``.format(key=...)``. The template's literal JS braces
-    (``{key: key, ...}``) make str.format raise ``ValueError: unexpected '{'
-    in field name``, so EVERY press action fails before any JS runs."""
-    be, *_ = _qt_backend()
-    with pytest.raises(ValueError, match="unexpected"):
-        be._perform_act({"action": "press", "text": "Tab"})
+def test_perform_act_press_substitutes_key_and_runs():
+    """_PRESS_JS uses a ``__KEY__`` token (its JS braces are literal);
+    _perform_act substitutes via replace(), so press actions run."""
+    be, *_, page = _qt_backend()
+    be._perform_act({"action": "press", "text": "Tab"})
+    assert any('"Tab"' in call and "__KEY__" not in call for call in page.calls)
 
 
 def test_perform_act_scroll_direction():

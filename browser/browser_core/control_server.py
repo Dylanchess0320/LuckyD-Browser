@@ -416,10 +416,11 @@ def make_handler(
             if not host:
                 return True
             # Allow 127.0.0.1[:port], localhost[:port], ::1 (bracketed or not).
-            h = host.lower()
-            h = (
-                h.split("]", 1)[0] + "]" if h.startswith("[") else h.split(":")[0]
-            )  # e.g. [::1]:9777
+            h = host.strip().lower()
+            if h.startswith("["):
+                h = h.split("]", 1)[0] + "]"  # e.g. [::1]:9777
+            elif h.count(":") == 1:
+                h = h.split(":", 1)[0]  # host:port; bare ::1 has 2+ colons, keep whole
             return h in ("127.0.0.1", "localhost", "::1", "[::1]")
 
         def _origin_ok(self) -> bool:
@@ -596,6 +597,8 @@ def make_handler(
             "/terminal",
             "/network",
             "/passwords/page",
+            "/notes/page",
+            "/runs/page",
         )
 
         def do_GET(self):
@@ -882,10 +885,12 @@ def make_handler(
                         return self._send(
                             400, {"state": "error", "error": "project and prompt required"}
                         )
-                    return self._send(
-                        200,
-                        claw_submit(settings, project, prompt, str(body.get("profile", "build"))),
+                    result = claw_submit(
+                        settings, project, prompt, str(body.get("profile", "build"))
                     )
+                    if result.get("state") != "ok":
+                        return self._send(400, result)
+                    return self._send(200, result)
                 if path == "/chat/task/cancel":
                     job_id = str(body.get("id", "")).strip()
                     if not job_id:
@@ -1048,7 +1053,7 @@ def make_handler(
                     origin_url = str(body.get("origin_url", "")).strip()
                     username = str(body.get("username", "")).strip()
                     password = str(body.get("password", ""))
-                    if not origin_url or not username or not password:
+                    if not origin_url or not username or not password.strip():
                         return self._send(
                             400,
                             {"ok": False, "error": "origin_url, username and password required"},
@@ -2063,7 +2068,9 @@ class QtBrowserBackend:
                 )
         elif kind == "press":
             key = text if text in ("Enter", "Tab", "Escape") else "Enter"
-            result = self.run_js(_PRESS_JS.format(key=json.dumps(key)))
+            # _PRESS_JS uses a __KEY__ token (its JS braces are literal), so
+            # substitute by replace — str.format would choke on the JS.
+            result = self.run_js(_PRESS_JS.replace("__KEY__", json.dumps(key)))
         elif kind == "select":
             if index < 0:
                 return "select needs an element index"

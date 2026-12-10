@@ -386,6 +386,8 @@ class HarnessBridge:
             except subprocess.TimeoutExpired:
                 with contextlib.suppress(Exception):
                     proc.kill()
+            except Exception:
+                pass  # wait itself failed; _connected is cleared below regardless
         self._connected = False
 
     async def shutdown_server(self) -> bool:

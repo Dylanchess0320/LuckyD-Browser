@@ -668,7 +668,6 @@ async def test_stop_kills_on_timeout(monkeypatch) -> None:
     assert b._harness_proc is None
 
 
-@pytest.mark.asyncio()
 def test_terminate_process_tree_uses_taskkill_tree_on_windows(monkeypatch) -> None:
     calls = []
     monkeypatch.setattr(hb.sys, "platform", "win32")
@@ -701,6 +700,7 @@ async def test_stop_terminates_process_tree(monkeypatch) -> None:
     assert b._harness_proc is None and b.connected is False
 
 
+@pytest.mark.asyncio()
 async def test_stop_without_proc_is_safe(monkeypatch) -> None:
     b = HarnessBridge()
     b._connected = True

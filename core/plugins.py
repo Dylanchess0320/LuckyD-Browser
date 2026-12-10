@@ -33,6 +33,23 @@ def official_catalog_dir(repo_root: Path | None = None) -> Path:
     return Path(__file__).resolve().parent.parent / "kit" / "skills"
 
 
+def _plugin_path(home: Path | None, name: str) -> Path | None:
+    """Resolve a plugin name inside ``plugins_dir``; None when it escapes.
+
+    Plugin names are single path components. Anything with a separator or
+    parent traversal (``../victim``) must never reach ``rmtree`` or the
+    state writer — the lexical parent check rejects it on every OS.
+    """
+    key = (name or "").strip()
+    if not key or key in (".", "..") or "/" in key or "\\" in key:
+        return None
+    root = plugins_dir(home)
+    target = root / key
+    if target.parent != root:
+        return None
+    return target
+
+
 def split_name_ref(ref: str) -> tuple[str, str]:
     """Split ``name[@marketplace]`` into (name, marketplace-or-empty)."""
     text = (ref or "").strip()
@@ -193,15 +210,20 @@ def marketplace_names(home: Path | None = None, repo_root: Path | None = None) -
 
 def add_plugin(ref: str, home: Path | None = None, repo_root: Path | None = None) -> PluginInfo:
     """Install a plugin: official catalog copies into the local dir."""
+    # URL check on the RAW ref first: split_name_ref would shred
+    # "git@github.com:a/b" into name "git" + bogus marketplace.
+    raw = (ref or "").strip()
+    if raw.startswith(("http://", "https://", "git@")) or "://" in raw:
+        raise ValueError("GitHub-URL plugin installs are not supported (like upstream)")
     name, market = split_name_ref(ref)
     if not name:
         raise ValueError("plugin name is required")
-    if name.startswith(("http://", "https://", "git@")) or "://" in name:
-        raise ValueError("GitHub-URL plugin installs are not supported (like upstream)")
     if market and market not in (OFFICIAL_MARKETPLACE, LOCAL_MARKETPLACE):
         raise ValueError(f"unknown marketplace: {market!r} (use official|local)")
     dest_root = plugins_dir(home)
-    dest = dest_root / name
+    dest = _plugin_path(home, name)
+    if dest is None:
+        raise ValueError(f"invalid plugin name: {name!r}")
     if (dest / "plugin.json").exists() or (dest / "SKILL.md").exists():
         raise ValueError(f"plugin {name!r} is already installed")
     catalog = {p.name: p for p in list_official(repo_root)}
@@ -228,9 +250,9 @@ def remove_plugin(name: str, home: Path | None = None) -> bool:
     key = (name or "").strip()
     if not key:
         return False
-    target = plugins_dir(home) / key
+    target = _plugin_path(home, key)
     removed = False
-    if target.is_dir():
+    if target is not None and target.is_dir():
         shutil.rmtree(target, ignore_errors=True)
         removed = True
     data_path = plugins_state_file(home)
@@ -246,7 +268,8 @@ def remove_plugin(name: str, home: Path | None = None) -> bool:
 def enable_plugin(name: str, home: Path | None = None) -> bool:
     """Enable an installed plugin. False when not installed."""
     key = (name or "").strip()
-    if not key or not (plugins_dir(home) / key).is_dir():
+    target = _plugin_path(home, key)
+    if target is None or not target.is_dir():
         return False
     set_enabled(key, True, home)
     return True
@@ -255,7 +278,8 @@ def enable_plugin(name: str, home: Path | None = None) -> bool:
 def disable_plugin(name: str, home: Path | None = None) -> bool:
     """Disable an installed plugin. False when not installed."""
     key = (name or "").strip()
-    if not key or not (plugins_dir(home) / key).is_dir():
+    target = _plugin_path(home, key)
+    if target is None or not target.is_dir():
         return False
     set_enabled(key, False, home)
     return True

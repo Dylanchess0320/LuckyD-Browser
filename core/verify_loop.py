@@ -160,10 +160,11 @@ async def _lint_leg(path: Path) -> dict:
             after = path.read_bytes()
         except Exception:
             break
-        if after != before:
+        changed = after != before
+        if changed:
             autofixed = True
             before = after
-        if code == 0 or after == before or code in (124, 127):
+        if code == 0 or not changed or code in (124, 127):
             break  # done, or --fix has nothing more it can do
     code, out = await _run_cmd(
         [sys.executable, "-m", "ruff", "check", str(path)], _RUFF_TIMEOUT, cwd=path.parent

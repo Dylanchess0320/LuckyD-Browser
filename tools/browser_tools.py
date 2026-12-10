@@ -515,6 +515,7 @@ class BrowserEmulateTool(ToolBase):
 
     async def execute(self, device: str = "", width: int = 0, height: int = 0) -> ToolOutput:
         global _device_config
+        previous_config = _device_config
         try:
             if device and device.lower() != "desktop":
                 import playwright.async_api as _pw_api
@@ -555,6 +556,7 @@ class BrowserEmulateTool(ToolBase):
                 title="Device Emulated",
             )
         except Exception as e:
+            _device_config = previous_config  # restart failed: keep prior config
             return ToolOutput(text=f"Emulate error: {e}", error=True)
 
 
@@ -606,18 +608,22 @@ class BrowserInterceptTool(ToolBase):
             elif action == "mock":
                 if not url_pattern:
                     return ToolOutput(text="url_pattern is required for 'mock' action.", error=True)
-                _intercepts.append({"pattern": url_pattern, "status": status})
-                # Apply to current page if active
+                # Apply to current page first; only record the intercept
+                # once the route is actually live, so a routing failure
+                # cannot leave a phantom intercept in the list.
                 page = await _get_page()
                 await page.route(url_pattern, _make_fulfill_handler(status))
+                _intercepts.append({"pattern": url_pattern, "status": status})
                 return ToolOutput(
                     text=f"Intercepting {url_pattern} → HTTP {status}",
                     title="Intercept Set",
                 )
             elif action == "clear":
-                _intercepts.clear()
-                # Can't un-route individually, restart browser to clear all routes
+                # Can't un-route individually, restart browser to clear all
+                # routes first; only then drop the records (if the restart
+                # fails, the routes are still live and so is the list).
                 await _restart_browser()
+                _intercepts.clear()
                 return ToolOutput(
                     text="All intercepts cleared. Browser restarted.",
                     title="Intercepts Cleared",
@@ -691,6 +697,7 @@ class BrowserToggleHeadlessTool(ToolBase):
 
     async def execute(self, headless: bool = True) -> ToolOutput:
         global _headless
+        previous_headless = _headless
         try:
             if _headless != headless:
                 _headless = headless
@@ -702,6 +709,7 @@ class BrowserToggleHeadlessTool(ToolBase):
                 metadata={"headless": _headless},
             )
         except Exception as e:
+            _headless = previous_headless  # restart failed: keep prior mode
             return ToolOutput(text=f"Headless toggle error: {e}", error=True)
 
 
@@ -754,8 +762,10 @@ class BrowserConsoleTool(ToolBase):
                     entries = [e for e in entries if e.get("type") in ("error", "pageerror")]
                 else:
                     entries = [e for e in entries if e.get("type") == lvl]
-            cap = max(1, min(int(limit or 50), _MAX_CONSOLE_LOGS))
-            entries = entries[-cap:]
+            # Explicit limit=0 means "return none"; invalid negatives clamp
+            # to the minimum of 1 (they are not a deliberate zero).
+            cap = 0 if int(limit) == 0 else max(1, min(int(limit), _MAX_CONSOLE_LOGS))
+            entries = entries[-cap:] if cap > 0 else []
             if not entries:
                 return ToolOutput(
                     text="No console messages or page errors recorded.",
@@ -1044,6 +1054,14 @@ class BrowserControlTool(ToolBase):
                 data = resp.json()
             except Exception:
                 data = {"ok": False, "error": resp.text[:400]}
+            if not isinstance(data, dict):
+                # A 200 with a JSON list/scalar is a protocol error, not a
+                # network failure — say so honestly instead of crashing
+                # into the generic "could not reach" handler below.
+                data = {
+                    "ok": False,
+                    "error": f"unexpected non-object JSON response: {str(data)[:200]}",
+                }
             if resp.status_code >= 400 or not data.get("ok", True):
                 err = data.get("error") or f"HTTP {resp.status_code}"
                 return ToolOutput(

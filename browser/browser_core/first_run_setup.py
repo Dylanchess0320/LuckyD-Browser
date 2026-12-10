@@ -116,10 +116,12 @@ def launch_first_run_setup(settings) -> bool:
     script = bootstrap_path()
     if script is None:
         return False
+    try:
+        settings_groups = str(settings.get("first_run_setup_groups", "") or "").strip()
+    except Exception:
+        settings_groups = ""
     groups = (
-        (os.environ.get(SETUP_ENV_GROUPS, "") or "").strip()
-        or str(settings.get("first_run_setup_groups", "") or "").strip()
-        or DEFAULT_GROUPS
+        (os.environ.get(SETUP_ENV_GROUPS, "") or "").strip() or settings_groups or DEFAULT_GROUPS
     )
     powershell = powershell_path()
     if powershell is None:
