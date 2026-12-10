@@ -24,12 +24,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  # Two jobs (GitHub's recommended Pages shape): deploying from the same
+  # job immediately after upload races artifact registration — deploy-pages
+  # intermittently failed with "Found 0 artifact(s)" seconds after a
+  # successful upload. The separate deploy job starts later, by which time
+  # the artifact is reliably visible.
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -53,6 +55,14 @@ jobs:
         with:
           path: site
 
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
