@@ -264,7 +264,7 @@ class OpenAICompatProvider(LLMProvider):
         # without a session id can't use Go models. Detected via base_url
         # so a custom Go override keeps working.
         if "opencode.ai/inference/go" in cfg["base_url"]:
-            headers["User-Agent"] = "LuckyD-Code/11.1"
+            headers["User-Agent"] = "LuckyD-Code/11.2"
             headers["x-opencode-session"] = self._opencode_session
 
         pool = self._pool()

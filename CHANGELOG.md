@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [11.2.0] - 2026-12-10
+
+Upgrades now replace stale coding-agent backends automatically instead of failing on port 8000.
+
+### Backend self-repair after upgrades
+
+- **Stale coding-agent backends replace themselves** - when a previous version's backend is still holding `http://127.0.0.1:8000`, the browser now stops it gracefully via the authenticated `/api/shutdown` route, falling back to terminating the verified harness PID (command line checked, never a blind kill), then starts the matching backend. The old "Close the old LuckyD Browser/harness process (or reboot) and retry" dead end is gone.
+- **HQ token read from the install root** - the harness bridge now looks for `.luckyd-code/hq_token` at the install root first, where the current backend writes it (its project dir since the `_internal` layout fix). A lingering legacy `_internal` token no longer shadows it and causes 401s on every agent call after an upgrade.
+- **Installer stops orphaned Python harnesses** - upgrades now also stop `python.exe`/`pythonw.exe` processes running `luckyd-harness.py` or `web_server.py` (command-line filtered — never all of Python), plus the same cleanup on uninstall, so a force-killed browser can no longer leave a locked, stale backend behind.
+- **Sidebar and supervisor respect stale state** - the AI sidebar harness worker falls through to backend start/replace instead of adopting a mismatched backend, and `ensure_started` no longer skips startup when the responding backend is up-but-stale.
+
+### Verification
+
+- **Verification** - full pytest suite: 4,106 passed, 30 skipped, 0 failed; coverage 86%; ruff format/check and mypy clean; browser selftest 135/135; coding eval 14/14.
+
+
 ## [11.1.0] - 2026-12-09
 
 Approvals that stick, trust that applies live, and no more double-pasted terminal text.

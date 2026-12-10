@@ -233,7 +233,7 @@ def test_bridge_go_sync_call_sends_session_header(
     assert text == "ok"
     assert captured["url"] == f"{_GO_BASE}/chat/completions"
     assert captured["headers"]["Authorization"] == "Bearer oc-key"
-    assert captured["headers"]["User-Agent"] == "LuckyDBrowser/11.1"
+    assert captured["headers"]["User-Agent"] == "LuckyDBrowser/11.2"
     assert captured["headers"]["x-opencode-session"] == bridge._opencode_session_id
     assert captured["json"]["model"] == "deepseek-v4.1-flash"
 
@@ -300,7 +300,7 @@ def test_deep_research_go_chat_sends_session_header(
     assert provider.text("planner", "sys", "hi") == "ok"
     assert captured["url"] == f"{_GO_BASE}/chat/completions"
     assert captured["headers"]["Authorization"] == "Bearer go-key"
-    assert captured["headers"]["User-Agent"] == "LuckyD-Code/11.1"
+    assert captured["headers"]["User-Agent"] == "LuckyD-Code/11.2"
     session = captured["headers"]["x-opencode-session"]
     assert len(session) == 32
     assert captured["payload"]["model"] == "deepseek-v4.1-flash"

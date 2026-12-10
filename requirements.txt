@@ -8,6 +8,10 @@ typing-extensions>=4.9,<5.0
 fastapi==0.139.2
 # uvicorn serves the Cline bridge (`python cline_bridge.py`); httpx powers fastapi's TestClient.
 uvicorn==0.51.0
+# psutil powers the harness bridge's verified stale-backend terminate
+# (browser/browser_core/harness_bridge.py); the import is guarded, so the
+# bridge still works (graceful-shutdown path only) without it.
+psutil==7.2.2
 
 # ── Deep Research swarm (native tool: tools/deep_research_tool.py) ────
 # langgraph is required; google-genai powers Gemini chat grounding, Nano Banana

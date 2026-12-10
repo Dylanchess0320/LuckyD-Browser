@@ -1640,6 +1640,10 @@ class _HarnessWorker(QThread):
             ok = await bridge.connect(timeout=4.0)
         except Exception:
             ok = False
+        if ok and getattr(bridge, "stale", False):
+            # A mismatched-version harness answered — don't adopt it; fall
+            # through to start(), which replaces it with this build's backend.
+            ok = False
         if not ok:
             self.progress.emit("Starting coding-agent backend…")
             try:

@@ -2,7 +2,7 @@
 ; LuckyD Browser - Windows installer script (Inno Setup 6)
 ;
 ; Produces a single, shareable setup file:
-;   browser\installer\output\LuckyDBrowserSetup-11.1.0.exe
+;   browser\installer\output\LuckyDBrowserSetup-11.2.0.exe
 ;
 ; Anyone can run it - it installs per-user (no admin needed) to
 ; %LOCALAPPDATA%\Programs\LuckyDBrowser with Start Menu / Desktop
@@ -13,7 +13,7 @@
 ; -----------------------------------------------------------------------------
 
 #define AppName      "LuckyD Browser"
-#define AppVersion   "11.1.0"
+#define AppVersion   "11.2.0"
 #define AppPublisher "LuckyD"
 #define AppExeName   "LuckyDBrowser.exe"
 #define AppURL       "https://github.com/Dylanchess0320/LuckyD-Browser"
@@ -27,11 +27,11 @@ AppPublisher={#AppPublisher}
 AppPublisherURL={#AppURL}
 AppSupportURL={#AppURL}
 AppUpdatesURL={#AppURL}
-VersionInfoVersion=11.1.0.0
+VersionInfoVersion=11.2.0.0
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription={#AppName} Setup
 VersionInfoProductName={#AppName}
-VersionInfoProductVersion=11.1.0.0
+VersionInfoProductVersion=11.2.0.0
 ; Per-user install - no admin rights required (admin users may opt into all-users).
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
@@ -42,7 +42,7 @@ MinVersion=10.0
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=output
-OutputBaseFilename=LuckyDBrowserSetup-11.1.0
+OutputBaseFilename=LuckyDBrowserSetup-11.2.0
 SetupIconFile=..\assets\professional_icon.ico
 CloseApplications=yes
 RestartApplications=no
@@ -89,6 +89,10 @@ Type: files; Name: "{userprograms}\LuckyD Browser.lnk"
 ; so if a future build ever ships root exes again they are copied back.
 Type: files; Name: "{app}\luckyd-cli.exe"
 Type: files; Name: "{app}\luckyd-code.exe"
+; Same for the pre-_internal live-source launchers at the root: a stale
+; root luckyd-harness.py/web_server.py must not survive the upgrade.
+Type: files; Name: "{app}\luckyd-harness.py"
+Type: files; Name: "{app}\web_server.py"
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Comment: "{#AppName} - Chromium-based AI browser by LuckyD"
@@ -135,6 +139,26 @@ begin
     upgrades failed twice on DeleteFile code 5 until these were added. }
   Exec('taskkill.exe', '/F /IM luckyd-code.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/F /IM luckyd-cli.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  { Orphaned live-source harness: a python.exe/pythonw.exe running
+    luckyd-harness.py or web_server.py is NOT caught by the /IM taskkills
+    above and kept files/port locked on the 11.1.0 upgrade. Stop ONLY
+    python processes whose command line names those scripts -- never all
+    python.exe. The PowerShell process itself cannot self-match because
+    the Name filter admits python.exe/pythonw.exe only. Every failure
+    here is swallowed: this must never fail the install. }
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -NonInteractive -WindowStyle Hidden -Command "$ErrorActionPreference=''SilentlyContinue''; ' +
+    'Get-CimInstance Win32_Process | Where-Object { ($_.Name -eq ''python.exe'' -or $_.Name -eq ''pythonw.exe'') -and ($_.CommandLine -like ''*luckyd-harness.py*'' -or $_.CommandLine -like ''*web_server.py*'') } | ' +
+    'ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; Wait-Process -Id $_.ProcessId -Timeout 3 -ErrorAction SilentlyContinue }"',
+    '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+procedure CurUninstallStepChanged(CurStep: TUninstallStep);
+begin
+  { Same kills before uninstall deletes files, so a running browser or
+    backend cannot lock _internal and survive the uninstall. }
+  if CurStep = usUninstall then
+    KillRunningApp;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

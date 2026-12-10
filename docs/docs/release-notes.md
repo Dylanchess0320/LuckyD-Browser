@@ -1,5 +1,20 @@
 # LuckyD Browser - Release Notes
 
+## [11.2.0] — 11.2 - backend self-repair after upgrades — 2026-12-10
+
+**[`LuckyDBrowserSetup-11.2.0.exe`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.2.0/LuckyDBrowserSetup-11.2.0.exe)** — Windows 10/11 x64 · per-user install · no admin needed.
+**[`LuckyDBrowser-Portable-11.2.0.zip`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.2.0/LuckyDBrowser-Portable-11.2.0.zip)** — unzip and run, for locked-down PCs.
+
+- **Stale coding-agent backends replace themselves** - when a previous version's backend is still holding `http://127.0.0.1:8000`, the browser now stops it gracefully via the authenticated `/api/shutdown` route, falling back to terminating the verified harness PID (command line checked, never a blind kill), then starts the matching backend. The old "Close the old LuckyD Browser/harness process (or reboot) and retry" dead end is gone.
+- **HQ token read from the install root** - the harness bridge now looks for `.luckyd-code/hq_token` at the install root first, where the current backend writes it (its project dir since the `_internal` layout fix). A lingering legacy `_internal` token no longer shadows it and causes 401s on every agent call after an upgrade.
+- **Installer stops orphaned Python harnesses** - upgrades now also stop `python.exe`/`pythonw.exe` processes running `luckyd-harness.py` or `web_server.py` (command-line filtered — never all of Python), plus the same cleanup on uninstall, so a force-killed browser can no longer leave a locked, stale backend behind.
+- **Sidebar and supervisor respect stale state** - the AI sidebar harness worker falls through to backend start/replace instead of adopting a mismatched backend, and `ensure_started` no longer skips startup when the responding backend is up-but-stale.
+
+
+- **Verification** - full pytest suite: 4,106 passed, 30 skipped, 0 failed; coverage 86%; ruff format/check and mypy clean; browser selftest 135/135; coding eval 14/14.
+
+On top of everything from 11.1.0 below.
+
 ## [11.1.0] — 11.1 - approvals, trust, and paste fixes — 2026-12-09
 
 **[`LuckyDBrowserSetup-11.1.0.exe`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.1.0/LuckyDBrowserSetup-11.1.0.exe)** — Windows 10/11 x64 · per-user install · no admin needed.

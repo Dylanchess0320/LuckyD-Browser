@@ -125,7 +125,8 @@ The browser generates strong random tokens on first run and stores them in
 - `browser_api_token` guards the Control API.
 - `terminal_token` guards the terminal WebSocket.
 - A separate HQ token is stored in
-  `_internal\.luckyd-code\hq_token`.
+  `.luckyd-code\hq_token` at the install root (next to
+  `LuckyDBrowser.exe`; older builds used `_internal\.luckyd-code\`).
 
 Do not clear or reuse these values. If you turn a service off, leave the token
 in place so it is still protected when you turn the service back on.

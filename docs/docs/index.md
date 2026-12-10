@@ -5,7 +5,7 @@
 <p class="tagline">The AI browser that runs <em>your</em> models — local, unlimited, offline — plus a full coding agent and real terminals in one window.</p>
 
 <div class="cta-row" markdown>
-[⬇ Download v11.1.0](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.1.0/LuckyDBrowserSetup-11.1.0.exe){ .luckyd-btn }
+[⬇ Download v11.2.0](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.2.0/LuckyDBrowserSetup-11.2.0.exe){ .luckyd-btn }
 [Getting started](getting-started.md){ .luckyd-btn-ghost }
 [What's new](release-notes.md){ .luckyd-btn-ghost }
 </div>
@@ -76,12 +76,12 @@
 
 ## Install in 10 seconds
 
-1. Get [**LuckyDBrowserSetup-11.1.0.exe**](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.1.0/LuckyDBrowserSetup-11.1.0.exe)
+1. Get [**LuckyDBrowserSetup-11.2.0.exe**](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.2.0/LuckyDBrowserSetup-11.2.0.exe)
 2. Run it — per-user, **no admin**, installs to `%LOCALAPPDATA%\Programs\LuckyDBrowser`
 3. Optional: run `ollama_setup.ps1` from the install folder → Ollama + `llama3.2:3b` (~2 GB, one time)
 4. `Ctrl+Shift+A` → chat offline. Or bring your own keys (Gemini, Groq, DeepSeek, OpenAI, Anthropic, Z.ai, OpenRouter, Cline, OpenCode)
 
-Windows 10/11 x64 only. Silent install: `LuckyDBrowserSetup-11.1.0.exe /VERYSILENT /NORESTART`
+Windows 10/11 x64 only. Silent install: `LuckyDBrowserSetup-11.2.0.exe /VERYSILENT /NORESTART`
 
 ## Why LuckyD
 
@@ -98,9 +98,9 @@ Most "AI browsers" rent you a chatbot behind an account. LuckyD is a **real Chro
 
 > The others rent you their AI. **LuckyD runs yours.**
 
-## New in 11.1.0 - 11.1 - approvals, trust, and paste fixes
+## New in 11.2.0 - 11.2 - backend self-repair after upgrades
 
-LuckyD 11.1 fixes the console always-allow answer so it actually sticks for the session, makes trust-policy mode changes apply to running processes without a restart, stops terminal pastes from landing twice, and hardens the frozen _internal layout so upgrades keep their sessions and ship the right backend exes. Verified with 4,096 passing tests and a 14/14 deterministic coding eval.
+11.2 makes upgrades heal themselves: if a previous version backend is still holding port 8000, the browser now shuts it down gracefully or stops the verified process and starts the matching backend. The HQ token is now read from the install root where the current backend writes it, and the installer also stops orphaned Python harness processes, so upgrades never leave a locked stale backend behind.
 
 
 ## New in 10.9.8 - OpenCode Go Provider
@@ -263,6 +263,6 @@ A hardened foundation: every local service now authenticates with HttpOnly sessi
 
 <p align="center">
   <b>MIT © LuckyD</b> · Chromium · Ollama · Qt · xterm.js · pywinpty · PyInstaller · Inno Setup<br>
-  <a href="https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.1.0/LuckyDBrowserSetup-11.1.0.exe">Download v11.1.0</a>
+  <a href="https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.2.0/LuckyDBrowserSetup-11.2.0.exe">Download v11.2.0</a>
   · <a href="https://www.youtube.com/@LuckyDYoutube">YouTube</a>
 </p>

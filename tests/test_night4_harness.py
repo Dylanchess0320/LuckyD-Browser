@@ -9,6 +9,8 @@ logic. No network, no exe spawned.
 
 from __future__ import annotations
 
+import os
+import subprocess
 import sys
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
@@ -120,9 +122,48 @@ def test_hq_token_empty_when_nothing_configured(monkeypatch, tmp_path) -> None:
     monkeypatch.delenv("LUCKYD_HQ_TOKEN", raising=False)
     monkeypatch.setattr(hb, "_find_exe", lambda: None)
     # Point the repo-root fallback lookup at an empty tmp dir (the real
-    # checkout may carry a per-install token file we must not read).
-    monkeypatch.setattr(hb, "__file__", str(tmp_path / "harness_bridge.py"))
+    # checkout may carry a per-install token file we must not read). Nest
+    # two levels deep: the fallback is __file__.parent.parent.parent, so a
+    # shallow tmp file under a repo-local basetemp would land on the repo's
+    # own .luckyd-code/hq_token and leak the real token into the test.
+    monkeypatch.setattr(hb, "__file__", str(tmp_path / "a" / "b" / "harness_bridge.py"))
     assert hb._hq_token() == ""
+
+
+def _internal_layout(tmp_path, root_token=None, legacy_token=None):
+    """Fake frozen layout: backend exe in _internal/, tokens beside it/root."""
+    internal = tmp_path / "_internal"
+    internal.mkdir(parents=True)
+    exe = internal / "luckyd-code.exe"
+    exe.write_bytes(b"fake")
+    if root_token is not None:
+        root_dir = tmp_path / ".luckyd-code"
+        root_dir.mkdir(parents=True)
+        (root_dir / "hq_token").write_text(root_token)
+    if legacy_token is not None:
+        legacy_dir = internal / ".luckyd-code"
+        legacy_dir.mkdir(parents=True, exist_ok=True)
+        (legacy_dir / "hq_token").write_text(legacy_token)
+    return exe
+
+
+def test_hq_token_prefers_install_root_for_internal_exe(monkeypatch, tmp_path) -> None:
+    """config._project_dir() is the install root for _internal exes, so the
+    current backend's token lives at <root>/.luckyd-code — a lingering legacy
+    _internal token (pre-53b070d servers) must not shadow it (401 bug)."""
+    monkeypatch.delenv("LUCKYD_HQ_TOKEN", raising=False)
+    exe = _internal_layout(tmp_path, root_token="root-tok", legacy_token="legacy-tok")
+    monkeypatch.setattr(hb, "_find_exe", lambda: exe)
+    monkeypatch.setattr(hb, "__file__", str(tmp_path / "browser_core" / "harness_bridge.py"))
+    assert hb._hq_token() == "root-tok"
+
+
+def test_hq_token_falls_back_to_legacy_internal(monkeypatch, tmp_path) -> None:
+    monkeypatch.delenv("LUCKYD_HQ_TOKEN", raising=False)
+    exe = _internal_layout(tmp_path, legacy_token="legacy-tok")
+    monkeypatch.setattr(hb, "_find_exe", lambda: exe)
+    monkeypatch.setattr(hb, "__file__", str(tmp_path / "browser_core" / "harness_bridge.py"))
+    assert hb._hq_token() == "legacy-tok"
 
 
 def test_bridge_headers_include_bearer(monkeypatch) -> None:
@@ -205,7 +246,7 @@ async def test_connect_matching_version_not_stale(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio()
-async def test_start_rejects_legacy_harness_with_actionable_message() -> None:
+async def test_start_rejects_legacy_harness_when_replacement_fails() -> None:
     b = HarnessBridge()
 
     async def _connect(timeout=10.0):
@@ -214,14 +255,18 @@ async def test_start_rejects_legacy_harness_with_actionable_message() -> None:
         b.stale = True
         return True
 
+    async def _replace(wait_timeout=3.0):
+        return False
+
     b.connect = _connect
+    b._replace_stale_server = _replace
     with pytest.raises(RuntimeError, match="older LuckyD version") as exc:
         await b.start()
     assert "Close the old LuckyD Browser/harness process (or reboot) and retry." in str(exc.value)
 
 
 @pytest.mark.asyncio()
-async def test_start_rejects_version_mismatch_with_version_and_pid() -> None:
+async def test_start_rejects_version_mismatch_when_replacement_fails() -> None:
     b = HarnessBridge()
 
     async def _connect(timeout=10.0):
@@ -230,9 +275,161 @@ async def test_start_rejects_version_mismatch_with_version_and_pid() -> None:
         b.stale = True
         return True
 
+    async def _replace(wait_timeout=3.0):
+        return False
+
     b.connect = _connect
+    b._replace_stale_server = _replace
     with pytest.raises(RuntimeError, match=r"v10\.7\.7.*PID 4321"):
         await b.start()
+
+
+@pytest.mark.asyncio()
+async def test_start_replaces_stale_server_then_spawns(tmp_path, monkeypatch) -> None:
+    """Stale backend cleared -> start() proceeds to spawn this build's exe."""
+    b = HarnessBridge()
+    calls = {"connect": 0, "replace": 0, "spawned": False}
+
+    async def _connect(timeout=10.0):
+        calls["connect"] += 1
+        if calls["connect"] == 1:
+            b.server_version = "10.9.4"
+            b.server_pid = 9868
+            b.stale = True
+            return True
+        if calls["connect"] == 2:
+            return False  # inside the spawn lock: port is free now
+        b.server_version = hb._app_version()
+        b.stale = False
+        return True
+
+    async def _replace(wait_timeout=3.0):
+        calls["replace"] += 1
+        return True
+
+    class _FakeProc:
+        def poll(self):
+            return None
+
+    def _fake_popen(*a, **k):
+        calls["spawned"] = True
+        return _FakeProc()
+
+    exe = tmp_path / "luckyd-code.exe"
+    exe.write_bytes(b"fake")
+    monkeypatch.setattr(hb, "_find_exe", lambda: exe)
+    monkeypatch.setattr(hb.subprocess, "Popen", _fake_popen)
+    b.connect = _connect
+    b._replace_stale_server = _replace
+    assert await b.start(timeout=5.0) is True
+    assert calls["replace"] == 1
+    assert calls["spawned"] is True
+
+
+@pytest.mark.asyncio()
+async def test_replace_stale_server_graceful_shutdown_frees_port() -> None:
+    b = HarnessBridge()
+    b.server_version = "10.9.4"
+    b.server_pid = 9868
+    down = {"v": False}
+
+    async def _shutdown():
+        down["v"] = True
+        return True
+
+    async def _connect(timeout=10.0):
+        return not down["v"]
+
+    b.shutdown_server = _shutdown
+    b.connect = _connect
+    assert await b._replace_stale_server(wait_timeout=0.5) is True
+
+
+@pytest.mark.asyncio()
+async def test_replace_stale_server_forced_terminate_fallback(monkeypatch) -> None:
+    """Graceful shutdown ignored (e.g. token wiped by an upgrade) -> the
+    verified-PID terminate path clears the port."""
+    b = HarnessBridge()
+    b.server_version = "10.9.4"
+    b.server_pid = 9868
+    down = {"v": False}
+
+    async def _shutdown():
+        return False
+
+    async def _connect(timeout=10.0):
+        return not down["v"]
+
+    def _term(pid, port):
+        assert (pid, port) == (9868, 8000)
+        down["v"] = True
+        return True
+
+    monkeypatch.setattr(hb, "_terminate_verified_harness_pid", _term)
+    b.shutdown_server = _shutdown
+    b.connect = _connect
+    assert await b._replace_stale_server(wait_timeout=0.3) is True
+
+
+@pytest.mark.asyncio()
+async def test_replace_stale_server_unrecoverable_returns_false(monkeypatch) -> None:
+    b = HarnessBridge()
+    b.server_pid = 9868
+
+    async def _shutdown():
+        return False
+
+    async def _connect(timeout=10.0):
+        b.stale = True
+        return True
+
+    monkeypatch.setattr(hb, "_terminate_verified_harness_pid", lambda pid, port: False)
+    b.shutdown_server = _shutdown
+    b.connect = _connect
+    assert await b._replace_stale_server(wait_timeout=0.3) is False
+
+
+def _spawn_sleeping_harness(port: int):
+    return subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import time; time.sleep(60)",
+            "luckyd-harness.py",
+            "--port",
+            str(port),
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def test_terminate_verified_kills_harness_shaped_process() -> None:
+    proc = _spawn_sleeping_harness(8000)
+    try:
+        assert hb._terminate_verified_harness_pid(proc.pid, 8000) is True
+        assert proc.wait(timeout=10) is not None
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=5)
+
+
+def test_terminate_verified_refuses_wrong_port() -> None:
+    proc = _spawn_sleeping_harness(9999)
+    try:
+        assert hb._terminate_verified_harness_pid(proc.pid, 8000) is False
+        assert proc.poll() is None
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=5)
+
+
+def test_terminate_verified_refuses_unverified_pids() -> None:
+    assert hb._terminate_verified_harness_pid(0, 8000) is False
+    assert hb._terminate_verified_harness_pid(os.getpid(), 8000) is False
+    assert hb._terminate_verified_harness_pid(999_999_999, 8000) is False
 
 
 @pytest.mark.asyncio()
@@ -488,6 +685,9 @@ def _sup(monkeypatch, status_code=200, fail=False):
         def __init__(self, code):
             self.status_code = code
 
+        def json(self):
+            return {"status": "healthy", "version": hb._app_version(), "pid": 4321}
+
     def _get(url, timeout=None):
         if fail:
             raise ConnectionError("down")
@@ -568,6 +768,29 @@ def test_ensure_started_skips_when_up(monkeypatch) -> None:
     s = _sup(monkeypatch, 200)
     s.ensure_started()
     assert s.last["starting"] is False
+
+
+def test_ensure_started_when_up_but_stale_spawns_replacement(monkeypatch) -> None:
+    """Up-but-stale must not skip: start_blocking replaces the old backend."""
+
+    class _R:
+        status_code = 200
+
+        def json(self):
+            return {"status": "healthy"}  # versionless => stale
+
+    monkeypatch.setattr(hb.httpx, "get", lambda url, timeout=None: _R())
+    s = HarnessSupervisor()
+    started = []
+    s.start_blocking = lambda timeout=25.0: started.append(timeout) or (True, "")
+    s.ensure_started(timeout=2.0)
+    for _ in range(100):
+        if started:
+            break
+        import time as _t
+
+        _t.sleep(0.02)
+    assert started == [2.0]
 
 
 def test_ensure_started_force_clears_error_and_spawns(monkeypatch) -> None:

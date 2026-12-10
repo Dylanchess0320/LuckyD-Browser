@@ -18,6 +18,14 @@ Robustness notes:
     the second task with "Event loop is closed".
   * Process spawn is guarded by a threading lock so two workers can never
     start duplicate exes.
+  * A stale (version-mismatched) harness holding the port is replaced
+    automatically — graceful ``/api/shutdown``, then a verified-PID
+    terminate — instead of failing startup (the orphaned-previous-version
+    case, e.g. an installer that killed the browser but not its python
+    harness child).
+  * The HQ token is read from the install root first: a backend exe in
+    ``_internal/`` uses the install root as its project dir (its
+    ``.luckyd-code/hq_token`` lives there), not ``_internal/`` itself.
   * HarnessSupervisor wraps a shared bridge for the whole app: health
     probes, cached status for the UI, and background (non-blocking) start.
 """
@@ -74,6 +82,50 @@ def _stale_message(base: str, server_version: str, server_pid: int) -> str:
         f"{who} is already using {base}. "
         "Close the old LuckyD Browser/harness process (or reboot) and retry."
     )
+
+
+def _terminate_verified_harness_pid(pid: int, port: int) -> bool:
+    """Force-stop a stale harness by PID — only for a *verified* harness proc.
+
+    The PID comes from the unauthenticated ``/health`` reply, so never trust
+    it blindly: the process must exist and its command line must look like a
+    LuckyD harness (luckyd-code / luckyd-harness / web_server) pinned to this
+    port (or with no explicit ``--port`` at all). Anything else is refused
+    and the caller falls back to the manual "close the old process" message.
+    """
+    if not pid or pid == os.getpid():
+        return False
+    try:
+        import psutil
+    except Exception:
+        return False
+    try:
+        proc = psutil.Process(pid)
+        cmdline = [str(a) for a in proc.cmdline()]
+    except Exception:
+        return False
+    lowered = [a.lower() for a in cmdline]
+    if not any(
+        mark in " ".join(lowered) for mark in ("luckyd-code", "luckyd-harness", "web_server")
+    ):
+        return False
+    for i, arg in enumerate(lowered):
+        if arg == "--port" and i + 1 < len(lowered) and lowered[i + 1] != str(port):
+            return False
+        if arg.startswith("--port=") and arg.split("=", 1)[1] != str(port):
+            return False
+    with contextlib.suppress(Exception):
+        proc.terminate()
+    try:
+        proc.wait(timeout=2.0)
+        return True
+    except Exception:
+        pass
+    with contextlib.suppress(Exception):
+        proc.kill()
+        proc.wait(timeout=2.0)
+        return True
+    return False
 
 
 # One exe per machine — guards Popen across threads/workers.
@@ -157,15 +209,23 @@ def _hq_token() -> str:
     paths: list[Path] = []
     executable = _find_exe()
     if executable is not None:
+        # Current server (config._project_dir): a backend exe shipped in
+        # _internal/ uses the INSTALL ROOT as its project dir, so it writes
+        # <root>/.luckyd-code/hq_token — check that first. Root-first also
+        # matters on upgrade machines where a stale _internal token from a
+        # pre-53b070d server (whose PROJECT_DIR was _internal) still lingers
+        # and would 401 against the current backend.
+        if executable.parent.name.casefold() == "_internal":
+            paths.append(executable.parent.parent / ".luckyd-code" / "hq_token")
         paths.append(executable.parent / ".luckyd-code" / "hq_token")
 
     # Source checkout fallback.  In a frozen browser this also resolves to
-    # ``_internal/.luckyd-code/hq_token``, where the bundled harness writes.
+    # ``_internal/.luckyd-code/hq_token`` (the legacy _internal location).
     paths.append(Path(__file__).resolve().parent.parent.parent / ".luckyd-code" / "hq_token")
     if getattr(sys, "frozen", False):
-        paths.append(
-            Path(sys.executable).resolve().parent / "_internal" / ".luckyd-code" / "hq_token"
-        )
+        install_root = Path(sys.executable).resolve().parent
+        paths.append(install_root / ".luckyd-code" / "hq_token")
+        paths.append(install_root / "_internal" / ".luckyd-code" / "hq_token")
 
     seen: set[Path] = set()
     for path in paths:
@@ -217,12 +277,42 @@ class HarnessBridge:
             self.stale = False
         return self._connected
 
+    async def _wait_until_down(self, timeout: float = 3.0) -> bool:
+        """Poll /health until the server stops answering (or time out)."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if not await self.connect(timeout=1.0):
+                return True
+            await asyncio.sleep(0.25)
+        return not await self.connect(timeout=1.0)
+
+    async def _replace_stale_server(self, wait_timeout: float = 3.0) -> bool:
+        """Clear the stale harness holding our port so start() can respawn.
+
+        Graceful first — the authenticated ``/api/shutdown`` the server
+        already supports — then a verified-PID terminate for orphans whose
+        token file an upgrade wiped (the 11.1.0-installer case: the old
+        python harness survived because the installer only taskkills the
+        browser and luckyd-code.exe, and /api/shutdown just 401s).
+        Returns True when the port is free for our own backend to take.
+        """
+        pid = self.server_pid
+        with contextlib.suppress(Exception):
+            await self.shutdown_server()
+        if await self._wait_until_down(wait_timeout):
+            return True
+        if _terminate_verified_harness_pid(pid, self.port):
+            return await self._wait_until_down(wait_timeout)
+        return False
+
     async def start(self, wait: bool = True, timeout: float = 20.0) -> bool:
         """Launch the harness exe if it isn't already serving. True when up."""
         if await self.connect(timeout=3.0):
             if not self.stale:
                 return True
-            raise RuntimeError(_stale_message(self.base, self.server_version, self.server_pid))
+            stale_version, stale_pid = self.server_version, self.server_pid
+            if not await self._replace_stale_server():
+                raise RuntimeError(_stale_message(self.base, stale_version, stale_pid))
         exe = _find_exe()
         if exe is None:
             raise FileNotFoundError(
@@ -234,7 +324,9 @@ class HarnessBridge:
             if await self.connect(timeout=1.5):
                 if not self.stale:
                     return True
-                raise RuntimeError(_stale_message(self.base, self.server_version, self.server_pid))
+                stale_version, stale_pid = self.server_version, self.server_pid
+                if not await self._replace_stale_server():
+                    raise RuntimeError(_stale_message(self.base, stale_version, stale_pid))
             flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
             # A .py launcher must be run through the Python interpreter; a
             # frozen .exe runs directly. Under a frozen browser,
@@ -524,7 +616,7 @@ class HarnessSupervisor:
             return
         if force:
             self.last["error"] = None
-        elif self.probe()["up"]:
+        elif self.probe()["up"] and not self.last.get("stale"):
             return
         # Set synchronously so concurrent callers don't spawn duplicate
         # boot threads before the worker gets scheduled.
