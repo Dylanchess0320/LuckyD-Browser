@@ -2269,6 +2269,24 @@ class MainWindow(QMainWindow):
 
         channel = "Standalone build" if getattr(sys, "frozen", False) else "Source (dev)"
 
+        # Honest media capability for this engine build (probed at startup
+        # in browser_app; see browser_core/codecs.py). Unknown probe ->
+        # say nothing rather than claiming either way.
+        from browser_core.codecs import codecs_missing
+
+        _app = QGuiApplication.instance()
+        _support = getattr(_app, "codec_support", None) if _app is not None else None
+        _missing = codecs_missing(_support)
+        if _missing is True:
+            media_line = (
+                "<b>Media:</b> H.264/AAC unavailable in this engine build "
+                "(VP9/WebM play; details in browser/README.md)<br>"
+            )
+        elif _missing is False:
+            media_line = "<b>Media:</b> H.264/AAC supported<br>"
+        else:
+            media_line = ""
+
         dlg = QDialog(self)
         dlg.setWindowTitle(f"About {self._app_display}")
         dlg.setWindowIcon(self.windowIcon())
@@ -2277,6 +2295,7 @@ class MainWindow(QMainWindow):
             f"<h3>🍀 {self._app_display}</h3>"
             f"<p><b>Version:</b> {__version__}<br>"
             f"<b>Channel:</b> {channel}<br>"
+            f"{media_line}"
             f"<b>Updates:</b> github.com/Dylanchess0320/LuckyD-Browser/releases</p>"
             + "<p>LuckyD — a trust-first AI browser. Chat-first AI sidebar with "
             "contextual skills, a deep research swarm, and local-first Ollama for $0 AI.</p>"

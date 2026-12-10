@@ -233,7 +233,7 @@ The installer script (`browser\installer\LuckyDBrowser.iss`) and the AI bootstra
 - **Windows 10/11 x64 only** for the browser. The coding-agent CLI is cross-platform Python.
 - **No Chrome Web Store extensions.** Built-in userscripts are supported under Tools → Extensions.
 - **No H.264/AAC decoders** in the bundled Qt WebEngine build — some video and game-audio sites won't play.
-- **Installer is not code-signed yet**, so Windows SmartScreen may warn. There is no in-app auto-updater; **Help → Check for Updates** opens the GitHub releases page, and upgrades are manual.
+- **Installer signing is wired but needs a certificate**: `browser/installer/sign_binaries.ps1` signs and then verifies every binary (CI maps the `LUCKYD_CERT_PFX_B64` / `LUCKYD_CERT_PASSWORD` secrets onto it), but until a code-signing certificate is configured builds stay unsigned and Windows SmartScreen may warn. There is no in-app auto-updater; **Help → Check for Updates** opens the GitHub releases page, and upgrades are manual.
 - **Chromium 140** is pinned via PySide6 6.11.3 for rendering stability; security patches follow Qt's release cadence.
 
 ---

@@ -82,6 +82,13 @@ Type: files; Name: "{userprograms}\LuckyDBrowser\LuckyDBrowser.lnk"
 ; the product group. Keep the group-owned shortcut below and remove this
 ; stale duplicate during every upgrade.
 Type: files; Name: "{userprograms}\LuckyD Browser.lnk"
+; Pre-_internal layouts shipped the agent backends at the install root.
+; Current builds ship them only under _internal\, and a stale root exe
+; shadowed the shipped one on upgrade (11.0 browser spawned the old
+; root luckyd-cli.exe, 2026-12-09). InstallDelete runs before [Files],
+; so if a future build ever ships root exes again they are copied back.
+Type: files; Name: "{app}\luckyd-cli.exe"
+Type: files; Name: "{app}\luckyd-code.exe"
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Comment: "{#AppName} - Chromium-based AI browser by LuckyD"

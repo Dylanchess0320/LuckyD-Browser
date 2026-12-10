@@ -71,8 +71,13 @@ try {
     foreach ($f in $files) {
         & $signtool @signArgs $f.FullName | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "signtool failed on $($f.FullName) (exit $LASTEXITCODE)" }
+        # Verify the signature actually landed and is intact. Signing
+        # without verifying once shipped binaries whose signature step
+        # had silently not applied; a failed verify is a build error.
+        & $signtool verify /v $f.FullName | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "signtool verify failed on $($f.FullName) -- signature missing or invalid" }
     }
-    Write-Ok "Signed $($files.Count) file(s)"
+    Write-Ok "Signed and verified $($files.Count) file(s)"
 } finally {
     if (Test-Path $pfxPath) { Remove-Item $pfxPath -Force }
 }

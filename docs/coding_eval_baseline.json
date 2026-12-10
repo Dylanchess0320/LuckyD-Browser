@@ -1,0 +1,169 @@
+{
+  "suite_name": "coding",
+  "total_tasks": 14,
+  "succeeded": 14,
+  "failed": 0,
+  "success_rate": 1.0,
+  "total_latency_ms": 3984.0000000000373,
+  "avg_latency_ms": 284.5714285714312,
+  "total_tokens": 0,
+  "total_cost_usd": 0.0,
+  "avg_quality_score": 0,
+  "results": [
+    {
+      "task_id": "code_create",
+      "success": true,
+      "output": "Created hello.py with the hello() function.",
+      "latency_ms": 593.9999999999372,
+      "tokens_used": 0,
+      "cost_usd": 0.0,
+      "quality_score": 0.0,
+      "error": null,
+      "reflection_score": null
+    },
+    {
+      "task_id": "code_edit",
+      "success": true,
+      "output": "Bumped config.txt to version 2.",
+      "latency_ms": 234.0000000000373,
+      "tokens_used": 0,
+      "cost_usd": 0.0,
+      "quality_score": 0.0,
+      "error": null,
+      "reflection_score": null
+    },
+    {
+      "task_id": "code_read_edit_verify",
+      "success": true,
+      "output": "Greeting updated to hello in app.py.",
+      "latency_ms": 562.9999999999882,
+      "tokens_used": 0,
+      "cost_usd": 0.0,
+      "quality_score": 0.0,
+      "error": null,
+      "reflection_score": null
+    },
+    {
+      "task_id": "code_read_report",
+      "success": true,
+      "output": "The second row of data.csv is: beta,20,active.",
+      "latency_ms": 218.00000000007458,
+      "tokens_used": 0,
+      "cost_usd": 0.0,
+      "quality_score": 0.0,
+      "error": null,
+      "reflection_score": null
+    },
+    {
+      "task_id": "code_grep",
+      "success": true,
+      "output": "Found definitions: compute_total and helper in main.py.",
+      "latency_ms": 218.99999999993724,
+      "tokens_used": 0,
+      "cost_usd": 0.0,
+      "quality_score": 0.0,
+      "error": null,
+      "reflection_score": null
+    },
+    {
+      "task_id": "code_bash",
+      "success": true,
+      "output": "The answer is 42.",
+      "latency_ms": 344.00000000005093,
+      "tokens_used": 0,
+      "cost_usd": 0.0,
+      "quality_score": 0.0,
+      "error": null,
+      "reflection_score": null
+    },
+    {
+      "task_id": "code_multi_file",
+      "success": true,
+      "output": "Created both files.",
+      "latency_ms": 218.99999999993724,
+      "tokens_used": 0,
+      "cost_usd": 0.0,
+      "quality_score": 0.0,
+      "error": null,
+      "reflection_score": null
+    },
+    {
+      "task_id": "code_write_edit_same",
+      "success": true,
+      "output": "Notes updated.",
+      "latency_ms": 218.00000000007458,
+      "tokens_used": 0,
+      "cost_usd": 0.0,
+      "quality_score": 0.0,
+      "error": null,
+      "reflection_score": null
+    },
+    {
+      "task_id": "code_todo_roundtrip",
+      "success": true,
+      "output": "Todo list shows: Write the report (in_progress).",
+      "latency_ms": 218.99999999993724,
+      "tokens_used": 0,
+      "cost_usd": 0.0,
+      "quality_score": 0.0,
+      "error": null,
+      "reflection_score": null
+    },
+    {
+      "task_id": "rel_tool_error_recovery",
+      "success": true,
+      "output": "Recovered from the argument error and wrote the file.",
+      "latency_ms": 219.00000000005093,
+      "tokens_used": 0,
+      "cost_usd": 0.0,
+      "quality_score": 0.0,
+      "error": null,
+      "reflection_score": null
+    },
+    {
+      "task_id": "rel_unknown_tool",
+      "success": true,
+      "output": "Used the correct Write tool after the typo.",
+      "latency_ms": 218.99999999993724,
+      "tokens_used": 0,
+      "cost_usd": 0.0,
+      "quality_score": 0.0,
+      "error": null,
+      "reflection_score": null
+    },
+    {
+      "task_id": "rel_large_input",
+      "success": true,
+      "output": "INTACT_OK",
+      "latency_ms": 218.00000000007458,
+      "tokens_used": 0,
+      "cost_usd": 0.0,
+      "quality_score": 0.0,
+      "error": null,
+      "reflection_score": null
+    },
+    {
+      "task_id": "rel_oversize_rejected",
+      "success": true,
+      "output": "[ERR] Input too large (2,000,016 chars > 1,000,000 char limit). Split it into smaller pieces, or point me at the files instead of pasting them.",
+      "latency_ms": 203.9999999999509,
+      "tokens_used": 0,
+      "cost_usd": 0.0,
+      "quality_score": 0.0,
+      "error": null,
+      "reflection_score": null
+    },
+    {
+      "task_id": "ctx_overflow",
+      "success": true,
+      "output": "SUMMARY_OK",
+      "latency_ms": 296.0000000000491,
+      "tokens_used": 0,
+      "cost_usd": 0.0,
+      "quality_score": 0.0,
+      "error": null,
+      "reflection_score": null
+    }
+  ],
+  "timestamp": "2026-12-09 22:19:53"
+}

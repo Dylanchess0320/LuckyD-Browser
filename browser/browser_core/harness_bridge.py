@@ -99,11 +99,14 @@ def _find_exe() -> Path | None:
     if frozen:
         # PyInstaller extracts to _internal/ beside the exe; prefer the exe
         # shipped with THIS browser build over any leftover file beside it.
+        # _internal MUST come first: upgrades from pre-_internal layouts
+        # leave a stale root luckyd-code.exe behind, and root-first made
+        # the 11.0 browser silently spawn the old backend (2026-12-09).
         base_dir = Path(sys.executable).resolve().parent
-        candidates.append(base_dir / "luckyd-code.exe")
-        candidates.append(base_dir / "luckyd-harness.py")
         candidates.append(base_dir / "_internal" / "luckyd-code.exe")
         candidates.append(base_dir / "_internal" / "luckyd-harness.py")
+        candidates.append(base_dir / "luckyd-code.exe")
+        candidates.append(base_dir / "luckyd-harness.py")
     else:
         # Live checkout: run current source, never a stale repo-root exe left
         # behind by an older build.

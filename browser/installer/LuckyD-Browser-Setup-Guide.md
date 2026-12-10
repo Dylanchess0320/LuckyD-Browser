@@ -662,6 +662,30 @@ running those services yourself.
 - **Back up** `_internal\.env` and `%LOCALAPPDATA%\LuckyDBrowser\settings.json`
   before reinstalling, then re-check tokens and paths after an update.
 
+### Code signing (release owner checklist)
+
+The signing pipeline is wired end-to-end; only a certificate is missing.
+`browser/installer/build_installer.ps1` signs the app binaries and the
+installer via `sign_binaries.ps1` (which now also runs `signtool verify`
+after every signature), and `.github/workflows/windows-installer.yml`
+maps the same secrets in CI. Without a certificate the build stays
+unsigned and every step still succeeds.
+
+1. Obtain an Authenticode code-signing certificate: Azure Trusted
+   Signing (fully managed, no hardware token to babysit) or a
+   traditional OV certificate from a public CA.
+2. Export it as a `.pfx` with its password. **Never commit the PFX or
+   password to the repo.**
+3. Configure the two secrets (local env vars or GitHub repo secrets):
+   `LUCKYD_CERT_PFX_B64` = base64 of the `.pfx` file,
+   `LUCKYD_CERT_PASSWORD` = the PFX password.
+4. Build as usual (`build_installer.ps1` locally, or run the manual
+   Windows Installer workflow in CI). Signing activates automatically;
+   a configured-but-broken signer fails the build loudly.
+5. Verify a release artifact before publishing:
+   `signtool verify /pa /v LuckyDBrowserSetup-<version>.exe`
+   (or `Get-AuthenticodeSignature <file>` in PowerShell).
+
 ---
 
 ## 10. Appendix: environment variables

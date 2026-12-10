@@ -9,6 +9,7 @@ __pycache__/
 *.pyc
 *.pyo
 .pytest_cache/
+_pytest_tmp/
 .mypy_cache/
 .ruff_cache/
 .coverage

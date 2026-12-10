@@ -708,79 +708,9 @@ def _free_entries(live: bool = False) -> list[tuple[str, str]]:
     return entries
 
 
-def _norm_model(s: str) -> str:
-    """Lowercase + replace separators with spaces for token matching."""
-    s = s.lower().strip()
-    for ch in "-_/:.":
-        s = s.replace(ch, " ")
-    return " ".join(s.split())
-
-
-def _fuzzy_score(query: str, model_id: str, provider: str) -> float:
-    """Score 0-100 for how well query matches model_id (and provider)."""
-    import difflib
-
-    q = _norm_model(query)
-    raw = model_id.lower()
-    norm = _norm_model(model_id)
-    prov = provider.lower()
-
-    if not q:
-        return 0.0
-    # Exact / suffix wins
-    if q == norm or raw == query.strip().lower():
-        return 100.0
-    if raw.endswith("/" + query.strip().lower()):
-        return 96.0
-    if q == _norm_model(provider + " " + model_id):
-        return 100.0
-    # Provider-qualified exact like "cline kimi" -> boost
-    if q.startswith(prov + " "):
-        rest = q[len(prov) :].strip()
-        if rest and rest in norm:
-            return 92.0
-
-    # Substring in raw id
-    if query.strip().lower() in raw:
-        # Prefer short, prefix-ish matches
-        if raw.startswith(query.strip().lower()):
-            return 90.0
-        if raw.endswith(query.strip().lower()):
-            return 86.0
-        # score penalised slightly by length distance
-        return max(78.0, 88.0 - (len(raw) - len(query)) * 0.15)
-
-    # Token containment
-    q_tokens = q.split()
-    if q_tokens and all(t in norm for t in q_tokens):
-        # All tokens present — strong signal (e.g. "nemotron ultra")
-        return 80.0 if len(q_tokens) > 1 else 76.0
-    if q_tokens:
-        matched = sum(1 for t in q_tokens if t in norm)
-        if matched:
-            base = 55.0 + matched * 9.0
-            ratio = difflib.SequenceMatcher(None, q, norm).ratio()
-            return base * 0.55 + ratio * 45.0
-
-    # Pure fuzzy fallback
-    ratio = difflib.SequenceMatcher(None, q, norm).ratio()
-    if ratio > 0.62:
-        return ratio * 78.0
-    ratio2 = difflib.SequenceMatcher(None, query.strip().lower(), raw).ratio()
-    return max(ratio, ratio2) * 52.0
-
-
-def _fuzzy_match_entries(
-    query: str, entries: list[tuple[str, str]], limit: int = 8
-) -> list[tuple[str, str, float]]:
-    """Ranked matches for query across arbitrary (provider, model) entries."""
-    scored: list[tuple[str, str, float]] = []
-    for prov, mid in entries:
-        s = _fuzzy_score(query, mid, prov)
-        if s >= 28.0:
-            scored.append((prov, mid, s))
-    scored.sort(key=lambda t: t[2], reverse=True)
-    return scored[:limit]
+# Fuzzy scoring extracted to core.fuzzy_match (pure stdlib); only the
+# entries matcher is used here (via _fuzzy_match_free below).
+from core.fuzzy_match import fuzzy_match_entries as _fuzzy_match_entries
 
 
 def _fuzzy_match_free(
@@ -1407,6 +1337,11 @@ def _persist_model_selection(provider: str, model: str) -> None:
 # ── Approval callback ───────────────────────────────────────────────
 
 
+# Re-exported from core.approval_box (extracted for testability); kept here
+# so existing callers/tests referencing main._render_approval_box still work.
+from core.approval_box import render_approval_box as _render_approval_box
+
+
 def _console_approval(request):
     """Prompt user for tool approval in REPL. Returns ToolApprovalResult.
 
@@ -1418,20 +1353,17 @@ def _console_approval(request):
     from core.types import ToolApprovalResult, ToolPermissionLevel
 
     preview = request.tool_args.get("command", request.tool_name)[:120]
-    print(f"\n  [APPROVAL] {request.tool_name}: {preview}")
-    print("  " + "=" * 57)
-    print("  | This tool requires your permission to execute.            |")
-    print("  |                                                           |")
-    print("  |  Type:  y or yes   to Approve this call                   |")
-    print("  |         n or no    to Deny this call                      |")
-    print("  |         a          to Always Allow (auto-approve)         |")
-    print("  " + "=" * 57)
+    print(_render_approval_box(request.tool_name, preview))
     sys.stdout.flush()
     ans = sys.stdin.readline().strip().lower() or "n"
     if ans == "a":
         for p in get_hooks().before_tool:
-            if hasattr(p, "set_permission"):
-                p.set_permission(request.tool_name, ToolPermissionLevel.ALWAYS_ALLOW)
+            # before_tool holds bound methods, not hook objects: unwrap
+            # __self__ or hasattr(p, "set_permission") is always False
+            # and "always allow" silently never registered.
+            target = getattr(p, "__self__", p)
+            if hasattr(target, "set_permission"):
+                target.set_permission(request.tool_name, ToolPermissionLevel.ALWAYS_ALLOW)
                 break
         print("  > Tool auto-approved for future calls")
         return ToolApprovalResult(approved=True, reason="always allow")

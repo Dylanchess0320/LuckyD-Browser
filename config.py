@@ -21,9 +21,20 @@ from core.providers import resolve_provider_config
 def _project_dir() -> Path:
     """Working root. In a frozen (PyInstaller) build, __file__ points inside the
     bundle, which is wrong for locating the user's live .env and runtime data.
-    Use the exe's directory so a shipped app reads the .env sitting next to it."""
+    Use the exe's directory so a shipped app reads the .env sitting next to it.
+
+    Backend exes now ship inside ``_internal/`` beside the browser exe;
+    when the running exe is nested there, the project root is its parent
+    (the install root), NOT ``_internal/`` itself. Otherwise DATA_DIR
+    silently shifts on upgrade (sessions/memory left behind in
+    ``<root>/data`` while the new exe reads the bundled ``_internal/data``
+    snapshot) — observed on the 11.0 upgrade: /resume lost the session.
+    """
     if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent
+        exe_dir = Path(sys.executable).resolve().parent
+        if exe_dir.name.casefold() == "_internal":
+            return exe_dir.parent
+        return exe_dir
     return Path(__file__).parent.resolve()
 
 
@@ -69,6 +80,15 @@ WORKSPACE_DIR = DATA_DIR / "workspace"
 CHECKPOINTS_DIR = DATA_DIR / "checkpoints"
 SKILLS_DIR = PROJECT_DIR / "skills"
 ASSETS_DIR = PROJECT_DIR / "assets"
+# Bundled payload (skills/assets) ships beside the frozen exe (in
+# _internal/); on a fresh install there is no project-root copy, so fall
+# back to the bundled folder instead of a nonexistent root path.
+if getattr(sys, "frozen", False):
+    _exe_dir = Path(sys.executable).resolve().parent
+    if not SKILLS_DIR.exists() and (_exe_dir / "skills").exists():
+        SKILLS_DIR = _exe_dir / "skills"
+    if not ASSETS_DIR.exists() and (_exe_dir / "assets").exists():
+        ASSETS_DIR = _exe_dir / "assets"
 
 for d in [DATA_DIR, MEMORY_DIR, TASKS_DIR, WORKSPACE_DIR, CHECKPOINTS_DIR, SKILLS_DIR]:
     d.mkdir(parents=True, exist_ok=True)

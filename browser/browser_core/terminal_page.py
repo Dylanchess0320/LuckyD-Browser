@@ -491,10 +491,20 @@ async function pasteClipboard(){
 term.attachCustomKeyEventHandler(ev => {
   if (ev.type !== 'keydown') return true;
   const code = ev.code || '';
-  if (ev.ctrlKey && ev.shiftKey && code === 'KeyC') { copySelection(); return false; }
-  if (ev.ctrlKey && ev.shiftKey && code === 'KeyV') { pasteClipboard(); return false; }
-  if (ev.ctrlKey && !ev.shiftKey && code === 'Insert') { copySelection(); return false; }
-  if (!ev.ctrlKey && ev.shiftKey && code === 'Insert') { pasteClipboard(); return false; }
+  if (ev.ctrlKey && ev.shiftKey && code === 'KeyC') { copySelection(); ev.preventDefault(); return false; }
+  // Paste keys MUST preventDefault: returning false alone does not stop
+  // Chromium firing its native paste event into xterm's textarea, so the
+  // text landed twice (native paste + pasteClipboard's term.paste()).
+  // Holding the keys down (ev.repeat) must not paste repeatedly either.
+  if (ev.ctrlKey && ev.shiftKey && code === 'KeyV') {
+    if (!ev.repeat) { ev.preventDefault(); ev.stopPropagation(); pasteClipboard(); }
+    return false;
+  }
+  if (ev.ctrlKey && !ev.shiftKey && code === 'Insert') { copySelection(); ev.preventDefault(); return false; }
+  if (!ev.ctrlKey && ev.shiftKey && code === 'Insert') {
+    if (!ev.repeat) { ev.preventDefault(); ev.stopPropagation(); pasteClipboard(); }
+    return false;
+  }
   return true;
 });
 function hideMenu(){ menu.style.display = 'none'; }

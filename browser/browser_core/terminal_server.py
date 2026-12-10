@@ -199,9 +199,12 @@ def _cli_command(cli_path: str = "") -> list[str]:
         # The packaged browser must use the CLI shipped in ITS OWN build, not
         # a stale luckyd-cli.exe left on the Desktop by an older release.
         base_dir = Path(sys.executable).resolve().parent
+        # _internal first: stale root exes from pre-_internal layouts
+        # shadowed the shipped CLI on upgrade (11.0 browser spawned the
+        # old root luckyd-cli.exe, 2026-12-09).
         for cand in (
-            base_dir / "luckyd-cli.exe",
             base_dir / "_internal" / "luckyd-cli.exe",
+            base_dir / "luckyd-cli.exe",
         ):
             if cand.exists():
                 return [str(cand)]

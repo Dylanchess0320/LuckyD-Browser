@@ -7,6 +7,32 @@ import pytest
 import logging_setup
 
 
+def test_ensure_utf8_stdio_reconfigures_streams(monkeypatch):
+    class FakeStream:
+        def __init__(self):
+            self.calls = []
+
+        def reconfigure(self, **kwargs):
+            self.calls.append(kwargs)
+
+    out, err = FakeStream(), FakeStream()
+    monkeypatch.setattr("sys.stdout", out)
+    monkeypatch.setattr("sys.stderr", err)
+    logging_setup._ensure_utf8_stdio()
+    assert out.calls == [{"encoding": "utf-8", "errors": "replace"}]
+    assert err.calls == [{"encoding": "utf-8", "errors": "replace"}]
+
+
+def test_ensure_utf8_stdio_tolerates_broken_stream(monkeypatch):
+    class BrokenStream:
+        def reconfigure(self, **kwargs):
+            raise ValueError("nope")
+
+    monkeypatch.setattr("sys.stdout", BrokenStream())
+    monkeypatch.setattr("sys.stderr", BrokenStream())
+    logging_setup._ensure_utf8_stdio()  # must not raise
+
+
 @pytest.fixture(autouse=True)
 def reset_logging_state():
     # Save original state

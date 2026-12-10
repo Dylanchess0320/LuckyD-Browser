@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Approval prompt fits the terminal** - the CLI approval box now sizes to the live terminal width and wraps the tool preview and instructions to fit, instead of garbling its border on narrow terminals such as the in-browser PTY. The renderer lives in `core/approval_box.py` (`main._render_approval_box` re-exported for compatibility) and is covered by `tests/test_approval_box.py`.
+- **Release signing now verifies** - `browser/installer/sign_binaries.ps1` runs `signtool verify` after every signature and fails the build if a signature is missing or invalid, instead of trusting the sign step blindly.
+- **About dialog shows media capability** - Help → About reports the probed H.264/AAC state for the running engine build (using the existing startup codec probe) instead of leaving codec support to be discovered via a failed video.
+- **Console "always allow" actually sticks** - the approval prompt's `a` answer searched the hook registry for `set_permission` on bound-method entries (never matched), so it re-prompted on every call despite printing "auto-approved". `main.py` now unwraps `__self__`, and `ApprovalHook` itself honors `reason="always allow"` (session memory + permission table). Regression tests in `tests/test_approval_always_allow.py`.
+- **Terminal paste no longer doubles** - `Ctrl+Shift+V`/`Shift+Insert` in the browser terminal now `preventDefault()` so Chromium's native paste into xterm's textarea doesn't fire alongside `term.paste()`; key-repeat while held is ignored. Covered by `tests/test_terminal_paste_keys.py`.
+- **Trust policy changes apply live** - `TrustPolicy` re-reads `policy.json` when another process changes it (mtime check), so a mode change via the Trust dashboard reaches already-running CLIs instead of taking effect only after restart. Covered by `tests/test_trust_policy_reload.py`.
+- **Frozen builds prefer `_internal` backend exes** - terminal and harness resolution look in `_internal\` before the install root, and the installer deletes stale root `luckyd-cli.exe`/`luckyd-code.exe` on upgrade; a leftover pre-layout root exe otherwise shadows the shipped backend (observed on the 11.0 upgrade). Covered by `tests/test_frozen_exe_resolution.py`.
+- **Frozen `PROJECT_DIR` resolves to the install root** - when the running exe sits in `_internal\`, `config._project_dir()` now returns its parent instead of `_internal\` itself, so `DATA_DIR` (sessions/memory/checkpoints) stays at `<install-root>/data` across upgrades instead of silently shifting to the bundled `_internal/data` snapshot (which made `/resume` lose pre-upgrade sessions). Skills/assets fall back to the bundled folders on fresh installs. Covered by `tests/test_project_dir_internal.py`.
+
 ## [11.0.0] - 2026-12-07
 
 Browser security release: per-tab autofill isolation, atomic password edits, incognito isolation.

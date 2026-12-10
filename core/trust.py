@@ -453,6 +453,27 @@ class TrustPolicy:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         self._data: dict[str, Any] = self._load()
+        self._mtime: int | None = self._file_mtime()
+
+    def _file_mtime(self) -> int | None:
+        try:
+            return self.path.stat().st_mtime_ns
+        except OSError:
+            return None
+
+    def _maybe_reload(self) -> None:
+        """Re-read policy.json when another process changed it.
+
+        Each process caches _data at startup; without this, a mode change
+        made via the Trust dashboard (web server process) or by hand
+        never reaches an already-running CLI/HQ process — it keeps
+        prompting (or denying) under the stale policy until restarted.
+        """
+        with self._lock:
+            mtime = self._file_mtime()
+            if mtime != self._mtime:
+                self._data = self._load()
+                self._mtime = mtime
 
     def _load(self) -> dict[str, Any]:
         if self.path.exists():
@@ -471,10 +492,12 @@ class TrustPolicy:
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self._data, indent=2), encoding="utf-8")
         tmp.replace(self.path)
+        self._mtime = self._file_mtime()
 
     # -- mode --
     @property
     def mode(self) -> str:
+        self._maybe_reload()
         return self._data.get("mode", "ask")
 
     def set_mode(self, mode: str) -> None:
@@ -486,10 +509,12 @@ class TrustPolicy:
 
     # -- scopes --
     def scope_policy(self, scope: str) -> str:
+        self._maybe_reload()
         return self._data.get("scopes", {}).get(scope, _DEFAULT_SCOPE_POLICIES.get(scope, "ask"))
 
     def is_scope_policy_set(self, scope: str) -> bool:
         """True when the user explicitly set this scope's policy (vs default)."""
+        self._maybe_reload()
         return scope in self._data.get("scopes", {})
 
     def set_scope_policy(self, scope: str, policy: str) -> None:
@@ -506,6 +531,7 @@ class TrustPolicy:
 
     # -- sites (browser scope) --
     def site_policy(self, host: str) -> str | None:
+        self._maybe_reload()
         return self._data.get("sites", {}).get(host.lower())
 
     def set_site_policy(self, host: str, policy: str) -> None:
@@ -521,6 +547,7 @@ class TrustPolicy:
             self._save()
 
     def sites(self) -> dict[str, str]:
+        self._maybe_reload()
         return dict(self._data.get("sites", {}))
 
     def to_dict(self) -> dict[str, Any]:

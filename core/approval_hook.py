@@ -516,6 +516,13 @@ class ApprovalHook(AgentPlugin):
                     "tool_call_id": request.call_id,
                     "content": f"Tool execution denied by user: {reason}",
                 }
+            if result is not None and result.reason == "always allow":
+                # The interactive callback's "always allow" must stick on
+                # THIS hook too (session memory + permission table), not
+                # rely on the caller finding set_permission via the hooks
+                # registry — bound-method entries there never match.
+                self._session_allow.add(tool_name.lower())
+                self.set_permission(tool_name, ToolPermissionLevel.ALWAYS_ALLOW)
             return None
         if self.approval_dir:
             return self._file_based_approval(request)

@@ -71,6 +71,20 @@ def _enable_windows_ansi() -> bool:
 
 _WINDOWS_ANSI_OK = _enable_windows_ansi()
 
+
+def _ensure_utf8_stdio() -> None:
+    """Force UTF-8 stdio so non-ASCII UI glyphs (todo icons, spinners)
+    cannot crash printing on legacy cp1252 Windows consoles/pipes.
+    Errors degrade to replacement characters instead of raising."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
+        except Exception:
+            pass
+
+
+_ensure_utf8_stdio()
+
 # ── Sensitive data patterns ──────────────────────────────────────────
 SENSITIVE_PATTERNS = [
     (r'(api_key["\']?\s*[:=]\s*["\'])([^"\']+)(["\'])', r"\1***REDACTED***\3"),
