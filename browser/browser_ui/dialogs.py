@@ -296,14 +296,29 @@ class SettingsDialog(QDialog):
         self.memory_saver.setChecked(bool(settings.get("memory_saver", True)))
         gform.addRow(self.memory_saver)
 
-        self.hw_video = QCheckBox("Hardware video decoding (faster; restart to apply)", self)
-        self.hw_video.setToolTip(
-            "ON = GPU-accelerated video (smoother 4K, but some older drivers show\n"
-            "videos in black-and-white or tinted).\n"
-            "OFF = reliable colors on every GPU (recommended)."
+        self.video_decode = QComboBox(self)
+        self.video_decode.addItem("Balanced (recommended — restart to apply)", "balanced")
+        self.video_decode.addItem("Software decoding (safest colors, slower)", "software")
+        self.video_decode.addItem(
+            "Hardware decoding (fastest; may tint on old drivers)", "hardware"
         )
-        self.hw_video.setChecked(bool(settings.get("hw_video_decode", False)))
-        gform.addRow(self.hw_video)
+        self.video_decode.setToolTip(
+            "Balanced = GPU-accelerated video + compositing with a color pin:\n"
+            "smooth YouTube and correct colors on most GPUs.\n"
+            "Software = CPU decoding; reliable colors even on drivers whose\n"
+            "hardware video path is broken (older AMD showed black-and-white\n"
+            "or tinted video), but slower and heavier on the CPU.\n"
+            "Hardware = no restrictions; fastest on new drivers, riskiest on old."
+        )
+        try:
+            from browser_core.settings import effective_video_decode_mode
+
+            _vd_mode = effective_video_decode_mode(settings)
+        except Exception:
+            _vd_mode = "balanced"
+        _vd_index = self.video_decode.findData(_vd_mode)
+        self.video_decode.setCurrentIndex(_vd_index if _vd_index >= 0 else 0)
+        gform.addRow("Video decoding", self.video_decode)
 
         self.cdp_debug = QCheckBox("CDP remote debugging (agent vision; restart to apply)", self)
         self.cdp_debug.setToolTip(
@@ -524,7 +539,10 @@ class SettingsDialog(QDialog):
         self._settings.set("adblock_enabled", self.adblock.isChecked())
         self._settings.set("https_only", self.https_only.isChecked())
         self._settings.set("memory_saver", self.memory_saver.isChecked())
-        self._settings.set("hw_video_decode", self.hw_video.isChecked())
+        _vd_mode = str(self.video_decode.currentData() or "balanced")
+        self._settings.set("video_decode_mode", _vd_mode)
+        # Legacy mirror for older builds (True = hardware path allowed).
+        self._settings.set("hw_video_decode", _vd_mode != "software")
         self._settings.set("cdp_debugging", self.cdp_debug.isChecked())
         self._settings.set("harness_autostart", self.autostart.isChecked())
         self._settings.set("dashboard_newtab", self.dash.isChecked())

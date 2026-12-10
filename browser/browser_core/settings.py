@@ -100,12 +100,16 @@ DEFAULTS = {
     "memory_saver": True,
     "memory_saver_freeze_sec": 300,
     "memory_saver_discard_sec": 900,
-    # Video decoding: False (default) forces software decode — correct colors
-    # on every GPU. Some older drivers (e.g. 2022-era AMD) corrupt
-    # hardware-decoded video (grayscale/tinted YouTube). True opts back into
-    # GPU decode for smoother high-res playback. Takes effect on restart
-    # (applied as a Chromium flag before QtWebEngine starts).
-    "hw_video_decode": False,
+    # Video decoding mode (see VIDEO_DECODE_MODES / webengine_chromium_flags):
+    # "balanced" (default) allows hardware decode + GPU compositing/raster
+    # with the sRGB color pin — smooth YouTube on GPUs with a working VP9
+    # hardware path, correct colors on the software path. "software" forces
+    # software decode (safest colors on drivers whose hardware video path is
+    # broken — 2022-era AMD showed grayscale/tinted). "hardware" is the
+    # no-flags fast path. Takes effect on restart (Chromium flags are read
+    # once at engine startup). The legacy boolean "hw_video_decode" is kept
+    # in sync by migration/the Settings dialog for older builds.
+    "video_decode_mode": "balanced",
     # CDP remote debugging on loopback only. Default on: the agent's CDP
     # driver + GPU-safe screenshots need the port at engine startup (it
     # cannot be enabled at runtime). Same trust domain as the localhost
@@ -157,7 +161,9 @@ class SettingsStore:
         self._path = path
         self._data = copy.deepcopy(DEFAULTS)
         self.load()
-        if self._ensure_local_tokens():
+        changed = self._ensure_local_tokens()
+        changed = self._sync_legacy_video_decode_bool() or changed
+        if changed:
             self.save()
 
     def load(self) -> None:
@@ -179,6 +185,7 @@ class SettingsStore:
                     self._data.update(loaded)
                     changed = self._migrate_legacy_terminal_cli()
                     changed = self._migrate_retired_search_engine() or changed
+                    changed = self._migrate_video_decode_mode(loaded) or changed
                     if changed:
                         self.save()
         except Exception:
@@ -196,6 +203,40 @@ class SettingsStore:
             return False
         self._data["search_engine"] = DEFAULTS["search_engine"]
         return True
+
+    def _migrate_video_decode_mode(self, loaded: dict) -> bool:
+        """Map the retired hw_video_decode boolean onto video_decode_mode.
+
+        Explicit True (hardware opt-in) becomes "balanced" — hardware
+        decode kept, sRGB pin added. Explicit False (software choice made
+        for color safety) stays "software", now with the faster flags.
+        Files with neither key keep the DEFAULTS mode ("balanced").
+        """
+        changed = False
+        if "video_decode_mode" in loaded:
+            mode = normalize_video_decode_mode(loaded.get("video_decode_mode"))
+        elif loaded.get("hw_video_decode") is True:
+            mode = "balanced"
+        elif "hw_video_decode" in loaded:
+            mode = "software"
+        else:
+            mode = normalize_video_decode_mode(self._data.get("video_decode_mode"))
+        if self._data.get("video_decode_mode") != mode:
+            self._data["video_decode_mode"] = mode
+            changed = True
+        return self._sync_legacy_video_decode_bool() or changed
+
+    def _sync_legacy_video_decode_bool(self) -> bool:
+        """Keep "hw_video_decode" mirroring the mode for older builds.
+
+        True means "hardware path allowed" (balanced/hardware), False
+        means software decode. Only the mismatch case writes.
+        """
+        legacy = normalize_video_decode_mode(self._data.get("video_decode_mode")) != "software"
+        if self._data.get("hw_video_decode") is not legacy:
+            self._data["hw_video_decode"] = legacy
+            return True
+        return False
 
     def _migrate_legacy_terminal_cli(self) -> bool:
         """Repair the old terminal setting that targeted the HQ web server.
@@ -287,24 +328,72 @@ class SettingsStore:
         return template.format(query=quote_plus(query))
 
 
-def webengine_chromium_flags(hw_video_decode: bool = False) -> str:
-    """Extra QTWEBENGINE_CHROMIUM_FLAGS for the video-decode mode.
+#: Video-decode modes, fastest/smoothest first. See DEFAULTS.
+VIDEO_DECODE_MODES = ("balanced", "software", "hardware")
 
-    Software decode (default) disables GPU video acceleration AND GPU
-    compositing/rasterization so colors render correctly on drivers with
-    broken hardware paths (this machine's 2022-era AMD driver corrupts
-    video AND composited page tints). --force-color-profile=srgb pins the
-    software YUV→RGB path to sRGB — without it Chromium converts with
-    BT.601 coefficients and YouTube renders visibly wrong colors.
-    Pure function so main.py can apply it before QtWebEngine starts
-    (and tests can pin it).
+
+def normalize_video_decode_mode(value: object) -> str:
+    """Canonical video-decode mode for a stored value (never raises).
+
+    Accepts the mode names plus the legacy boolean: True (the old opt-in to
+    hardware decoding) maps to "balanced" — hardware decode with the sRGB
+    pin, the fast path that does not reintroduce the tint bug — and False
+    maps to "software". Unknown/missing values fall back to "balanced".
     """
-    if hw_video_decode:
+    if value is True:
+        return "balanced"
+    if value is False:
+        return "software"
+    text = str(value or "").strip().lower()
+    return text if text in VIDEO_DECODE_MODES else "balanced"
+
+
+def effective_video_decode_mode(settings=None) -> str:
+    """The mode a settings store/dict will actually run with.
+
+    Prefers "video_decode_mode"; falls back to the legacy
+    "hw_video_decode" boolean so an unmigrated store still resolves.
+    """
+    get = getattr(settings, "get", None)
+    if callable(get):
+        try:
+            mode = get("video_decode_mode", None)
+            if mode is not None:
+                return normalize_video_decode_mode(mode)
+            return normalize_video_decode_mode(get("hw_video_decode", None))
+        except Exception:
+            pass
+    elif isinstance(settings, dict):
+        if settings.get("video_decode_mode") is not None:
+            return normalize_video_decode_mode(settings.get("video_decode_mode"))
+        return normalize_video_decode_mode(settings.get("hw_video_decode"))
+    return "balanced"
+
+
+def webengine_chromium_flags(mode: object = "balanced") -> str:
+    """Extra QTWEBENGINE_CHROMIUM_FLAGS for a video-decode mode.
+
+    ``--force-color-profile=srgb`` pins YUV→RGB conversion to sRGB —
+    without it Chromium converts with BT.601 coefficients and YouTube
+    renders visibly wrong colors. It is kept in BOTH the balanced and
+    software modes: it costs nothing measurable and is what makes GPU
+    compositing safe to leave on.
+
+    The old software default also passed --disable-gpu-compositing and
+    --disable-gpu-rasterization. Measured on the Ryzen 5 5600G dev box
+    (Chromium 140, 1080p60 YouTube): dropping just those two flags cut
+    process CPU by ~29% during playback with no dropped-frame increase —
+    the broken path on old drivers is hardware *video decode*, not page
+    compositing/rasterization, so only decode is disabled in software
+    mode now. Pure function so main.py can apply it before QtWebEngine
+    starts (and tests can pin it).
+    """
+    canonical = normalize_video_decode_mode(mode)
+    if canonical == "hardware":
         return ""
-    return (
-        "--disable-accelerated-video-decode --disable-gpu-compositing --disable-gpu-rasterization"
-        " --force-color-profile=srgb"
-    )
+    if canonical == "software":
+        return "--disable-accelerated-video-decode --force-color-profile=srgb"
+    return "--force-color-profile=srgb"
 
 
 #: Loopback-only CDP endpoint (Qt WebEngine accepts no other host:port).

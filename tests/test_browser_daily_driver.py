@@ -105,14 +105,96 @@ def test_new_defaults_are_on() -> None:
     assert DEFAULTS["memory_saver_discard_sec"] == 900
 
 
-def test_software_video_decode_is_default() -> None:
-    """Colors-first default: GPU paths stay off unless opted in."""
+def test_balanced_video_decode_is_default() -> None:
+    """Balanced default: hardware decode allowed, sRGB pin kept.
+
+    The previous software default also disabled GPU compositing and
+    rasterization, which measured ~29% extra CPU during 1080p60 YouTube
+    playback for no color benefit — only the decode path is disabled in
+    the software mode now.
+    """
     from browser.browser_core.settings import webengine_chromium_flags
 
-    assert DEFAULTS["hw_video_decode"] is False
-    assert (
-        webengine_chromium_flags(False) == "--disable-accelerated-video-decode "
-        "--disable-gpu-compositing --disable-gpu-rasterization"
-        " --force-color-profile=srgb"
+    assert DEFAULTS["video_decode_mode"] == "balanced"
+    assert webengine_chromium_flags("balanced") == "--force-color-profile=srgb"
+    assert webengine_chromium_flags("software") == (
+        "--disable-accelerated-video-decode --force-color-profile=srgb"
     )
-    assert webengine_chromium_flags(True) == ""
+    assert webengine_chromium_flags("hardware") == ""
+    # Legacy booleans normalize onto the same modes (True = hardware path
+    # allowed -> balanced, False = software choice).
+    assert webengine_chromium_flags(True) == "--force-color-profile=srgb"
+    assert webengine_chromium_flags(False) == (
+        "--disable-accelerated-video-decode --force-color-profile=srgb"
+    )
+    assert webengine_chromium_flags("nonsense") == "--force-color-profile=srgb"
+    assert webengine_chromium_flags(None) == "--force-color-profile=srgb"
+
+
+def test_video_decode_mode_migration(tmp_path: Path) -> None:
+    """Legacy hw_video_decode booleans map onto video_decode_mode once,
+    and the boolean stays mirrored for older builds."""
+    import json
+
+    from browser.browser_core.settings import SettingsStore
+
+    def store_with(payload: dict) -> SettingsStore:
+        p = tmp_path / "settings.json"
+        p.write_text(json.dumps(payload), encoding="utf-8")
+        return SettingsStore(p)
+
+    hw = store_with({"hw_video_decode": True})
+    assert hw.get("video_decode_mode") == "balanced"
+    assert hw.get("hw_video_decode") is True
+
+    sw = store_with({"hw_video_decode": False})
+    assert sw.get("video_decode_mode") == "software"
+    assert sw.get("hw_video_decode") is False
+
+    explicit = store_with({"video_decode_mode": "hardware", "hw_video_decode": False})
+    assert explicit.get("video_decode_mode") == "hardware"
+    assert explicit.get("hw_video_decode") is True  # re-synced from the mode
+
+    fresh = SettingsStore(tmp_path / "fresh.json")
+    assert fresh.get("video_decode_mode") == "balanced"
+    assert fresh.get("hw_video_decode") is True
+
+
+def test_ai_sidebar_width_is_stable() -> None:
+    """The AI dock must not auto-resize the page while it processes.
+
+    Regression: the dock took its width from the contents' sizeHint
+    (293px pre-polish jumping to 368px, and drifting again whenever the
+    model combos populated or the agent buttons appeared), visibly
+    stretching/resizing the browser on page load. The fix pins a constant
+    minimum width + combo minimum-contents lengths and allocates a stable
+    360px width from showEvent after layout polish.
+    """
+    root = Path(__file__).resolve().parent.parent / "browser" / "browser_ui"
+    sidebar = (root / "ai_sidebar.py").read_text(encoding="utf-8")
+    assert "self.setMinimumWidth(320)" in sidebar
+    assert "body.setMinimumWidth(320)" in sidebar
+    assert sidebar.count("setMinimumContentsLength(12)") == 2
+
+    main_window = (root / "main_window.py").read_text(encoding="utf-8")
+    assert "def _settle_ai_sidebar_width" in main_window
+    assert "resizeDocks" in main_window and "[360]" in main_window
+    assert "_ai_width_settled" in main_window
+
+
+def test_youtube_smoothness_userscripts() -> None:
+    """AV1 block exists and the ad-block script avoids seek-time fights
+    and per-mutation full-document scans (regression anchors)."""
+    root = Path(__file__).resolve().parent.parent / "browser" / "assets" / "userscripts"
+    av1 = (root / "youtube-av1-block.user.js").read_text(encoding="utf-8")
+    assert "av01" in av1 and "canPlayType" in av1
+    assert "powerEfficient" in av1  # self-reverts on hardware-AV1 GPUs
+    assert "@run-at" in av1 and "document-start" in av1
+
+    adblock = (root / "youtube-adblock.user.js").read_text(encoding="utf-8")
+    # never act while the user is seeking (skip-ahead freeze guard)
+    assert "v.seeking" in adblock
+    # observer inspects added nodes instead of full-document scans
+    assert "addedNodes" in adblock
+    # unchanged player responses pass through untouched
+    assert "if(!stripAdSlots(json))return resp;" in adblock

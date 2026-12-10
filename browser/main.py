@@ -90,26 +90,35 @@ _apply_cdp_debugging(_STARTUP_SETTINGS)
 
 
 def _apply_video_decode_flags(settings=None) -> None:
-    """Force software video decode unless the user opted into GPU decode.
+    """Apply the configured video-decode mode's Chromium flags.
 
     Must run before any QtWebEngine import: Chromium reads
-    QTWEBENGINE_CHROMIUM_FLAGS once at engine startup. Software decode is
-    the default because broken GPU decode on older drivers shows videos in
-    grayscale/tinted — correct colors beat marginally smoother 4K.
+    QTWEBENGINE_CHROMIUM_FLAGS once at engine startup. The default
+    ("balanced") allows hardware decode/GPU compositing with the sRGB
+    color pin; "software" is the opt-out for drivers whose hardware
+    video path corrupts colors; "hardware" passes no flags at all.
     """
     try:
-        from browser_core.settings import SettingsStore, webengine_chromium_flags
+        from browser_core.settings import (
+            SettingsStore,
+            effective_video_decode_mode,
+            webengine_chromium_flags,
+        )
 
         store = settings or SettingsStore()
-        extra = webengine_chromium_flags(bool(store.get("hw_video_decode", False)))
+        mode = effective_video_decode_mode(store)
+        extra = webengine_chromium_flags(mode)
         if extra:
             prior = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "").strip()
             combined = (prior + " " + extra).strip()
             os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = combined
             # Logged so future "video colors still wrong" reports can be
-            # diagnosed against the user's actual settings.json (hw decode
-            # on/off changes this string entirely).
-            print(f"[luckyd] QTWEBENGINE_CHROMIUM_FLAGS={combined}", flush=True)
+            # diagnosed against the user's actual settings.json (the decode
+            # mode changes this string entirely).
+            print(
+                f"[luckyd] video decode mode={mode} QTWEBENGINE_CHROMIUM_FLAGS={combined}",
+                flush=True,
+            )
     except Exception:
         pass  # a flag problem must never block startup
 

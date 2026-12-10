@@ -315,6 +315,14 @@ class AiSidebar(QDockWidget):
         self.setAllowedAreas(
             Qt.DockWidgetArea.LeftDockWidgetArea | Qt.DockWidgetArea.RightDockWidgetArea
         )
+        # Stable dock width: without an explicit floor the dock takes its
+        # width from the contents' sizeHint, which changes as the provider
+        # / model combos populate, the agent Stop/Undo buttons appear, and
+        # the layout polishes — the main window visibly "stretches" and the
+        # page reflows while the assistant is processing. A constant
+        # minimum (plus combo minimum-contents lengths below) keeps the
+        # dock from auto-growing; the user can still drag it wider.
+        self.setMinimumWidth(320)
         self._mw = main_window
         self.bridge = AIBridge()
         self._model_worker = None
@@ -350,11 +358,16 @@ class AiSidebar(QDockWidget):
         self._render_pending = False
 
         body = QWidget(self)
+        body.setMinimumWidth(320)
         layout = QVBoxLayout(body)
         layout.setContentsMargins(8, 8, 8, 8)
 
         top = QHBoxLayout()
         self.provider_box = QComboBox(body)
+        # Constant minimum-contents width: combo minimumSizeHint otherwise
+        # grows with the longest item, which resized the whole dock (and
+        # squeezed the page) whenever models finished loading.
+        self.provider_box.setMinimumContentsLength(12)
         self.provider_box.addItem("✨ Auto (recommended)", None)
         # Only providers that can serve right now are offered — a dead
         # Cline gateway (no auth / live 402 marker) is not listed at all,
@@ -379,6 +392,7 @@ class AiSidebar(QDockWidget):
         model_row = QHBoxLayout()
         model_row.addWidget(QLabel("Model:", body))
         self.model_box = QComboBox(body)
+        self.model_box.setMinimumContentsLength(12)
         self.model_box.setEnabled(False)
         self.model_box.currentTextChanged.connect(self._model_changed)
         model_row.addWidget(self.model_box, 1)

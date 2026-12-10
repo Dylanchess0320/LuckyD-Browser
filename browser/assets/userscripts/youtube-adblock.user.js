@@ -18,6 +18,11 @@
 //   4. NETWORK - block dedicated ad hosts (IMA SDK, DoubleClick). The C++
 //      interceptor also handles these; this is the same-origin fallback.
 //   5. COSMETIC - remove ad DOM + dismiss the "ad blockers violate ToS" popup.
+//   6. SEEK RESCUE - if a skip-ahead seek stalls (still "seeking" with no
+//      frames after 6s — the player otherwise spins ~19s then errors),
+//      reload the watch page at that timestamp: initial loads take the
+//      reliable path, mid-stream seek-segment fetches are the flaky one.
+//      One-shot per target so a reload that also stalls cannot loop.
 // NOTE: never delete the `params` field from player requests - that broke video
 // loading in the previous version.
 (()=>{
@@ -29,25 +34,37 @@ let adShortCircuits=0;
 
 // ---------------- 1. player-response data strip ----------------
 const ADKEYS=['adPlacements','playerAds','adBreakHeartbeatParams','adSlots'];
+// Returns true when anything was deleted. Callers skip their rebuild /
+// property-redefinition rewrite when nothing changed (the untouched
+// original response is always the safest thing to hand the player).
 function stripAdSlots(node){
-if(!node||typeof node!=='object')return;
-if(Array.isArray(node)){for(const it of node)stripAdSlots(it);return;}
-for(const k of ADKEYS){if(k in node){try{delete node[k];}catch(_){node[k]=undefined;}}}
-for(const k in node){const v=node[k];if(v&&typeof v==='object')stripAdSlots(v);}
+if(!node||typeof node!=='object')return false;
+let changed=false;
+if(Array.isArray(node)){for(const it of node){if(stripAdSlots(it))changed=true;}return changed;}
+for(const k of ADKEYS){if(k in node){try{delete node[k];}catch(_){node[k]=undefined;}changed=true;}}
+for(const k in node){const v=node[k];if(v&&typeof v==='object'&&stripAdSlots(v))changed=true;}
+return changed;
 }
+// Identity-guarded: walking ytInitialData (a megabyte-scale object graph)
+// every 1.5s caused periodic main-thread hitches during playback. Each
+// global object is now walked ONCE, when its identity changes (page load
+// / SPA navigation replaces both); the setter below covers later
+// assignments of ytInitialPlayerResponse.
+let _lastInitialData=null,_lastInitialPlayerResponse=null,_scrubInstalled=false;
 function scrubAdsFromPlayerResponse(){
-for(const key of ['ytInitialPlayerResponse','ytInitialData']){
-const obj=window[key];
-if(obj&&typeof obj==='object'){stripAdSlots(obj);}
-}
+const data=window.ytInitialData;
+if(data&&typeof data==='object'&&data!==_lastInitialData){_lastInitialData=data;stripAdSlots(data);}
+const player=window.ytInitialPlayerResponse;
+if(player&&typeof player==='object'&&player!==_lastInitialPlayerResponse){_lastInitialPlayerResponse=player;stripAdSlots(player);}
+if(_scrubInstalled)return;_scrubInstalled=true;
 let cache=window.ytInitialPlayerResponse;
 try{
 Object.defineProperty(window,'ytInitialPlayerResponse',{
 configurable:true,
 get(){return cache;},
-set(v){stripAdSlots(v);cache=v;}
+set(v){stripAdSlots(v);cache=v;_lastInitialPlayerResponse=v;}
 });
-}catch(_){/* non-configurable on some builds - periodic rescrub covers it */}
+}catch(_){/* non-configurable on some builds - identity rescrub covers it */}
 }
 
 // ---------------- 2. fetch/XHR: block ad hosts, scrub player responses ----
@@ -68,11 +85,11 @@ return u.includes('youtubei/v1/player');}
 function scrubbedFetchResponse(resp,text){
 try{
 const json=JSON.parse(text);
-stripAdSlots(json);
+if(!stripAdSlots(json))return resp;
 const h=new Headers(resp.headers);
 h.delete('content-encoding');h.delete('content-length');
 return new Response(JSON.stringify(json),{status:resp.status,statusText:resp.statusText,headers:h});
-}catch(_){return new Response(text,{status:resp.status,statusText:resp.statusText});}
+}catch(_){return resp;}
 }
 
 const _F=window.fetch;
@@ -101,7 +118,7 @@ if(this.readyState!==4)return;
 try{
 const text=this.responseText;
 const json=JSON.parse(text);
-stripAdSlots(json);
+if(!stripAdSlots(json))return;
 if(this.responseType==='json'){
 Object.defineProperty(this,'response',{get:()=>json});
 }else{
@@ -130,6 +147,9 @@ let preAdTime=null,preAdMuted=null,preAdUrl='';
 function trackAdBoundary(){
 const v=videoEl();const p=playerEl();
 if(!v)return;
+// Never act mid-seek: scrubbing/rewinding while the user is skipping
+// fights their seek (extra seeks abort the segment fetch they need).
+if(v.seeking)return;
 const adNow=isAdPlaying(p);
 if(adNow){
 if(preAdTime===null){
@@ -151,16 +171,19 @@ if(preAdMuted!==null&&v.muted!==preAdMuted)v.muted=preAdMuted;
 preAdTime=null;preAdMuted=null;}}
 function finishAd(){
 const v=videoEl();const p=playerEl();
-if(!v)return;
+if(!v||v.seeking)return;
+// Cheap fast path when no ad is playing: the skip/close-button document
+// queries below used to run on EVERY 150ms tick even during normal
+// playback. They only matter while an ad is actually showing.
+if(!isAdPlaying(p))return;
 const skip=document.querySelector('.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-skip-ad-button,.ytp-ad-skip-button-container button,.ytp-ad-skip-button-slot button');
 if(skip&&skip.offsetParent!==null){skip.click();return;}
-if(isAdPlaying(p)){
 try{
 v.muted=true;
 if(isFinite(v.duration)&&v.duration>0&&v.currentTime<v.duration-0.15){
 v.currentTime=Math.max(0,v.duration-0.1);adShortCircuits++;}
 if(v.paused){v.play().catch(()=>{});}
-}catch(_){}}
+}catch(_){}
 const close=document.querySelector('.ytp-ad-overlay-close-button');
 if(close)close.click();}
 
@@ -184,14 +207,56 @@ const btn=dlg.querySelector('button[aria-label*="lose" i],button[aria-label*="is
 if(btn)btn.click();else dlg.remove();}
 for(const e of document.querySelectorAll('ytd-enforcement-message-view-model')){try{e.remove();}catch(_){}}}
 
+// ---------------- seek-stall rescue ----------------
+let _stallSince=null,_stallTarget=0;
+function checkSeekStall(){
+const v=videoEl();
+if(!v||document.hidden||!v.seeking||v.readyState>=3){_stallSince=null;return;}
+const now=Date.now();
+if(_stallSince===null||Math.abs(v.currentTime-_stallTarget)>2){_stallSince=now;_stallTarget=v.currentTime;return;}
+if(now-_stallSince<6000)return;
+const target=Math.max(0,Math.round(_stallTarget));
+const guardKey='ldSeekRescue:'+location.pathname+':'+target;
+try{
+const last=+sessionStorage.getItem(guardKey)||0;
+if(now-last<60000)return; // already rescued this target recently — no loop
+sessionStorage.setItem(guardKey,String(now));
+}catch(_){}
+try{
+const u=new URL(location.href);
+u.searchParams.set('t',target+'s');
+location.assign(u.href);
+}catch(_){}}
+
 // ---------------- observers + timers ----------------
 // (observing `document`, not documentElement: at document-start the root
 // element may not exist yet)
 scrubAdsFromPlayerResponse();
 removeAdDom();
-new MutationObserver(()=>{removeAdDom();dismissBlockPopup();})
+// Inspect only ADDED nodes (and their subtrees) instead of re-running
+// ~28 full-document querySelectorAll scans on every mutation batch —
+// YouTube mutates its DOM constantly during playback, and the old
+// observer turned each batch into ~28 document scans on the main
+// thread. The 1.5s full sweep below remains as the backstop.
+const _AD_SELECTOR_LIST=AD_SELECTORS.join(',');
+new MutationObserver((muts)=>{
+let popupCheck=false;
+for(const m of muts){
+for(const n of m.addedNodes){
+if(!n||n.nodeType!==1)continue;
+if(n.tagName==='YTD-ENFORCEMENT-MESSAGE-VIEW-MODEL'||n.tagName==='TP-YT-PAPER-DIALOG')popupCheck=true;
+let hit=null;
+for(const s of AD_SELECTORS){try{if(n.matches(s)){hit=n;break;}}catch(_){}}
+if(hit){hit.remove();continue;}
+try{
+for(const e of n.querySelectorAll(_AD_SELECTOR_LIST))e.remove();
+if(!popupCheck&&n.querySelector('ytd-enforcement-message-view-model,tp-yt-paper-dialog'))popupCheck=true;
+}catch(_){}
+}}
+if(popupCheck)dismissBlockPopup();
+})
 .observe(document,{childList:true,subtree:true});
-setInterval(()=>{trackAdBoundary();finishAd();dismissBlockPopup();},150);
+setInterval(()=>{trackAdBoundary();finishAd();checkSeekStall();dismissBlockPopup();},150);
 setInterval(()=>{scrubAdsFromPlayerResponse();removeAdDom();},1500);
 window.__ldYtStats=()=>({shortCircuits:adShortCircuits});
 console.info(TAG+' active (response-scrub + short-circuit method)');

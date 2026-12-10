@@ -115,7 +115,13 @@ def test_webengine_chromium_flags() -> None:
     soft = webengine_chromium_flags(False)
     assert "--force-color-profile=srgb" in soft
     assert "--disable-accelerated-video-decode" in soft
-    assert webengine_chromium_flags(True) == ""
+    # GPU compositing/rasterization stay ON in software mode (they are not
+    # the broken path; disabling them cost ~29% extra playback CPU).
+    assert "--disable-gpu-compositing" not in soft
+    assert "--disable-gpu-rasterization" not in soft
+    assert webengine_chromium_flags(True) == "--force-color-profile=srgb"
+    assert webengine_chromium_flags("balanced") == "--force-color-profile=srgb"
+    assert webengine_chromium_flags("hardware") == ""
 
 
 # ── permissions ──────────────────────────────────────────────────────

@@ -182,6 +182,17 @@ class MainWindow(QMainWindow):
         super().showEvent(event)
         with contextlib.suppress(Exception):
             apply_titlebar_theme(self, self.settings)
+        # First show only: allocate the AI dock its stable width once
+        # layouts have polished (a few ms after show). Qt initially gives
+        # the dock a smaller pre-polish sizeHint and jumps to the polished
+        # one on the first event-loop turn — the page visibly stretched on
+        # every launch while the first site loaded. The 30ms delay lets
+        # polish finish first so the settled width is the final one; the
+        # constant minimum in AiSidebar then keeps it from drifting as
+        # assistant content (models, agent buttons) changes.
+        if not getattr(self, "_ai_width_settled", False):
+            self._ai_width_settled = True
+            QTimer.singleShot(30, self._settle_ai_sidebar_width)
 
     def toast(self, message: str, kind: str = "info") -> None:
         """Show a transient toast notification (if the toast manager is up)."""
@@ -624,6 +635,15 @@ class MainWindow(QMainWindow):
         # Sync the toolbar button state with the sidebar visibility.
         self.ai_sidebar.visibilityChanged.connect(lambda visible: self.ai_act.setChecked(visible))
         self.ai_act.setChecked(self.ai_sidebar.isVisible())
+        # The dock's stable width is allocated from showEvent (see
+        # _settle_ai_sidebar_width): doing it here, pre-show, loses to the
+        # layout polish that follows the first show.
+
+    def _settle_ai_sidebar_width(self) -> None:
+        """Allocate the AI dock its stable startup width (360px)."""
+        with contextlib.suppress(Exception):
+            if self.ai_sidebar.isVisible() and not self._video_fs:
+                self.resizeDocks([self.ai_sidebar], [360], Qt.Orientation.Horizontal)
 
     @staticmethod
     def _add(menu, text, slot, shortcut=None):
