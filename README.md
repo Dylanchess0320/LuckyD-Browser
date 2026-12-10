@@ -8,8 +8,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D4?logo=windows&logoColor=white)](https://github.com/Dylanchess0320/LuckyD-Browser/releases/latest)
 [![Built with](https://img.shields.io/badge/built%20with-PySide6%20%2F%20Qt%20WebEngine-green)](https://www.qt.io/)
-[![Tools](https://img.shields.io/badge/agent%20tools-122-7c5cff)](#the-one-window-platform)
-[![Tests](https://img.shields.io/badge/tests-3%2C500%2B-brightgreen)](#build-from-source)
+[![Tools](https://img.shields.io/badge/agent%20tools-125-7c5cff)](#the-one-window-platform)
+[![Tests](https://img.shields.io/badge/tests-4%2C800%2B-brightgreen)](#build-from-source)
 
 ### [⬇ Download LuckyD Browser for Windows](https://github.com/Dylanchess0320/LuckyD-Browser/releases/latest)
 
@@ -217,7 +217,7 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-**4,000+ tests · 90% measured coverage · mypy clean on 204 files · ruff check + format clean.**
+**4,800+ tests · 92% measured coverage · mypy clean on 204 files · ruff check + format clean.**
 
 The installer script (`browser\installer\LuckyDBrowser.iss`) and the AI bootstrap (`browser\installer\ollama_setup.ps1`) are plain text — tweak away.
 
