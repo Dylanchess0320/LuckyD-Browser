@@ -128,6 +128,28 @@ def _terminate_verified_harness_pid(pid: int, port: int) -> bool:
     return False
 
 
+def _terminate_process_tree(pid: int) -> None:
+    """Terminate a process tree (Windows): ``taskkill /T`` walks children.
+
+    A frozen ``luckyd-code.exe`` is a PyInstaller bootloader parent with
+    the actual server as its child; ``Popen.terminate()`` hits only the
+    parent and orphans the serving child (still holding :8000) — observed
+    live with the 11.2.0 build. No-op off Windows and failure-tolerant.
+    """
+    if sys.platform != "win32" or not pid:
+        return
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    with contextlib.suppress(Exception):
+        subprocess.run(
+            ["taskkill", "/PID", str(pid), "/T", "/F"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=flags,
+            timeout=10,
+            check=False,
+        )
+
+
 # One exe per machine — guards Popen across threads/workers.
 _SPAWN_LOCK = threading.Lock()
 
@@ -352,12 +374,18 @@ class HarnessBridge:
     async def stop(self) -> None:
         """Terminate the exe only if THIS bridge started it."""
         if self._harness_proc is not None:
-            self._harness_proc.terminate()
-            try:
-                self._harness_proc.wait(timeout=5.0)
-            except subprocess.TimeoutExpired:
-                self._harness_proc.kill()
+            proc = self._harness_proc
             self._harness_proc = None
+            # Frozen backend = PyInstaller parent + serving child; killing
+            # only the direct process leaves the server orphaned on :8000.
+            _terminate_process_tree(proc.pid)
+            with contextlib.suppress(Exception):
+                proc.terminate()
+            try:
+                proc.wait(timeout=5.0)
+            except subprocess.TimeoutExpired:
+                with contextlib.suppress(Exception):
+                    proc.kill()
         self._connected = False
 
     async def shutdown_server(self) -> bool:

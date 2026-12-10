@@ -669,6 +669,38 @@ async def test_stop_kills_on_timeout(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio()
+def test_terminate_process_tree_uses_taskkill_tree_on_windows(monkeypatch) -> None:
+    calls = []
+    monkeypatch.setattr(hb.sys, "platform", "win32")
+    monkeypatch.setattr(hb.subprocess, "run", lambda *a, **k: calls.append((a, k)))
+    hb._terminate_process_tree(4242)
+    assert calls and calls[0][0][0] == ["taskkill", "/PID", "4242", "/T", "/F"]
+
+
+@pytest.mark.asyncio()
+async def test_stop_terminates_process_tree(monkeypatch) -> None:
+    seen = []
+    monkeypatch.setattr(hb, "_terminate_process_tree", lambda pid: seen.append(pid))
+
+    class _Proc:
+        pid = 4242
+
+        def terminate(self):
+            seen.append("term")
+
+        def wait(self, timeout=None):
+            return 0
+
+        def kill(self):
+            seen.append("kill")
+
+    b = HarnessBridge()
+    b._harness_proc = _Proc()
+    await b.stop()
+    assert seen == [4242, "term"]
+    assert b._harness_proc is None and b.connected is False
+
+
 async def test_stop_without_proc_is_safe(monkeypatch) -> None:
     b = HarnessBridge()
     b._connected = True
