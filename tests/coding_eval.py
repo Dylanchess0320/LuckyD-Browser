@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import json
 import os
 import shutil
@@ -598,10 +599,8 @@ def main(argv: list[str] | None = None) -> int:
     # Task outputs contain non-ASCII glyphs (todo icons); never crash
     # printing them on a cp1252 Windows console.
     for _stream in (sys.stdout, sys.stderr):
-        try:
+        with contextlib.suppress(Exception):
             _stream.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
     return asyncio.run(amain(argv))
 
 

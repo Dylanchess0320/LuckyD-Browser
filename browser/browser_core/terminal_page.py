@@ -17,7 +17,7 @@ try:  # same dual-import situation as page_head above
 
     _APP_VERSION = browser.__version__
 except ImportError:  # pragma: no cover - last-resort fallback
-    _APP_VERSION = "11.0.0"
+    _APP_VERSION = "11.1.0"
 
 # Displayed on the Agent 1/2 buttons and tab labels. Prefers the agent CLI's
 # own version when set (lucky-code --agent N exports LUCKYD_AGENT_VERSION),
@@ -249,6 +249,7 @@ _TERM_CSS = r"""  html,body{margin:0;height:100%;background:var(--ld-window);ove
   .sh:hover{color:var(--ld-text);border-color:color-mix(in srgb, var(--ld-border) 55%, var(--ld-text))}
   .sh.on{color:var(--ld-ok);border-color:var(--ld-ok);
       background:color-mix(in srgb, var(--ld-ok) 8%, transparent)}
+  #provider-label{font:600 11px/1 system-ui;color:var(--ld-muted);white-space:nowrap}
   #provider-select{border:1px solid var(--ld-border);background:var(--ld-panel);color:var(--ld-text);
       font:600 11px/1 system-ui;padding:4px 6px;border-radius:6px;cursor:pointer;max-width:160px}
   #provider-select:disabled{opacity:.5;cursor:wait}
@@ -261,7 +262,8 @@ _TERM_BODY = """<body>
   <button class="sh" data-sh="agent2" title="LuckyD Code __AGENT_VERSION__ Standalone Agent CLI (Agent 2)">Agent 2 (__AGENT_VERSION__)</button>
   <button class="sh" data-sh="powershell" title="Plain PowerShell console">PowerShell</button>
   <button class="sh" data-sh="cmd" title="Plain cmd.exe console">CMD</button>
-  <select id="provider-select" title="AI provider — shared with Chat and the sidebar; switching respawns the Agent session on the new provider"><option value="auto">Provider: Auto</option></select>
+  <label id="provider-label" for="provider-select" title="Which AI provider the Agent terminal (Agent 1/2) runs on. Same pick as the AI Assistant sidebar and Chat page. Changing it starts a new Agent session on that provider; resume your old conversation with /resume. PowerShell/CMD tabs are unaffected.">AI&nbsp;provider:</label>
+  <select id="provider-select" aria-label="AI provider for the Agent terminal" title="Which AI provider the Agent terminal (Agent 1/2) runs on. Same pick as the AI Assistant sidebar and Chat page. Changing it starts a new Agent session on that provider; resume your old conversation with /resume. PowerShell/CMD tabs are unaffected."><option value="auto">Provider: Auto</option></select>
   <span id="status">connecting&hellip;</span>
   <span id="hint">Ctrl+Shift+C copy &middot; Ctrl+Shift+V paste &middot; right-click for menu</span></div>
 __MESH_DOCK__

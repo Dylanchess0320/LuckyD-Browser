@@ -550,12 +550,12 @@ class AiSidebar(QDockWidget):
         if agent:
             self.send_btn.setText("Review task")
             self.send_btn.setToolTip("Review task before starting (Enter)")
-            self.input.setPlaceholderText("Describe a task for the agent…")
+            self.input.setPlaceholderText("")  # blank: long hints overflow the narrow sidebar
             self.input.setToolTip("Agent mode: Enter opens a review before starting the task.")
         else:
             self.send_btn.setText("Ask")
             self.send_btn.setToolTip("Send question (Enter)")
-            self.input.setPlaceholderText("Ask about this page or anything…")
+            self.input.setPlaceholderText("")  # blank: long hints overflow the narrow sidebar
             self.input.setToolTip(
                 "Ask mode: Enter to ask (the current page is always included "
                 "as context). Switch to Agent for an autonomous task."

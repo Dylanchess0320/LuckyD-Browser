@@ -23,7 +23,7 @@
 
 Most AI browsers rent you a chatbot. LuckyD runs the AI where you do — on your machine with Ollama, on free gateways when they're available, or on your own keys. No account required to start. No telemetry. MIT licensed.
 
-**By the numbers (v11.0.0):** **122 tools** · **18 provider entries** · **4,000+ tests** · **90% coverage** · **11 permission scopes** · **16 mesh backends**
+**By the numbers (v11.1.0):** **122 tools** · **18 provider entries** · **4,000+ tests** · **90% coverage** · **11 permission scopes** · **16 mesh backends**
 
 - 🆓 **Free AI, no catch** — no account, no API key, no subscription. The first-run setup installs Ollama and a local model, so the assistant works without an account or key.
 - 🌐 **A real browser** — Chromium engine, tabs, bookmarks, workspaces, built-in ad blocking, private mode.
@@ -166,29 +166,24 @@ Element indices in `/snapshot` and `/act` are the same ones the sidebar agent us
 - Installs to `%LOCALAPPDATA%\Programs\LuckyDBrowser`
 - Start Menu shortcut, optional desktop icon, **Settings > Apps** uninstall entry
 - Portable ZIP available on the releases page
-- Silent install: `LuckyDBrowserSetup-11.0.0.exe /VERYSILENT /NORESTART`
+- Silent install: `LuckyDBrowserSetup-11.1.0.exe /VERYSILENT /NORESTART`
 - Data folder: `%LOCALAPPDATA%\LuckyDBrowser` (settings, history/bookmarks DB, userscripts)
 
 ---
 
-## 🆕 What's new in 11.0.0
+## 🆕 What's new in 11.1.0
 
-**Browser security release: per-tab autofill isolation, atomic password edits, incognito isolation**
+**Approvals that stick, trust that applies live, and no more double-pasted terminal text**
 
-The security and correctness release: credentials, passwords, and private sessions are now isolated by construction.
+The correctness release: approvals that stick, a trust policy that applies live, and no more double-pasted terminal text.
 
-- **Per-tab autofill isolation** - every page gets its own QWebChannel and autofill bridge bound to that page's URL. A background or malicious tab can no longer impersonate the active tab and ask for another site's credentials.
-- **Full-origin credential matching** - logins require the exact scheme, host, and effective port, so an HTTPS password is never offered to an HTTP page and one loopback port cannot read another port's logins.
-- **Atomic password edits** - updating a saved login encrypts the replacement first, then performs delete + insert in one SQLite transaction. A failed encryption or insert rolls back completely and the original password survives.
-- **Incognito isolation** - incognito windows no longer write browsing history, download history, or site-permission choices into the shared persistent stores.
-- **Imports include WAL rows** - Chrome, Edge, and Brave history and saved-login imports now use SQLite's backup API, so recent rows still in the `-wal` file are included even while the source browser runs.
-- **Clear Cookies keeps built-in pages signed in** - clearing cookies now reseeds the local HttpOnly dashboard and terminal session cookies immediately.
-- **Workspaces tolerate corrupt numbers** - malformed `current` or `updated_at` values in `workspaces.json` are sanitized on load instead of blocking startup.
-- **Goal budget hard stop** - once a LuckyD Code token budget is exhausted, no further tool calls execute, pending calls receive valid provider tool results, and background memory extraction does not spend more tokens.
-- **Effort dial reaches reasoning requests** - the configured effort level now flows into provider reasoning payloads.
-- **CLI discoverability** - `/help` and `--help` now surface goal budgets, checkpoints, autocommit, sandbox, verify, doctor, contributor, and key workflows.
-- **Agent Mesh on Windows** - npm `.cmd` launchers (`cline`, `mcode`, `mmx`, and friends) now start through `cmd.exe /d /s /c` with correct quoting for paths containing spaces.
-- **Verification** - full pytest suite: 4,057 passed, 30 skipped, zero failed; browser selftest: 135/135 live checks; live two-tab autofill proof passed, including a second port receiving neither its request result nor the bank tab's broadcast.
+- **Console "always allow" actually sticks** - the approval prompt's `a` answer searched the hook registry for `set_permission` on bound-method entries (never matched), so it re-prompted on every call despite printing "auto-approved". `main.py` now unwraps `__self__`, and `ApprovalHook` itself honors `reason="always allow"` (session memory + permission table).
+- **Terminal paste no longer doubles** - `Ctrl+Shift+V`/`Shift+Insert` now `preventDefault()` so Chromium's native paste doesn't fire alongside `term.paste()`; key-repeat while held is ignored. The terminal Provider dropdown (which AI the Agent terminal runs on, shared with the sidebar) is now labeled, and the AI Assistant Ask/Agent input placeholder is blank so nothing overflows the narrow sidebar.
+- **Trust policy changes apply live** - `TrustPolicy` re-reads `policy.json` when another process changes it, so dashboard mode changes reach running CLIs without a restart.
+- **Frozen builds prefer `_internal` backend exes** - terminal/harness resolution and the installer's upgrade cleanup prevent stale root exes from shadowing shipped 11.0+ backends; frozen `PROJECT_DIR` resolves to the install root so sessions survive upgrades in `<root>/data`.
+- **Approval prompt fits the terminal** - width-aware rendering in `core/approval_box.py`; fuzzy model scoring extracted to `core/fuzzy_match.py`.
+- **Release signing now verifies** - `sign_binaries.ps1` runs `signtool verify` after every signature; Help → About shows the probed H.264/AAC state.
+- **Verification** - full pytest suite: 4,096 passed, 30 skipped, zero failed; browser selftest: 135/135 live checks; deterministic coding eval: 14/14 (baseline in `docs/coding_eval_baseline.json`); mypy and ruff clean.
 
 Older changes: [full changelog](CHANGELOG.md) · [all releases](https://github.com/Dylanchess0320/LuckyD-Browser/releases).
 
@@ -228,7 +223,7 @@ The installer script (`browser\installer\LuckyDBrowser.iss`) and the AI bootstra
 
 ---
 
-## ⚠ Current limitations (v11.0.0)
+## ⚠ Current limitations (v11.1.0)
 
 - **Windows 10/11 x64 only** for the browser. The coding-agent CLI is cross-platform Python.
 - **No Chrome Web Store extensions.** Built-in userscripts are supported under Tools → Extensions.

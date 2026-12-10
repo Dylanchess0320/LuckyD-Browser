@@ -77,10 +77,8 @@ def _ensure_utf8_stdio() -> None:
     cannot crash printing on legacy cp1252 Windows consoles/pipes.
     Errors degrade to replacement characters instead of raising."""
     for stream in (sys.stdout, sys.stderr):
-        try:
+        with contextlib.suppress(Exception):
             stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
-        except Exception:
-            pass
 
 
 _ensure_utf8_stdio()

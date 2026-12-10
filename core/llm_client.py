@@ -188,7 +188,7 @@ class LLMClient:
         if _k:
             headers["Authorization"] = f"Bearer {_k}"
         if self._is_opencode_go():
-            headers["User-Agent"] = "LuckyD-Code/11.0"
+            headers["User-Agent"] = "LuckyD-Code/11.1"
             headers["x-opencode-session"] = self._session_id
         return headers
 

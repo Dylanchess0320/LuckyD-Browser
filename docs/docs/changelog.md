@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [11.1.0] - 2026-12-09
+
+Approvals that stick, trust that applies live, and no more double-pasted terminal text.
+
+The correctness release: approvals that stick, a trust policy that applies live, and no more double-pasted terminal text.
+
+- **Console "always allow" actually sticks** - the approval prompt's `a` answer searched the hook registry for `set_permission` on bound-method entries (never matched), so it re-prompted on every call despite printing "auto-approved". `main.py` now unwraps `__self__`, and `ApprovalHook` itself honors `reason="always allow"` (session memory + permission table).
+- **Terminal paste no longer doubles** - `Ctrl+Shift+V`/`Shift+Insert` now `preventDefault()` so Chromium's native paste doesn't fire alongside `term.paste()`; key-repeat while held is ignored. The terminal Provider dropdown (which AI the Agent terminal runs on, shared with the sidebar) is now labeled, and the AI Assistant Ask/Agent input placeholder is blank so nothing overflows the narrow sidebar.
+- **Trust policy changes apply live** - `TrustPolicy` re-reads `policy.json` when another process changes it, so dashboard mode changes reach running CLIs without a restart.
+- **Frozen builds prefer `_internal` backend exes** - terminal/harness resolution and the installer's upgrade cleanup prevent stale root exes from shadowing shipped 11.0+ backends; frozen `PROJECT_DIR` resolves to the install root so sessions survive upgrades in `<root>/data`.
+- **Approval prompt fits the terminal** - width-aware rendering in `core/approval_box.py`; fuzzy model scoring extracted to `core/fuzzy_match.py`.
+- **Release signing now verifies** - `sign_binaries.ps1` runs `signtool verify` after every signature; Help → About shows the probed H.264/AAC state.
+- **Verification** - full pytest suite: 4,096 passed, 30 skipped, zero failed; browser selftest: 135/135 live checks; deterministic coding eval: 14/14 (baseline in `docs/coding_eval_baseline.json`); mypy and ruff clean.
+
 ## [11.0.0] - 2026-12-07
 
 Browser security release: per-tab autofill isolation, atomic password edits, incognito isolation.

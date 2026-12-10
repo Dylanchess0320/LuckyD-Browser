@@ -1,5 +1,22 @@
 # LuckyD Browser - Release Notes
 
+## [11.1.0] — 11.1 - approvals, trust, and paste fixes — 2026-12-09
+
+**[`LuckyDBrowserSetup-11.1.0.exe`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.1.0/LuckyDBrowserSetup-11.1.0.exe)** — Windows 10/11 x64 · per-user install · no admin needed.
+**[`LuckyDBrowser-Portable-11.1.0.zip`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.1.0/LuckyDBrowser-Portable-11.1.0.zip)** — unzip and run, for locked-down PCs.
+
+The correctness release: approvals that stick, a trust policy that applies live, and no more double-pasted terminal text.
+
+- **Console "always allow" actually sticks** - the approval prompt's `a` answer searched the hook registry for `set_permission` on bound-method entries (never matched), so it re-prompted on every call despite printing "auto-approved". `main.py` now unwraps `__self__`, and `ApprovalHook` itself honors `reason="always allow"` (session memory + permission table).
+- **Terminal paste no longer doubles** - `Ctrl+Shift+V`/`Shift+Insert` now `preventDefault()` so Chromium's native paste doesn't fire alongside `term.paste()`; key-repeat while held is ignored. The terminal Provider dropdown (which AI the Agent terminal runs on, shared with the sidebar) is now labeled, and the AI Assistant Ask/Agent input placeholder is blank so nothing overflows the narrow sidebar.
+- **Trust policy changes apply live** - `TrustPolicy` re-reads `policy.json` when another process changes it, so dashboard mode changes reach running CLIs without a restart.
+- **Frozen builds prefer `_internal` backend exes** - terminal/harness resolution and the installer's upgrade cleanup prevent stale root exes from shadowing shipped 11.0+ backends; frozen `PROJECT_DIR` resolves to the install root so sessions survive upgrades in `<root>/data`.
+- **Approval prompt fits the terminal** - width-aware rendering in `core/approval_box.py`; fuzzy model scoring extracted to `core/fuzzy_match.py`.
+- **Release signing now verifies** - `sign_binaries.ps1` runs `signtool verify` after every signature; Help → About shows the probed H.264/AAC state.
+- **Verification** - full pytest suite: 4,096 passed, 30 skipped, zero failed; browser selftest: 135/135 live checks; deterministic coding eval: 14/14 (baseline in `docs/coding_eval_baseline.json`); mypy and ruff clean.
+
+On top of everything from 11.0.0 below.
+
 ## [11.0.0] — Browser security, hardened — 2026-12-07
 
 **[`LuckyDBrowserSetup-11.0.0.exe`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.0.0/LuckyDBrowserSetup-11.0.0.exe)** — Windows 10/11 x64 · per-user install · no admin needed.

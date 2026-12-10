@@ -444,6 +444,7 @@ _OPENCODE_GO_CATALOG = [
     "longcat-2.5",
     "step-5",
     "subq-savant-1.4-free",
+    "muse-ember-1.1-free",
 ]
 
 # OpenRouter free fallback — the :free chat models plus the auto free-router,
@@ -1209,7 +1210,7 @@ class AIBridge:
                     "research can't use it directly"
                 )
         key = (cfg["api_key"] or "").strip()
-        headers = {"User-Agent": "LuckyDBrowser/11.0", "Content-Type": "application/json"}
+        headers = {"User-Agent": "LuckyDBrowser/11.1", "Content-Type": "application/json"}
         if self.is_opencode_go(pname):
             headers["x-opencode-session"] = self._opencode_session_id
         if key:
@@ -1314,7 +1315,7 @@ class AIBridge:
             key = (key or "").strip()
             headers = {"Authorization": f"Bearer {key}"} if key else {}
             if self.is_opencode_go(provider):
-                headers["User-Agent"] = "LuckyDBrowser/11.0"
+                headers["User-Agent"] = "LuckyDBrowser/11.1"
                 headers["x-opencode-session"] = self._opencode_session_id
             try:
                 resp = httpx.get(base_url + "/models", headers=headers, timeout=5.0)
@@ -1683,7 +1684,7 @@ class AIBridge:
             )
         )
         body["model"] = model
-        headers = {"User-Agent": "LuckyDBrowser/11.0"}
+        headers = {"User-Agent": "LuckyDBrowser/11.1"}
         if self.is_opencode_go(name):
             headers["x-opencode-session"] = self._opencode_session_id
 

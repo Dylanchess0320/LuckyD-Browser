@@ -723,7 +723,7 @@ def test_spawn_pty_agent_gets_workspace_cwd_and_env(monkeypatch, tmp_path) -> No
     parts = _env_parts(kw["env"])
     assert "LUCKYD_AGENT_SLOT=1" in parts
     assert "LUCKYD_AGENT_NAME=Agent 1" in parts
-    assert "LUCKYD_AGENT_VERSION=v11.0.0" in parts
+    assert "LUCKYD_AGENT_VERSION=v11.1.0" in parts
 
 
 def test_spawn_pty_agent2_gets_slot2_env(monkeypatch, tmp_path) -> None:
@@ -738,7 +738,7 @@ def test_spawn_pty_agent2_gets_slot2_env(monkeypatch, tmp_path) -> None:
     parts = _env_parts(kw["env"])
     assert "LUCKYD_AGENT_SLOT=2" in parts
     assert "LUCKYD_AGENT_NAME=Agent 2" in parts
-    assert "LUCKYD_AGENT_VERSION=v11.0.0" in parts
+    assert "LUCKYD_AGENT_VERSION=v11.1.0" in parts
 
 
 def test_spawn_pty_agent_gets_hub_url_env(monkeypatch, tmp_path) -> None:
@@ -795,7 +795,7 @@ def test_spawn_pty_agent_overrides_inherited_identity(monkeypatch, tmp_path) -> 
     parts = _env_parts(_FakePTYFactory.instances[-1].spawn_kwargs["env"])
     assert "LUCKYD_AGENT_SLOT=1" in parts
     assert "LUCKYD_AGENT_NAME=Agent 1" in parts
-    assert "LUCKYD_AGENT_VERSION=v11.0.0" in parts
+    assert "LUCKYD_AGENT_VERSION=v11.1.0" in parts
     assert "LUCKYD_AGENT_SLOT=2" not in parts
 
 
