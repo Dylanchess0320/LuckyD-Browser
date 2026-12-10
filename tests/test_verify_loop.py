@@ -187,8 +187,12 @@ async def test_tests_leg_pass_and_fail(tmp_path: Path):
     assert tests_leg.get("state") == "passed"
     assert "1 passed" in str(tests_leg.get("summary"))
 
-    # Break the module -> the affected test FAILS and is reported.
-    (proj / "mod_b.py").write_text("def add(a):\n    return a + 2\n", encoding="utf-8")
+    # Break the module -> the affected test FAILS and is reported. The
+    # rewrite must differ in SIZE (trailing comment): CPython validates
+    # cached bytecode by (mtime-seconds, size), and a same-size rewrite
+    # within the same second would silently reuse the stale .pyc from the
+    # first run and false-pass (observed flake on CI ubuntu/py312).
+    (proj / "mod_b.py").write_text("def add(a):\n    return a + 2  # broken\n", encoding="utf-8")
     report = await verify_loop.run_verify_loop(proj / "mod_b.py")
     tests_leg = report.get("tests") or {}
     assert tests_leg.get("state") == "failed"
