@@ -387,7 +387,7 @@ def _agent2_command(cli2_path: str = "") -> list[str]:
 # NOTE: Gemini CLI (mesh-gemini/gemini) was dropped from the mesh in favor of
 # Antigravity (agy) for the plan/build stages (see ~/agent-mesh, v1.0.1).
 # OpenCode (mesh-opencode/opencode) rides alongside MiniMax Code CLI
-# (mesh-mcode/mcode) + media CLI (mesh-mmx/mmx) — and Google Jules
+# (mesh-mcode/mcode) — and Google Jules
 # (mesh-jules/jules), the async cloud coder that works repos and returns
 # pull requests, rides alongside them too.
 SHELLS = (
@@ -403,7 +403,6 @@ SHELLS = (
     "mesh-qwen",
     "mesh-opencode",
     "mesh-mcode",
-    "mesh-mmx",
     "mesh-cline",
     "cline",
     "mesh-openclaw",
@@ -421,7 +420,6 @@ SHELLS = (
     "grok",
     "muse",
     "mcode",
-    "mmx",
     "jules",
 )
 
@@ -438,8 +436,6 @@ MESH_SHELLS = {
     "mesh-opencode": "opencode",
     "mesh-mcode": "mcode",
     "mcode": "mcode",
-    "mesh-mmx": "mmx",
-    "mmx": "mmx",
     "mesh-cline": "cline",
     "cline": "cline",
     "mesh-openclaw": "openclaw",
@@ -530,23 +526,6 @@ def _find_mesh_exe(exe_name: str) -> str | None:
             Path(os.environ.get("USERPROFILE", "").strip() or str(Path.home()))
             / ".minimax-code"
             / ("mcode.cmd" if os.name == "nt" else "mcode"),
-        ):
-            try:
-                if cand.is_file():
-                    return str(cand)
-            except OSError:
-                pass
-    if exe_name == "mmx":
-        # MiniMax Media CLI: npm i -g mmx-cli. shutil.which usually finds
-        # it, but a frozen browser / stale PATH may not — probe the npm
-        # global locations directly (mirrors the cline fallback above).
-        # Without this probe the mesh chip stayed dimmed and every spawn
-        # failed with "not installed" even after a correct install.
-        for cand in (
-            Path.home() / "AppData" / "Roaming" / "npm" / "mmx.cmd",
-            Path.home() / "AppData" / "Roaming" / "npm" / "mmx.exe",
-            Path.home() / ".npm-global" / "bin" / "mmx",
-            Path.home() / ".npm-global" / "bin" / "mmx.cmd",
         ):
             try:
                 if cand.is_file():
@@ -675,13 +654,6 @@ MESH_BACKEND_SPECS: dict[str, dict[str, object]] = {
         "env_keys": ("MINIMAX_API_KEY",),
         "install_hint": "npm i -g @minimax-ai/code",
     },
-    "mesh-mmx": {
-        "label": "MiniMax Media",
-        "exe": "mmx",
-        "tier": "keyed",
-        "env_keys": ("MINIMAX_API_KEY",),
-        "install_hint": "npm i -g mmx-cli",
-    },
     "mesh-cline": {
         "label": "Cline",
         "exe": "cline",
@@ -809,14 +781,13 @@ def mesh_doctor() -> list[dict[str, object]]:
                 auth_ok = True
                 status = "ready"
                 detail = "WSL bridge ready (uses META_API_KEY or `muse login`)"
-            elif shell in ("mesh-mmx", "mesh-mcode"):
-                # MiniMax CLIs authenticate with their own login flow
-                # (`mmx auth login` / `mcode login`), not only an env key —
-                # an installed binary is usable, so report ready.
+            elif shell == "mesh-mcode":
+                # MiniMax Code authenticates with its own login flow
+                # (`mcode login`), not only an env key — an installed
+                # binary is usable, so report ready.
                 auth_ok = True
                 status = "ready"
-                login = "mmx auth login" if shell == "mesh-mmx" else "mcode login"
-                detail = f"ready (MINIMAX_API_KEY or `{login}`)"
+                detail = "ready (MINIMAX_API_KEY or `mcode login`)"
             else:
                 auth_ok = False
                 status = "needs_auth"

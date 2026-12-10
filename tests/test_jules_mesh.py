@@ -113,7 +113,7 @@ def test_jules_coexists_with_other_agents() -> None:
     from browser.browser_core.terminal_page import _MESH_AGENTS
     from browser.browser_core.terminal_server import MESH_SHELLS, SHELLS
 
-    for shell in ("mesh-opencode", "mesh-mcode", "mesh-mmx", "mesh-cline", "mesh-aider"):
+    for shell in ("mesh-opencode", "mesh-mcode", "mesh-cline", "mesh-aider"):
         assert shell in SHELLS
         assert shell in MESH_SHELLS
         assert shell in _MESH_AGENTS
@@ -232,7 +232,7 @@ def test_cli_doctor_json_and_text(capsys) -> None:
     payload = json.loads(capsys.readouterr().out)
     assert "active_provider" in payload
     assert "mesh_backends" in payload
-    assert len(payload["mesh_backends"]) >= 16
+    assert len(payload["mesh_backends"]) >= 15
 
     main._cli_doctor([])
     text_out = capsys.readouterr().out
@@ -399,7 +399,7 @@ def test_onboarding_status_and_control_server_new_routes(monkeypatch: pytest.Mon
         with urllib.request.urlopen(req_doc, timeout=5) as resp:
             doc_data = json.loads(resp.read().decode())
         assert doc_data["ok"] is True
-        assert doc_data["total_count"] >= 16
+        assert doc_data["total_count"] >= 15
 
         req_onb = urllib.request.Request(f"{srv.base_url}/onboarding/status", headers=headers)
         with urllib.request.urlopen(req_onb, timeout=5) as resp:

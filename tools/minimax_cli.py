@@ -1,4 +1,10 @@
-"""MiniMax external CLI launchers (LuckyD 9.8): `mcode` + `mmx` tools."""
+"""MiniMax external CLI launcher (LuckyD 9.8): the `mcode` tool.
+
+The MiniMax Media (`mmx`) tool was removed in 11.2.1: bare ``mmx`` in a
+terminal pane prints help and exits (no interactive session), and no
+credentials are configured by default, so the mesh-mmx entry was dead on
+arrival. MiniMax Code (`mcode`) is unaffected.
+"""
 
 from __future__ import annotations
 
@@ -11,10 +17,8 @@ from typing import Any
 from .base import ToolBase
 
 MCODE_INSTALL_HINT = "Install it: npm i -g @minimax-ai/code (provides the `mcode` command)"
-MMX_INSTALL_HINT = "Install it: npm i -g mmx-cli (provides the `mmx` command)"
 
 _MCODE_EXE = "mcode.cmd" if os.name == "nt" else "mcode"
-_MMX_EXE = "mmx.cmd" if os.name == "nt" else "mmx"
 
 
 def find_mcode_exe() -> str | None:
@@ -39,31 +43,6 @@ def find_mcode_exe() -> str | None:
         try:
             if cand2.is_file():
                 return str(cand2)
-        except OSError:
-            pass
-    return None
-
-
-def find_mmx_exe() -> str | None:
-    """Locate the mmx CLI (PATH + npm-global fallbacks).
-
-    A bare ``shutil.which`` misses a correct ``npm i -g mmx-cli`` install
-    whenever the caller's PATH is stale (frozen browser, old shell), which
-    made MiniMax Media look permanently uninstalled. Probe the standard
-    npm global locations before giving up (honest None when truly missing).
-    """
-    found = shutil.which("mmx") or shutil.which(_MMX_EXE)
-    if found:
-        return found
-    for cand in (
-        Path.home() / "AppData" / "Roaming" / "npm" / _MMX_EXE,
-        Path.home() / "AppData" / "Roaming" / "npm" / "mmx.exe",
-        Path.home() / ".npm-global" / "bin" / "mmx",
-        Path.home() / ".npm-global" / "bin" / _MMX_EXE,
-    ):
-        try:
-            if cand.is_file():
-                return str(cand)
         except OSError:
             pass
     return None
@@ -107,24 +86,6 @@ def run_mcode(
     return _run_capture(cmd, timeout_sec, runner)
 
 
-def run_mmx(
-    text: str,
-    model: str = "",
-    timeout_sec: float = 120.0,
-    runner: Any = None,
-) -> dict[str, Any]:
-    """Run `mmx text chat --message <text> [--model]`, capturing output."""
-    exe = find_mmx_exe()
-    if not exe:
-        return {"ok": False, "output": "", "error": f"mmx CLI not found. {MMX_INSTALL_HINT}"}
-    if not (text or "").strip():
-        return {"ok": False, "output": "", "error": "mmx needs a message"}
-    cmd = [exe, "text", "chat", "--message", text.strip()]
-    if (model or "").strip():
-        cmd += ["--model", model.strip()]
-    return _run_capture(cmd, timeout_sec, runner)
-
-
 class McodeTool(ToolBase):
     """Passthrough to the external MiniMax Code CLI (`mcode exec`)."""
 
@@ -159,40 +120,9 @@ class McodeTool(ToolBase):
         )
 
 
-class MmxTool(ToolBase):
-    """Passthrough to the external MiniMax media CLI (`mmx text chat`)."""
-
-    name = "mmx"
-    description = (
-        "Run the external MiniMax media CLI: `mmx text chat --message <text>`. "
-        "Missing binary returns an error result with an install hint."
-    )
-    parameters = {
-        "text": {"type": "string", "description": "Message for mmx.", "required": False},
-        "model": {"type": "string", "description": "Optional model ref.", "required": False},
-    }
-    aliases: list[str] = []
-    permission_level = "NORMAL"
-    tracks_files = False
-    timeout_sec: float | None = None
-
-    async def execute(self, **kwargs: Any) -> Any:
-        from .base import ToolOutput
-
-        result = run_mmx(str(kwargs.get("text", "")), str(kwargs.get("model", "") or ""))
-        if result["ok"]:
-            return ToolOutput(
-                text=result["output"] or "(mmx produced no output)", metadata={"tool": "mmx"}
-            )
-        return ToolOutput(
-            text=f"mmx failed: {result['error']}\n{result['output']}".strip(), error=True
-        )
-
-
 try:
     from .registry import register_tool
 
     register_tool(McodeTool())
-    register_tool(MmxTool())
 except Exception:
     pass

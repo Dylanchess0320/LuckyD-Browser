@@ -59,7 +59,7 @@ _SHELL_LABELS = {
 # Dylan 2026-09-14: DeepSeek (mesh-dsh) and Muse Spark removed — Muse Code stays.
 # 9.4: Gemini CLI dropped in favor of Antigravity (agy) for plan/build stages;
 # Cline CLI kept (free rotating FREE models) — both work in Agent 1 + Agent 2.
-# OpenCode (mesh-opencode) rides alongside MiniMax Code (mcode) + media (mmx).
+# OpenCode (mesh-opencode) rides alongside MiniMax Code (mcode).
 # 10.1: Google Jules (mesh-jules) joins them — async cloud coder.
 _MESH_AGENTS = {
     "mesh-agy": ("Antigravity", "🛸", "#38bdf8", "Google DeepMind · AGY"),
@@ -69,7 +69,6 @@ _MESH_AGENTS = {
     "mesh-qwen": ("Qwen", "🟣", "#a855f7", "Qwen · test writer"),
     "mesh-opencode": ("OpenCode", "🔵", "#3b82f6", "Anomaly · implementer"),
     "mesh-mcode": ("MiniMax Code", "🟥", "#ef4444", "MiniMax · implementer"),
-    "mesh-mmx": ("MiniMax Media", "🎬", "#f59e0b", "MiniMax · media"),
     "mesh-cline": ("Cline", "🟡", "#eab308", "autonomous builder · free tier"),
     "mesh-openclaw": ("OpenClaw", "🦞", "#ef4444", "100+ skills"),
     "mesh-hermes": ("Hermes", "⚕", "#fb923c", "Nous Research · self-improving"),
@@ -91,7 +90,6 @@ _MESH_TIERS: dict[str, str] = {
     "mesh-qwen": "free",
     "mesh-opencode": "keyed",
     "mesh-mcode": "keyed",
-    "mesh-mmx": "keyed",
     "mesh-cline": "credit-billed",
     "mesh-openclaw": "free",
     "mesh-hermes": "free",

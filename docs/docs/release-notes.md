@@ -5,14 +5,15 @@
 **[`LuckyDBrowserSetup-11.2.1.exe`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.2.1/LuckyDBrowserSetup-11.2.1.exe)** — Windows 10/11 x64 · per-user install · no admin needed.
 **[`LuckyDBrowser-Portable-11.2.1.zip`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.2.1/LuckyDBrowser-Portable-11.2.1.zip)** — unzip and run, for locked-down PCs.
 
-- **781 new tests close the biggest gaps** - control_server, browser_tools, ai_bridge, slash_commands, verify_loop, plugins, translate_bridge, pip_bridge, first_run_setup, harness_bridge, agent_loop, minimax_cli, and openrouter_catalog now sit at 99-100% in the combined run. Combined CI-style coverage: 86.25% -> 92.01% with 4,887 tests passing.
+- **781 new tests close the biggest gaps** - control_server, browser_tools, ai_bridge, slash_commands, verify_loop, plugins, translate_bridge, pip_bridge, first_run_setup, harness_bridge, agent_loop, minimax_cli, and openrouter_catalog now sit at 99-100% in the combined run. Combined CI-style coverage: 86.25% -> 92.03% with 4,881 tests passing.
 - **Verify loop autofix actually iterates** - the lint leg assigned the post-fix snapshot before its break check, so the second autofix cycle could never run; fixed and pinned with a two-cycle regression test.
 - **Plugin path traversal closed** - plugin names containing separators or `../` could escape the plugins directory and reach remove/enable/disable unchecked; names are now validated to a single path component inside the plugins root.
 - **Control server correctness fixes** - the press action always failed (`str.format` on JS with literal braces and a `__KEY__` token; now substituted by replace), bare `::1` Host headers were rejected, `/notes/page` and `/runs/page` joined the friendly-unauthorized nav set, `POST /chat/task` now maps error states to HTTP 400 like its sibling routes, and `/passwords/add` rejects whitespace-only passwords.
 - **Browser tools fail honestly** - emulate/headless state rolls back when the restart fails, intercepts are recorded only after their route is live (and cleared only after a successful restart), console `limit=0` explicitly returns none, and non-dict JSON from the Control API is reported as a protocol error instead of a fake network failure. The pip bridge likewise degrades on non-dict JSON, bridge installs publish their singleton only after registration succeeds, the first-run launcher honors its never-raises contract, and harness stop survives a failing process wait.
 
 
-- **Verification** - full pytest suite: 4,887 passed, 30 skipped, 0 failed; coverage 92.01%; ruff format/check, mypy, and bandit clean; browser selftest 135/135; coding eval 14/14.
+- **MiniMax Media (mmx) removed** - the mesh-mmx terminal pane was dead on arrival (bare `mmx` exits after printing help) and no MiniMax credentials are configured by default (`mmx auth login` is an interactive OAuth flow), so the broken shell and its `mmx` passthrough tool are gone. MiniMax Code (`mcode`) stays.
+- **Verification** - full pytest suite: 4,881 passed, 30 skipped, 0 failed; coverage 92.03%; ruff format/check, mypy, and bandit clean; browser selftest 135/135; coding eval 14/14.
 
 On top of everything from 11.2.0 below.
 

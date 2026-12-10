@@ -100,7 +100,7 @@ Most "AI browsers" rent you a chatbot behind an account. LuckyD is a **real Chro
 
 ## New in 11.2.1 - 11.2.1 - coverage restored to 92%
 
-11.2.1 restores measured test coverage to 92% (4,887 tests) by closing the largest gaps in the control server, browser tools, AI bridge, and agent core. The sweep found and fixed real bugs along the way: a verify-loop autofix cycle that never iterated, plugin names that could escape the plugins directory, a control-server press action that always failed, and browser tools that mutated state before operations that could fail.
+11.2.1 restores measured test coverage to 92% (4,881 tests) by closing the largest gaps in the control server, browser tools, AI bridge, and agent core. The sweep found and fixed real bugs along the way: a verify-loop autofix cycle that never iterated, plugin names that could escape the plugins directory, a control-server press action that always failed, and browser tools that mutated state before operations that could fail.
 
 
 ## New in 10.9.8 - OpenCode Go Provider

@@ -473,7 +473,6 @@ function Invoke-KeyedGroup {
         Install-NpmGlobal -Package '@openai/codex' -Label 'Codex' -Command 'codex' | Out-Null
         Install-NpmGlobal -Package 'opencode-ai' -Label 'OpenCode' -Command 'opencode' | Out-Null
         Install-NpmGlobal -Package '@minimax-ai/code' -Label 'MiniMax Code' -Command 'mcode' | Out-Null
-        Install-NpmGlobal -Package 'mmx-cli' -Label 'MiniMax Media' -Command 'mmx' | Out-Null
         Install-NpmGlobal -Package '@xai-official/grok' -Label 'Grok' -Command 'grok' | Out-Null
     } else {
         Write-Bad 'npm not found. Run -Groups core first, then reopen PowerShell.'

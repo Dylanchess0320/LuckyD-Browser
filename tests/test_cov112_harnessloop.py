@@ -842,44 +842,6 @@ def test_find_mcode_exe_missing_everywhere(tmp_path, monkeypatch):
     assert mm.find_mcode_exe() is None
 
 
-def test_find_mmx_exe_on_path(monkeypatch):
-    monkeypatch.setattr(mm.shutil, "which", lambda name: "/fake/bin/mmx" if name == "mmx" else None)
-    assert mm.find_mmx_exe() == "/fake/bin/mmx"
-
-
-def test_find_mmx_exe_npm_global_layouts(tmp_path, monkeypatch):
-    monkeypatch.setattr(mm.shutil, "which", lambda name: None)
-    _patch_home(monkeypatch, tmp_path)
-    roaming = _touch(tmp_path / "AppData" / "Roaming" / "npm" / mm._MMX_EXE)
-    assert mm.find_mmx_exe() == str(roaming)
-
-
-def test_find_mmx_exe_exe_suffix_fallback(tmp_path, monkeypatch):
-    monkeypatch.setattr(mm.shutil, "which", lambda name: None)
-    _patch_home(monkeypatch, tmp_path)
-    cand = _touch(tmp_path / "AppData" / "Roaming" / "npm" / "mmx.exe")
-    assert mm.find_mmx_exe() == str(cand)
-
-
-def test_find_mmx_exe_npm_global_bin(tmp_path, monkeypatch):
-    monkeypatch.setattr(mm.shutil, "which", lambda name: None)
-    _patch_home(monkeypatch, tmp_path)
-    cand = _touch(tmp_path / ".npm-global" / "bin" / "mmx")
-    assert mm.find_mmx_exe() == str(cand)
-
-
-def test_find_mmx_exe_oserror_and_missing(tmp_path, monkeypatch):
-    monkeypatch.setattr(mm.shutil, "which", lambda name: None)
-    _patch_home(monkeypatch, tmp_path)
-    assert mm.find_mmx_exe() is None
-
-    def _denied(self):
-        raise OSError("stat denied")
-
-    monkeypatch.setattr(mm.Path, "is_file", _denied)
-    assert mm.find_mmx_exe() is None
-
-
 def test_run_capture_error_shapes():
     def _not_found(cmd, **kw):
         raise FileNotFoundError("missing binary")
@@ -909,20 +871,17 @@ def test_run_capture_none_fields_and_stderr_merge():
     assert result == {"ok": True, "output": "only-stderr", "error": ""}
 
 
-def test_run_mcode_and_mmx_require_input(monkeypatch):
+def test_run_mcode_requires_prompt(monkeypatch):
     monkeypatch.setattr(mm, "find_mcode_exe", lambda: "/fake/mcode")
-    monkeypatch.setattr(mm, "find_mmx_exe", lambda: "/fake/mmx")
 
     def _must_not_run(cmd, **kw):  # pragma: no cover - tripwire
         raise AssertionError("runner called with empty input")
 
     assert mm.run_mcode("   ", runner=_must_not_run)["error"] == "mcode needs a prompt"
-    assert mm.run_mmx("", runner=_must_not_run)["error"] == "mmx needs a message"
 
 
-def test_run_mcode_and_mmx_model_flag(monkeypatch):
+def test_run_mcode_model_flag(monkeypatch):
     monkeypatch.setattr(mm, "find_mcode_exe", lambda: "/fake/mcode")
-    monkeypatch.setattr(mm, "find_mmx_exe", lambda: "/fake/mmx")
     seen: list[list[str]] = []
 
     def _runner(cmd, **kw):
@@ -931,8 +890,6 @@ def test_run_mcode_and_mmx_model_flag(monkeypatch):
 
     assert mm.run_mcode("  do it  ", model="  prov/model  ", runner=_runner)["ok"] is True
     assert seen[-1] == ["/fake/mcode", "exec", "do it", "--model", "prov/model"]
-    assert mm.run_mmx("  hello ", model=" mmx-model ", runner=_runner)["ok"] is True
-    assert seen[-1] == ["/fake/mmx", "text", "chat", "--message", "hello", "--model", "mmx-model"]
     # No model -> no flag appended.
     assert mm.run_mcode("x", runner=_runner)["ok"] is True
     assert "--model" not in seen[-1]
@@ -959,23 +916,6 @@ async def test_mcode_tool_execute_ok_and_error(monkeypatch):
     assert "partial" in failed.text
 
 
-@pytest.mark.asyncio()
-async def test_mmx_tool_execute_ok_and_error(monkeypatch):
-    monkeypatch.setattr(
-        mm, "run_mmx", lambda text, model="": {"ok": True, "output": "mmx-out", "error": ""}
-    )
-    out = await mm.MmxTool().execute(text="say hi", model="m1")
-    assert out.text == "mmx-out"
-    assert out.metadata == {"tool": "mmx"}
-
-    monkeypatch.setattr(
-        mm, "run_mmx", lambda text, model="": {"ok": False, "output": "", "error": "nope"}
-    )
-    failed = await mm.MmxTool().execute(text="say hi")
-    assert failed.error is True
-    assert failed.text.startswith("mmx failed: nope")
-
-
 def test_minimax_cli_registry_failure_tolerated(monkeypatch):
     import importlib
 
@@ -990,7 +930,7 @@ def test_minimax_cli_registry_failure_tolerated(monkeypatch):
     monkeypatch.undo()
     importlib.reload(mm)  # restore real registrations for later tests
     assert isinstance(registry.get("mcode"), mm.McodeTool)
-    assert isinstance(registry.get("mmx"), mm.MmxTool)
+    assert "mmx" not in {s["function"]["name"] for s in registry.openai_tools()}
 
 
 # ═══════════════════════════════════════════════════════════════════════

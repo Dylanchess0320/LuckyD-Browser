@@ -424,7 +424,6 @@ covered in section 5.3.
 | `mesh-qwen`, `qwen` | `npm i -g @qwen-code/qwen-code` | Free | Qwen account/OAuth |
 | `mesh-opencode`, `opencode` | `npm i -g opencode-ai` | Keyed | Needs `OPENCODE_API_KEY` or provider keys |
 | `mesh-mcode`, `mcode` | `npm i -g @minimax-ai/code` | Keyed | `mcode login` or `MINIMAX_API_KEY` |
-| `mesh-mmx`, `mmx` | `npm i -g mmx-cli` | Keyed | `mmx auth login` or `MINIMAX_API_KEY` |
 | `mesh-cline`, `cline` | `npm i -g cline` | Credit-billed | `cline auth`; free tier is quota-limited |
 | `mesh-openclaw`, `openclaw` | `npm i -g openclaw` | Free | Login on first run if prompted |
 | `mesh-hermes`, `hermes` | `python -m pip install --user hermes-agent` | Free | LuckyD launches `hermes chat` |
@@ -456,7 +455,6 @@ Run these once in a normal terminal (the browser terminal works too):
 | Qwen | `qwen` first-run login |
 | OpenCode | Set `OPENCODE_API_KEY` in `.env` |
 | MiniMax Code | `mcode login` (or `MINIMAX_API_KEY`) |
-| MiniMax Media | `mmx auth login` (or `MINIMAX_API_KEY`) |
 | Cline | `cline auth` |
 | OpenClaw | First-run login if prompted |
 | Hermes | No separate login on the free path |

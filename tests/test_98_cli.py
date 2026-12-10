@@ -30,7 +30,7 @@ from core.plugins import (
     set_enabled,
     split_name_ref,
 )
-from tools.minimax_cli import run_mcode, run_mmx
+from tools.minimax_cli import run_mcode
 
 # ── goals ──────────────────────────────────────────────────────────────
 
@@ -231,16 +231,13 @@ def test_acp_goal_and_steer() -> None:
 
 def test_minimax_cli_missing_binary(monkeypatch) -> None:
     monkeypatch.setattr("tools.minimax_cli.find_mcode_exe", lambda: None)
-    monkeypatch.setattr("tools.minimax_cli.find_mmx_exe", lambda: None)
     assert "not found" in run_mcode("hello")["error"].lower()
-    assert "not found" in run_mmx("hello")["error"].lower()
 
 
 def test_minimax_cli_run_capture(monkeypatch) -> None:
     import tools.minimax_cli as mm
 
     monkeypatch.setattr(mm, "find_mcode_exe", lambda: "/bin/mcode")
-    monkeypatch.setattr(mm, "find_mmx_exe", lambda: "/bin/mmx")
 
     class _Done:
         stdout = "out"
@@ -249,7 +246,6 @@ def test_minimax_cli_run_capture(monkeypatch) -> None:
 
     monkeypatch.setattr(mm.subprocess, "run", lambda *a, **k: _Done())
     assert run_mcode("hi")["ok"] is True
-    assert run_mmx("hi")["ok"] is True
 
     class _Fail:
         stdout = ""
@@ -271,21 +267,20 @@ def test_plugin_and_provider_cli_wiring() -> None:
 def test_minimax_cli_tools_are_real_registry_tools() -> None:
     """Importing tools.minimax_cli must not poison the agent's tool registry.
 
-    Regression test: McodeTool/MmxTool were once plain classes registered at
+    Regression test: McodeTool was once a plain class registered at
     import time, so registry.openai_tools() (called on every agent turn)
     crashed with AttributeError: 'McodeTool' object has no attribute
-    'to_openai_schema'.
+    'to_openai_schema'. (The mmx media tool was removed in 11.2.1.)
     """
     from tools.base import ToolBase
-    from tools.minimax_cli import McodeTool, MmxTool
+    from tools.minimax_cli import McodeTool
     from tools.registry import registry
 
     assert issubclass(McodeTool, ToolBase)
-    assert issubclass(MmxTool, ToolBase)
     assert isinstance(registry.get("mcode"), ToolBase)
-    assert isinstance(registry.get("mmx"), ToolBase)
     names = {s["function"]["name"] for s in registry.openai_tools()}
-    assert {"mcode", "mmx"} <= names
+    assert {"mcode"} <= names
+    assert "mmx" not in names
 
 
 def test_acp_serve_forever_error_handling() -> None:
