@@ -33,10 +33,14 @@ personalize). The skill markdown is the source of truth for output format.
 
 ## Current Setup Notes
 
-- Provider: LuckyD Code custom provider `opencode-go-glm`, model: `glm-5.3`
-  via the OpenCode Go gateway (the active model; usage-billed at
-  $1.40/1M input / $4.40/1M output). Do not call other providers or models
-  for this project.
+- Provider: OpenCode Go (`opencode-go`), model: `muse-ember-1.1-free`
+  via the OpenCode Go gateway at
+  `https://opencode.ai/inference/go/openai/v1` ($0 on the Go plan —
+  verified live: `billing_source=go`, cost 0). This is the active model
+  for trying out; the former custom provider `opencode-go-glm` /
+  `glm-5.3` ($1.40/1M input / $4.40/1M output) is kept only as a
+  fallback entry in `~/.luckyd-code/providers.json`. Do not call other
+  providers or models for this project without being asked.
 - ClinePass is exhausted (HTTP 402) and is no longer the active provider;
   if it is ever recharged, note its current model is
   `cline-pass/deepseek-v4-pro`, not `cline-pass/kimi-k3`.
