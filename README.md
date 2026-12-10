@@ -23,7 +23,7 @@
 
 Most AI browsers rent you a chatbot. LuckyD runs the AI where you do — on your machine with Ollama, on free gateways when they're available, or on your own keys. No account required to start. No telemetry. MIT licensed.
 
-**By the numbers (v11.2.0):** **122 tools** · **18 provider entries** · **4,000+ tests** · **90% coverage** · **11 permission scopes** · **16 mesh backends**
+**By the numbers (v11.2.0):** **126 tools** · **18 provider entries** · **4,800+ tests** · **92% coverage** · **11 permission scopes** · **16 mesh backends**
 
 - 🆓 **Free AI, no catch** — no account, no API key, no subscription. The first-run setup installs Ollama and a local model, so the assistant works without an account or key.
 - 🌐 **A real browser** — Chromium engine, tabs, bookmarks, workspaces, built-in ad blocking, private mode.
