@@ -2214,6 +2214,16 @@ class CodingAgent:
         self._last_memory_refresh_turn = 0
         self._memory_context = ""
         self.conversation_id = datetime.now(timezone.utc).strftime("conv_%Y%m%d_%H%M%S")
+        # Fresh conversation must also reset tool-result backpressure: the
+        # handler is a process-global singleton whose cumulative session
+        # counter otherwise stays at the cap after /clear, trimming every
+        # later result to 0 chars for the life of the process.
+        try:
+            _handler = getattr(self, "_result_handler", None)
+            if _handler is not None:
+                _handler.backpressure.reset()
+        except Exception:
+            pass
         from core.hooks import reset_hooks
 
         reset_hooks()

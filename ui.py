@@ -479,6 +479,14 @@ class TerminalUI:
         # Reset the result color started by the first streamed token.
         sys.stdout.write(ANSI["reset"])
         sys.stdout.flush()
+        _argv0 = os.path.basename(sys.argv[0]).lower() if sys.argv else ""
+        _print_mode = any(a in ("-p", "--print") for a in sys.argv[1:]) and (
+            _argv0.startswith("luckyd") or _argv0 == "main.py"
+        )
+        if _print_mode:  # LUCKYD_HANG_FIX: print mode must exit; interactive must not
+            with contextlib.suppress(Exception):
+                sys.stderr.flush()
+            os._exit(0)
         print()
         print()
 
