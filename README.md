@@ -23,7 +23,7 @@
 
 Most AI browsers rent you a chatbot. LuckyD runs the AI where you do — on your machine with Ollama, on free gateways when they're available, or on your own keys. No account required to start. No telemetry. MIT licensed.
 
-**By the numbers (v11.2.2):** **125 tools** · **18 provider entries** · **4,800+ tests** · **92% coverage** · **11 permission scopes** · **15 mesh backends**
+**By the numbers (v11.2.3):** **125 tools** · **18 provider entries** · **4,800+ tests** · **92% coverage** · **11 permission scopes** · **15 mesh backends**
 
 - 🆓 **Free AI, no catch** — no account, no API key, no subscription. The first-run setup installs Ollama and a local model, so the assistant works without an account or key.
 - 🌐 **A real browser** — Chromium engine, tabs, bookmarks, workspaces, built-in ad blocking, private mode.
@@ -166,27 +166,22 @@ Element indices in `/snapshot` and `/act` are the same ones the sidebar agent us
 - Installs to `%LOCALAPPDATA%\Programs\LuckyDBrowser`
 - Start Menu shortcut, optional desktop icon, **Settings > Apps** uninstall entry
 - Portable ZIP available on the releases page
-- Silent install: `LuckyDBrowserSetup-11.2.2.exe /VERYSILENT /NORESTART`
+- Silent install: `LuckyDBrowserSetup-11.2.3.exe /VERYSILENT /NORESTART`
 - Data folder: `%LOCALAPPDATA%\LuckyDBrowser` (settings, history/bookmarks DB, userscripts)
 
 ---
 
-## 🆕 What's new in 11.2.2
+## 🆕 What's new in 11.2.3
 
-**Smoother YouTube playback, seek-stall rescue, and a stable AI sidebar that no longer resizes the page.**
+**Long sessions fixed - /clear now resets the tool-result cap, and print mode exits cleanly**
 
-- **Balanced video decoding is the new default** - Settings → Video decoding now offers Balanced (recommended), Software, and Hardware. Balanced keeps hardware decode and GPU compositing/rasterization on with the sRGB color pin; the old software default also disabled GPU compositing, which measured ~29% extra CPU during 1080p60 playback for no color benefit. Software mode is still one click away for drivers whose hardware video path corrupts colors. Existing `hw_video_decode` settings migrate automatically (hardware opt-in → Balanced, software choice stays Software).
-- **VP9 instead of software AV1 on GPUs without AV1 hardware** - new built-in "YouTube AV1 Block (prefer VP9)" userscript hides AV1 support so YouTube serves VP9, which GPUs like AMD Vega decode in hardware instead of falling back to software dav1d. It self-reverts on hardware that does accelerate AV1, and can be toggled in Extensions (userscripts).
-- **Ad-block script no longer fights seeks or hitches playback** - it never acts while a seek is in progress, inspects only added DOM nodes instead of re-scanning the whole document on every mutation batch, passes unchanged player responses through untouched, and identity-guards its periodic scrub so it stops walking megabyte-scale page objects every 1.5 seconds.
+- **/clear now resets the tool-result session cap** - tool results are budgeted by a process-global handler with a cumulative 100,000-char session cap. Once that cap tripped, every later tool result was trimmed to 0 chars for the life of the process, so the agent kept working without ever seeing tool output. `CodingAgent.reset()` now resets the backpressure counter with the conversation, so `/clear` (or any reset) truly starts fresh in the same process.
 
 
-- **Seek-stall rescue** - on this engine, skipping to an unbuffered position intermittently stalls (spinner for ~19 seconds, then "Something went wrong"). If a seek is still dead after 6 seconds, the YouTube ad-block script now reloads the watch page at that timestamp — initial loads take the reliable path — one-shot per target so it cannot loop.
+- **Scripted (-p) runs terminate; interactive sessions are safe** - the streamed-response cleanup now force-exits only in `-p`/`--print` mode, where a hung process previously burned the full harness timeout on every run. Interactive sessions can no longer be killed after a streamed turn.
 
 
-- **Stable dock width** - the AI sidebar is a dock widget and took its width from its contents: it jumped from 293px to 368px at launch and drifted again as models loaded or agent buttons appeared, visibly stretching the page while the assistant processed. It now has a constant minimum width, fixed combo-box minimums, and a settled 360px allocation after first show. Dragging it wider still works.
-
-
-- **Verification** - full pytest suite: 4,884 passed, 30 skipped; ruff format/check and mypy clean on changed files. Live engine checks: 1080p60 YouTube CPU during playback dropped from 55.0s to 20.3s of process time with zero dropped frames, hardware-decode colors match the software path on the dev machine's AMD driver, the seek-stall rescue lands playback on the skipped-to timestamp, and the sidebar width stays constant through navigation and simulated agent processing.
+- **Verification** - full pytest suite: 4,884 passed, 30 skipped (coverage 91.97%); ruff format/check and mypy clean. The print-mode exit gate is regression-tested against pytest's own `-p` plugin flag, which it previously mistook for print mode and silently truncated the suite at ~48% with a success exit code.
 
 Older changes: [full changelog](CHANGELOG.md) · [all releases](https://github.com/Dylanchess0320/LuckyD-Browser/releases).
 
@@ -226,7 +221,7 @@ The installer script (`browser\installer\LuckyDBrowser.iss`) and the AI bootstra
 
 ---
 
-## ⚠ Current limitations (v11.2.2)
+## ⚠ Current limitations (v11.2.3)
 
 - **Windows 10/11 x64 only** for the browser. The coding-agent CLI is cross-platform Python.
 - **No Chrome Web Store extensions.** Built-in userscripts are supported under Tools → Extensions.

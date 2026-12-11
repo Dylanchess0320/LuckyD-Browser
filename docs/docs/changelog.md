@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [11.2.3] - 2026-12-11
+
+Long sessions fixed - /clear now resets the tool-result cap, and print mode exits cleanly.
+
+### Long conversations no longer go blind
+
+- **/clear now resets the tool-result session cap** - tool results are budgeted by a process-global handler with a cumulative 100,000-char session cap. Once that cap tripped, every later tool result was trimmed to 0 chars for the life of the process, so the agent kept working without ever seeing tool output. `CodingAgent.reset()` now resets the backpressure counter with the conversation, so `/clear` (or any reset) truly starts fresh in the same process.
+
+### Print mode exits cleanly, interactive never does
+
+- **Scripted (-p) runs terminate; interactive sessions are safe** - the streamed-response cleanup now force-exits only in `-p`/`--print` mode, where a hung process previously burned the full harness timeout on every run. Interactive sessions can no longer be killed after a streamed turn.
+
+### Verification
+
+- **Verification** - full pytest suite: 4,884 passed, 30 skipped (coverage 91.97%); ruff format/check and mypy clean. The print-mode exit gate is regression-tested against pytest's own `-p` plugin flag, which it previously mistook for print mode and silently truncated the suite at ~48% with a success exit code.
+
 ## [11.2.2] - 2026-12-10
 
 Smoother YouTube playback, seek-stall rescue, and a stable AI sidebar that no longer resizes the page.

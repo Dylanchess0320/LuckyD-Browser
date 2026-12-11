@@ -5,7 +5,7 @@
 <p class="tagline">The AI browser that runs <em>your</em> models — local, unlimited, offline — plus a full coding agent and real terminals in one window.</p>
 
 <div class="cta-row" markdown>
-[⬇ Download v11.2.2](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.2.2/LuckyDBrowserSetup-11.2.2.exe){ .luckyd-btn }
+[⬇ Download v11.2.3](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.2.3/LuckyDBrowserSetup-11.2.3.exe){ .luckyd-btn }
 [Getting started](getting-started.md){ .luckyd-btn-ghost }
 [What's new](release-notes.md){ .luckyd-btn-ghost }
 </div>
@@ -76,12 +76,12 @@
 
 ## Install in 10 seconds
 
-1. Get [**LuckyDBrowserSetup-11.2.2.exe**](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.2.2/LuckyDBrowserSetup-11.2.2.exe)
+1. Get [**LuckyDBrowserSetup-11.2.3.exe**](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.2.3/LuckyDBrowserSetup-11.2.3.exe)
 2. Run it — per-user, **no admin**, installs to `%LOCALAPPDATA%\Programs\LuckyDBrowser`
 3. Optional: run `ollama_setup.ps1` from the install folder → Ollama + `llama3.2:3b` (~2 GB, one time)
 4. `Ctrl+Shift+A` → chat offline. Or bring your own keys (Gemini, Groq, DeepSeek, OpenAI, Anthropic, Z.ai, OpenRouter, Cline, OpenCode)
 
-Windows 10/11 x64 only. Silent install: `LuckyDBrowserSetup-11.2.2.exe /VERYSILENT /NORESTART`
+Windows 10/11 x64 only. Silent install: `LuckyDBrowserSetup-11.2.3.exe /VERYSILENT /NORESTART`
 
 ## Why LuckyD
 
@@ -98,9 +98,9 @@ Most "AI browsers" rent you a chatbot behind an account. LuckyD is a **real Chro
 
 > The others rent you their AI. **LuckyD runs yours.**
 
-## New in 11.2.2 - Smoother YouTube, no more seek freezes
+## New in 11.2.3 - Long sessions fixed
 
-11.2.2 makes YouTube playback noticeably smoother: balanced hardware video decoding with the sRGB color pin replaces the all-software path, AV1 is hidden on GPUs without hardware AV1 decoding so YouTube serves hardware-decodable VP9, and a seek that stalls on this engine now rescues itself instead of freezing. The AI assistant sidebar also keeps a stable width, so pages no longer stretch and reflow while the assistant processes.
+11.2.3 fixes two agent-loop bugs found while benchmarking LuckyD Code against Codex and OpenCode: the tool-result session cap now resets on /clear instead of trimming every later result to zero for the life of the process, and print (-p) mode exits cleanly on completion without ever being able to kill an interactive session.
 
 
 ## New in 10.9.8 - OpenCode Go Provider
@@ -263,6 +263,6 @@ A hardened foundation: every local service now authenticates with HttpOnly sessi
 
 <p align="center">
   <b>MIT © LuckyD</b> · Chromium · Ollama · Qt · xterm.js · pywinpty · PyInstaller · Inno Setup<br>
-  <a href="https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.2.2/LuckyDBrowserSetup-11.2.2.exe">Download v11.2.2</a>
+  <a href="https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.2.3/LuckyDBrowserSetup-11.2.3.exe">Download v11.2.3</a>
   · <a href="https://www.youtube.com/@LuckyDYoutube">YouTube</a>
 </p>

@@ -1,5 +1,20 @@
 # LuckyD Browser - Release Notes
 
+## [11.2.3] — Long sessions fixed — 2026-12-11
+
+**[`LuckyDBrowserSetup-11.2.3.exe`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.2.3/LuckyDBrowserSetup-11.2.3.exe)** — Windows 10/11 x64 · per-user install · no admin needed.
+**[`LuckyDBrowser-Portable-11.2.3.zip`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.2.3/LuckyDBrowser-Portable-11.2.3.zip)** — unzip and run, for locked-down PCs.
+
+- **/clear now resets the tool-result session cap** - tool results are budgeted by a process-global handler with a cumulative 100,000-char session cap. Once that cap tripped, every later tool result was trimmed to 0 chars for the life of the process, so the agent kept working without ever seeing tool output. `CodingAgent.reset()` now resets the backpressure counter with the conversation, so `/clear` (or any reset) truly starts fresh in the same process.
+
+
+- **Scripted (-p) runs terminate; interactive sessions are safe** - the streamed-response cleanup now force-exits only in `-p`/`--print` mode, where a hung process previously burned the full harness timeout on every run. Interactive sessions can no longer be killed after a streamed turn.
+
+
+- **Verification** - full pytest suite: 4,884 passed, 30 skipped (coverage 91.97%); ruff format/check and mypy clean. The print-mode exit gate is regression-tested against pytest's own `-p` plugin flag, which it previously mistook for print mode and silently truncated the suite at ~48% with a success exit code.
+
+On top of everything from 11.2.2 below.
+
 ## [11.2.2] — Smoother YouTube, no more seek freezes — 2026-12-10
 
 **[`LuckyDBrowserSetup-11.2.2.exe`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.2.2/LuckyDBrowserSetup-11.2.2.exe)** — Windows 10/11 x64 · per-user install · no admin needed.
