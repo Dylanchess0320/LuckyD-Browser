@@ -548,6 +548,10 @@ def make_handler(
             if size <= 0:
                 return {}
             if size > self._MAX_BODY:
+                # The body is left unread on purpose (draining a hostile
+                # Content-Length would be worse) — the connection cannot
+                # be reused, so close it after the route responds.
+                self.close_connection = True
                 return {}
             try:
                 raw = self.rfile.read(size) or b"{}"
@@ -557,6 +561,15 @@ def make_handler(
                 return data if isinstance(data, dict) else {}
             except Exception:
                 return {}
+
+        def handle_one_request(self):
+            # A client vanishing mid-request (tab closed, cancelled fetch,
+            # oversized body slammed shut by the _MAX_BODY guard) is routine
+            # for a localhost control server — not traceback material.
+            try:
+                super().handle_one_request()
+            except (ConnectionError, OSError):
+                self.close_connection = True
 
         def log_message(self, *args):  # keep the app quiet
             pass
