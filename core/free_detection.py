@@ -373,8 +373,7 @@ def _norm_key(model_id: str) -> str:
     mid = (model_id or "").strip().lower()
     if "/" in mid:
         mid = mid.rsplit("/", 1)[-1]
-    mid = mid.removesuffix(":free").removesuffix("-free")
-    return mid
+    return mid.removesuffix(":free").removesuffix("-free")
 
 
 def _score_for(model_id: str, live: dict[str, dict[str, float]]) -> tuple[float, float]:

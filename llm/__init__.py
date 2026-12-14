@@ -64,11 +64,7 @@ class LLMConfig:
                 temperature=_env_float("CODING_AGENT_TEMP", 0.0),
                 max_tokens=_env_int("CODING_AGENT_MAX_TOKENS", 8192),
             )
-        if (
-            explicit == "google"
-            or explicit == "gemini"
-            or (not explicit and os.environ.get("GOOGLE_API_KEY"))
-        ):
+        if explicit in {"google", "gemini"} or (not explicit and os.environ.get("GOOGLE_API_KEY")):
             return cls(
                 api_key=os.environ.get("GOOGLE_API_KEY", ""),
                 base_url=os.environ.get(
@@ -117,7 +113,7 @@ class LLMConfig:
                 temperature=_env_float("CODING_AGENT_TEMP", 0.0),
                 max_tokens=_env_int("CODING_AGENT_MAX_TOKENS", 8192),
             )
-        if explicit == "cline-usage" or explicit == "cline":
+        if explicit in {"cline-usage", "cline"}:
             from core.providers import resolve_provider_config
 
             cfg = resolve_provider_config("cline-usage")

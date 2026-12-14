@@ -102,7 +102,7 @@ class GraphifyTool(ToolBase):
                 nodes = len(node_list)
                 edges = len(data.get("links", []))
                 communities = len(
-                    set(n.get("community", -1) for n in node_list if n.get("community", -1) >= 0)
+                    {n.get("community", -1) for n in node_list if n.get("community", -1) >= 0}
                 )
                 return ToolOutput(
                     text=f"Graph: {nodes} nodes, {edges} edges, {communities} communities\n"

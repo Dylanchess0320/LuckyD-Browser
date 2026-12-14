@@ -727,7 +727,7 @@ def provider_key_from_label(label: str) -> str:
         return "deepseek"
     if "minimax" in low:
         return "minimax"
-    return label.split()[0].lower()
+    return label.split(maxsplit=1)[0].lower()
 
 
 # Providers with a usable $0 tier: local servers, the OpenRouter free catalog,

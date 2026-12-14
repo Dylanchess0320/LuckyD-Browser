@@ -220,7 +220,7 @@ class MCPStdioTransport:
         except Exception:
             pass
         finally:
-            for _fid, future in self._pending.items():
+            for future in self._pending.values():
                 if not future.done():
                     future.cancel()
             self._pending.clear()
@@ -372,7 +372,7 @@ class MCPManager:
         return bool(self._clients)
 
     async def close_all(self) -> None:
-        for _name, client in self._clients.items():
+        for client in self._clients.values():
             with contextlib.suppress(Exception):
                 await client.close()
         self._clients.clear()
