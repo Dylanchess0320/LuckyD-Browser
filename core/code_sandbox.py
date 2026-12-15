@@ -51,6 +51,10 @@ FORBIDDEN_IMPORTS: frozenset[str] = frozenset(
         "signal",
         "_socket",
         "mmap",
+        # Loader modules: importlib.import_module("subprocess") and
+        # builtins.eval(...) otherwise bypass every check below.
+        "importlib",
+        "builtins",
     }
 )
 
@@ -78,6 +82,8 @@ FORBIDDEN_CALLS: frozenset[str] = frozenset(
         "os.removedirs",
         "os.chmod",
         "os.chown",
+        "os.startfile",
+        "os.fork",
     }
 )
 
@@ -88,7 +94,8 @@ FORBIDDEN_BUILTINS: frozenset[str] = frozenset(
 
 #: Object attribute names that untrusted code must never access.
 #: Catches MRO traversal, subclass enumeration, and introspection escapes
-#: like ().__class__.__mro__[1].__subclasses__() or getattr(obj, 'system').
+#: like ().__class__.__mro__[1].__subclasses__() or getattr(obj, 'system'),
+#: plus raw __dict__/loader access such as os.__dict__['system'].
 FORBIDDEN_DUNDER_ATTRS: frozenset[str] = frozenset(
     {
         "__class__",
@@ -99,6 +106,9 @@ FORBIDDEN_DUNDER_ATTRS: frozenset[str] = frozenset(
         "__builtins__",
         "__code__",
         "__import__",
+        "__dict__",
+        "__loader__",
+        "__spec__",
     }
 )
 
@@ -529,6 +539,19 @@ class CodeExecutionSandbox:
                 root = mod.split(".")[0]
                 if mod in FORBIDDEN_IMPORTS or root in FORBIDDEN_IMPORTS:
                     return f"import from '{mod}' (line {node.lineno})"
+                # `from os import system` must not dodge the FORBIDDEN_CALLS
+                # gate by binding the function to a bare name; a star import
+                # from the same module would smuggle every blocked call in.
+                for alias in node.names:
+                    if alias.name != "*" and f"{mod}.{alias.name}" in FORBIDDEN_CALLS:
+                        return f"import of '{mod}.{alias.name}' (line {node.lineno})"
+                    if alias.name == "*" and any(
+                        call.startswith(f"{mod}.") for call in FORBIDDEN_CALLS
+                    ):
+                        return (
+                            f"star import from '{mod}' shadows blocked calls "
+                            f"(line {node.lineno})"
+                        )
 
             # Forbidden calls: dotted (os.system) or bare builtin (eval/getattr)
             elif isinstance(node, ast.Call):
