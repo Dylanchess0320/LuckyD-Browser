@@ -191,6 +191,7 @@ class SettingsStore:
                     changed = self._migrate_legacy_terminal_cli()
                     changed = self._migrate_retired_search_engine() or changed
                     changed = self._migrate_video_decode_mode(loaded) or changed
+                    changed = self._migrate_cdp_default_off(loaded) or changed
                     if changed:
                         self.save()
         except Exception:
@@ -242,6 +243,24 @@ class SettingsStore:
             self._data["hw_video_decode"] = legacy
             return True
         return False
+
+    def _migrate_cdp_default_off(self, loaded: dict) -> bool:
+        """One-time: clear the old-persisted ``cdp_debugging: true`` default.
+
+        Before 2026-12-15 CDP was ON by default, so every existing
+        settings.json materialised ``"cdp_debugging": true``. Without this
+        migration upgraded installs would keep the always-open CDP port —
+        an automation tell YouTube's pre-play attestation keys on —
+        forever, never picking up the default-off fix. Flip it off once,
+        recorded by ``cdp_default_off_migrated`` so a later explicit
+        opt-in (Settings > Advanced, or LUCKYD_CDP_DEBUG=1) sticks.
+        """
+        if loaded.get("cdp_default_off_migrated"):
+            return False
+        self._data["cdp_default_off_migrated"] = True
+        if self._data.get("cdp_debugging") is True:
+            self._data["cdp_debugging"] = False
+        return True
 
     def _migrate_legacy_terminal_cli(self) -> bool:
         """Repair the old terminal setting that targeted the HQ web server.

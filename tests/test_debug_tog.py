@@ -59,3 +59,22 @@ class TestCdpToggle:
         assert cdp_debugging_endpoint(store) is None
         store.set("cdp_debugging", True)
         assert cdp_debugging_endpoint(store) == CDP_DEBUG_ENDPOINT
+
+    def test_old_persisted_true_is_migrated_off_once(self, tmp_path):
+        """Upgraded installs had the old default materialised as true;
+        the one-time migration clears it, but a later explicit opt-in
+        must survive reloads."""
+        import json
+
+        from browser_core.settings import SettingsStore
+
+        p = tmp_path / "settings.json"
+        p.write_text(json.dumps({"cdp_debugging": True}), encoding="utf-8")
+        store = SettingsStore(p)
+        assert store.get("cdp_debugging") is False
+        assert cdp_debugging_endpoint(store) is None
+
+        store.set("cdp_debugging", True)
+        again = SettingsStore(p)
+        assert again.get("cdp_debugging") is True
+        assert cdp_debugging_endpoint(again) == CDP_DEBUG_ENDPOINT
