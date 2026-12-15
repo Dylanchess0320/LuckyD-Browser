@@ -7,7 +7,9 @@ exception list so blocking can be turned off for one site at a time.
 
 from __future__ import annotations
 
+import os
 import re
+import time
 from pathlib import Path
 
 from browser_core.easylist import load_filter_dir
@@ -311,6 +313,21 @@ class AdBlockInterceptor(QWebEngineUrlRequestInterceptor):
         if not host or not url_str:
             return
 
+        # Optional blocked-URL trace (LDK_ADBLOCK_TRACE=1): appends every
+        # blocked request to <data dir>/adblock-trace.log for QA runs.
+        # Zero behavior change when disabled.
+        _trace = os.environ.get("LDK_ADBLOCK_TRACE", "") == "1"
+
+        def _blocked(layer: str) -> None:
+            if _trace:
+                try:
+                    from browser_core.settings import DATA_DIR
+
+                    with (DATA_DIR / "adblock-trace.log").open("a", encoding="utf-8") as fh:
+                        fh.write(f"{time.strftime('%H:%M:%S')} [{layer}] {url_str[:400]}\n")
+                except Exception:
+                    pass
+
         # Never cancel a top-level navigation. Cancelling one (especially in
         # a redirect chain) trips a Qt WebEngine CHECK and kills the whole
         # browser process (0x80000003); see the class docstring. Older test
@@ -345,12 +362,14 @@ class AdBlockInterceptor(QWebEngineUrlRequestInterceptor):
         if self._domain_is_blocked(host):
             info.block(True)
             self.blocked_count += 1
+            _blocked("domain")
             return
 
         # Layer 2: URL path patterns
         if self._url_matches_ad_pattern(url_str):
             info.block(True)
             self.blocked_count += 1
+            _blocked("pattern")
             return
 
         # Layer 3: EasyList/EasyPrivacy-scale ABP rules (no-op until a
