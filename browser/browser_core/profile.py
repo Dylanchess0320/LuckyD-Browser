@@ -89,9 +89,43 @@ def chrome_major(ua: str) -> int:
 ACCEPT_LANGUAGE = "en-US,en;q=0.9"
 
 
+# Module-level cache for the persistent default profile. Qt profiles are
+# heavy shared contexts: repeat callers must get the SAME object, and a
+# parentless QWebEngineProfile must be kept alive by a Python reference
+# or the C++ side is destroyed with the wrapper.
+_persistent_profile: QWebEngineProfile | None = None
+
+
 def default_profile() -> QWebEngineProfile:
-    """The shared persistent profile (cookies, cache, logins survive restarts)."""
-    profile = QWebEngineProfile.defaultProfile()
+    """The shared persistent profile (cookies, cache, logins survive restarts).
+
+    Qt 6.11's ``QWebEngineProfile.defaultProfile()`` is OFF-THE-RECORD in
+    this build (empty storage name, nothing touches disk, storage dir
+    never created - verified with probe_profile_path.py, 2026-12-14).
+    Every launch was therefore a brand-new cookieless client: sites
+    logged the user out on every restart, nothing was ever cached, and
+    YouTube's bot heuristics throttled mid-stream playback to a stall
+    (the "dies after a couple of minutes" bug).
+
+    A NAMED profile is persistent by construction. Storage is pinned
+    under the app's documented data folder (%LOCALAPPDATA%\\LuckyDBrowser
+    / QtWebEngine\\luckyd-browser) so browsing data lives where the
+    README promises it does. Cached module-level so repeat calls share
+    one browser context and the C++ object outlives any single caller.
+    """
+    global _persistent_profile
+    if _persistent_profile is None:
+        profile = QWebEngineProfile("luckyd-browser")
+        try:
+            from browser_core.settings import DATA_DIR
+
+            store_dir = DATA_DIR / "QtWebEngine"
+            profile.setPersistentStoragePath(str(store_dir / "luckyd-browser"))
+            profile.setCachePath(str(store_dir / "cache_luckyd-browser"))
+        except Exception:
+            pass  # path pinning is best-effort; the named profile is already persistent
+        _persistent_profile = profile
+    profile = _persistent_profile
     _enable_spellcheck(profile)
     _enable_fullscreen(profile)
     _enable_language(profile)

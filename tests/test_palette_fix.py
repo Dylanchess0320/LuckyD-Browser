@@ -100,11 +100,11 @@ def qt_app():
 def window(qt_app, tmp_path):
     from browser_core.adblock import AdBlockInterceptor
     from browser_core.permissions import PermissionStore
-    from browser_core.profile import default_profile
     from browser_core.session import SessionStore
     from browser_core.settings import SettingsStore
     from browser_core.storage import Storage
     from browser_core.workspaces import WorkspaceStore
+    from PySide6.QtWebEngineCore import QWebEngineProfile
 
     class FakeApp:
         def __init__(self, **kw):
@@ -127,7 +127,10 @@ def window(qt_app, tmp_path):
         workspaces=WorkspaceStore(),
         permissions=PermissionStore(),
         session_store=SessionStore(),
-        profile=default_profile(),
+        # Off-record profile keeps the test hermetic: no writes to the
+        # real user data dir. (default_profile() used to be effectively
+        # off-the-record for the same reason; it is persistent now.)
+        profile=QWebEngineProfile(),
         adblock=AdBlockInterceptor(enabled=False),
         harness=None,
         control_server=None,
