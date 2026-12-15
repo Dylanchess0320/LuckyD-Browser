@@ -110,11 +110,16 @@ DEFAULTS = {
     # once at engine startup). The legacy boolean "hw_video_decode" is kept
     # in sync by migration/the Settings dialog for older builds.
     "video_decode_mode": "balanced",
-    # CDP remote debugging on loopback only. Default on: the agent's CDP
+    # CDP remote debugging on loopback only. Default OFF since 2026-12-15:
+    # an always-open CDP port is an automation tell that YouTube's pre-play
+    # attestation keys on (fresh-context + CDP testing here and on real
+    # Chromium 159 got the stream cut ~30-60s in every run; manual
+    # no-CDP sessions with a consistent identity do not). The agent's CDP
     # driver + GPU-safe screenshots need the port at engine startup (it
-    # cannot be enabled at runtime). Same trust domain as the localhost
-    # control server. Takes effect on restart.
-    "cdp_debugging": True,
+    # cannot be enabled at runtime) - flip Settings > Advanced to enable
+    # when you use the AI sidebar's page vision / tab-driving. Same trust
+    # domain as the localhost control server. Takes effect on restart.
+    "cdp_debugging": False,
     # 7.0 one-window model (Phase 2): these shipped in the UI/settings file
     # before they were registered here, so fresh SettingsStore defaults and
     # headless tests saw KeyErrors/missing toggles. Canonical values:
@@ -404,8 +409,11 @@ def cdp_debugging_endpoint(settings=None, env=None) -> str | None:
     """Effective CDP endpoint, or None when remote debugging is disabled.
 
     ``LUCKYD_CDP_DEBUG=0/1`` overrides the ``cdp_debugging`` setting.
-    Pure function so main.py can apply it before QtWebEngine starts
-    (and tests can pin it).
+    Fails CLOSED: no explicit setting or env opt-in means no CDP port -
+    an always-open automation port is a YouTube pre-play attestation
+    tell (see the cdp_debugging default note above). Pure function so
+    main.py can apply it before QtWebEngine starts (and tests can pin
+    it).
     """
     env = {} if env is None else env
     flag = str(env.get("LUCKYD_CDP_DEBUG", "") or "").lower().strip()
@@ -417,9 +425,9 @@ def cdp_debugging_endpoint(settings=None, env=None) -> str | None:
         get = getattr(settings, "get", None)
         try:
             if callable(get):
-                return CDP_DEBUG_ENDPOINT if get("cdp_debugging", True) else None
+                return CDP_DEBUG_ENDPOINT if get("cdp_debugging", False) else None
             if isinstance(settings, dict):
-                return CDP_DEBUG_ENDPOINT if settings.get("cdp_debugging", True) else None
+                return CDP_DEBUG_ENDPOINT if settings.get("cdp_debugging", False) else None
         except Exception:
             pass
-    return CDP_DEBUG_ENDPOINT
+    return None

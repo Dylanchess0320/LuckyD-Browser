@@ -1,11 +1,15 @@
-"""B2: CDP remote debugging is a real setting (default on, documented).
+"""B2: CDP remote debugging is a real setting (default OFF since 2026-12-15).
 
 The agent's CDP driver + GPU-safe screenshots need
 QTWEBENGINE_REMOTE_DEBUGGING at engine startup, and it only ever binds
-loopback (same trust domain as the control server) — so the default
-stays ON. But it is now a first-class setting with an env override and
-docs, instead of a hardcoded setdefault, and /status reports the
-effective endpoint instead of a constant.
+loopback (same trust domain as the control server). The default is now
+OFF: an always-open CDP port is an automation tell that YouTube's
+pre-play attestation keys on - fresh-context testing with the port open
+got the stream cut ~30-60s in on Qt 6.11.3 AND on real Chromium 159,
+while manual no-CDP sessions with a consistent identity do not. Flip
+Settings > Advanced (or LUCKYD_CDP_DEBUG=1) to enable when you use the
+AI sidebar's page vision / tab-driving; /status reports the effective
+endpoint instead of a constant.
 """
 
 from __future__ import annotations
@@ -28,14 +32,15 @@ from browser_core.settings import (
 
 
 class TestCdpToggle:
-    def test_default_is_on(self):
-        assert DEFAULTS["cdp_debugging"] is True
-        assert cdp_debugging_endpoint() == CDP_DEBUG_ENDPOINT
+    def test_default_is_off(self):
+        assert DEFAULTS["cdp_debugging"] is False
+        # No settings store, no env opt-in: fail closed - no port.
+        assert cdp_debugging_endpoint() is None
         assert CDP_DEBUG_ENDPOINT == "127.0.0.1:9222"
 
-    def test_setting_disables(self):
-        assert cdp_debugging_endpoint({"cdp_debugging": False}) is None
+    def test_setting_enables(self):
         assert cdp_debugging_endpoint({"cdp_debugging": True}) == CDP_DEBUG_ENDPOINT
+        assert cdp_debugging_endpoint({"cdp_debugging": False}) is None
 
     def test_env_override_wins_both_ways(self):
         assert cdp_debugging_endpoint({"cdp_debugging": True}, {"LUCKYD_CDP_DEBUG": "0"}) is None
@@ -43,11 +48,14 @@ class TestCdpToggle:
             cdp_debugging_endpoint({"cdp_debugging": False}, {"LUCKYD_CDP_DEBUG": "1"})
             == CDP_DEBUG_ENDPOINT
         )
+        # Env opt-in works even with no settings store at all.
+        assert cdp_debugging_endpoint(None, {"LUCKYD_CDP_DEBUG": "1"}) == CDP_DEBUG_ENDPOINT
 
     def test_settings_store_object(self, tmp_path):
         from browser_core.settings import SettingsStore
 
         store = SettingsStore(tmp_path / "settings.json")
-        assert cdp_debugging_endpoint(store) == CDP_DEBUG_ENDPOINT
-        store.set("cdp_debugging", False)
+        # Fresh store inherits the OFF default.
         assert cdp_debugging_endpoint(store) is None
+        store.set("cdp_debugging", True)
+        assert cdp_debugging_endpoint(store) == CDP_DEBUG_ENDPOINT

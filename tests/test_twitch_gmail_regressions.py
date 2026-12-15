@@ -181,10 +181,28 @@ def test_desktop_ua_uses_engine_major_from_str_version(monkeypatch) -> None:
         raising=False,
     )
     assert mod.chromium_version() == "140.0.7339.225"
+    # _qt_runtime_version pinned on the module under test: conftest-level
+    # PySide6 stubs make patching the real QtCore import unreliable, and
+    # the contract under test is the UA shape given known versions.
+    monkeypatch.setattr(mod, "_qt_runtime_version", lambda: "6.11.3", raising=False)
     assert mod.desktop_ua() == (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+        "(KHTML, like Gecko) QtWebEngine/6.11.3 Chrome/140.0.0.0 Safari/537.36"
     )
+
+
+def test_spoofed_chrome_ua_escape_hatch_has_no_token(monkeypatch) -> None:
+    """The spoof_chrome_ua escape hatch keeps the pre-2026-12 identity."""
+    mod = _load_profile()
+    monkeypatch.setattr(
+        sys.modules["PySide6.QtWebEngineCore"],
+        "qWebEngineChromiumVersion",
+        lambda: "140.0.7339.225",
+        raising=False,
+    )
+    ua = mod._spoofed_chrome_ua()
+    assert "QtWebEngine" not in ua
+    assert "Chrome/140.0.0.0" in ua
 
 
 def test_desktop_ua_falls_back_when_version_query_raises(monkeypatch) -> None:
@@ -221,8 +239,10 @@ def test_fallback_ua_tracks_shipped_engine_major() -> None:
 
     If the bundled Chromium major moves, this pin fails on purpose: the
     fallback must be bumped with it, or a query failure would silently
-    re-create the stale-UA mismatch fixed on 2026-10-23.
+    re-create the stale-UA mismatch fixed on 2026-10-23. Since 2026-12-15
+    the fallback also carries the honest QtWebEngine token - a fallback
+    without it would re-create the YouTube pre-play attestation failure.
     """
     mod = _load_profile()
     assert mod.chrome_major(mod.DESKTOP_UA) == 140
-    assert "QtWebEngine" not in mod.DESKTOP_UA
+    assert "QtWebEngine/6.11.3" in mod.DESKTOP_UA

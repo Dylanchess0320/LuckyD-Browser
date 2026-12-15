@@ -295,14 +295,19 @@ def test_non_signin_hosts_get_no_pinned_headers(tmp_path: Path) -> None:
     assert info.headers == {}
 
 
-def test_profile_ua_has_no_qtwebengine_marker() -> None:
+def test_profile_ua_is_honest_engine_identity() -> None:
     from browser_core.profile import DESKTOP_UA, desktop_ua
 
     ua = desktop_ua()
-    assert "QtWebEngine" not in ua
+    # Since 2026-12-15 the UA carries the engine's own QtWebEngine token:
+    # YouTube's pre-play attestation cuts the stream ~30-60s in when an
+    # embedded client claims to be plain desktop Chrome (the engine's
+    # client hints and JS fingerprints contradict the claim).
+    assert "QtWebEngine" in ua
     assert "Chrome/" in ua
     # Under stubbed Qt the engine-version query is unusable, so the UA is
     # the last-known-good fallback — whose major tracks the shipped
     # engine (Chromium 140 in the current build, not the stale 126).
     assert ua == DESKTOP_UA
     assert "Chrome/140" in DESKTOP_UA
+    assert "QtWebEngine/6.11.3" in DESKTOP_UA

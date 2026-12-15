@@ -32,8 +32,19 @@ from PySide6.QtWebEngineCore import QWebEngineProfile, QWebEngineSettings
 # per-request identity rewriting; fix identity here, at the profile.
 DESKTOP_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+    "(KHTML, like Gecko) QtWebEngine/6.11.3 Chrome/140.0.0.0 Safari/537.36"
 )
+
+
+def _qt_runtime_version() -> str:
+    """The runtime Qt version for the UA's QtWebEngine token ('' on failure)."""
+    try:
+        from PySide6.QtCore import qVersion
+
+        version = str(qVersion() or "")
+        return version if re.fullmatch(r"\d+\.\d+\.\d+", version) else ""
+    except Exception:
+        return ""
 
 
 def chromium_version() -> str:
@@ -56,13 +67,55 @@ def chromium_version() -> str:
 
 
 def desktop_ua() -> str:
-    """Chrome UA whose major version matches the real QtWebEngine engine.
+    """The engine's own identity: QtWebEngine token + reduced Chrome major.
 
-    Advertises ``{major}.0.0.0`` — the UA-reduced shape real Chrome has
-    sent since Chrome 110. Never raises: falls back to DESKTOP_UA when
-    the version query fails (mocked Qt in tests, old builds, headless
-    imports).
+    **Consistency rule, updated 2026-12-15:** YouTube pre-checks the
+    client identity before committing to a media stream, and a UA that
+    claims plain desktop Chrome while the engine's client hints, codec
+    support and JS fingerprints say "embedded Chromium" FAILS that
+    check - the server then stalls every googlevideo fetch ~30-60s in
+    and the player dies silently (the "YouTube stops after a couple of
+    minutes" bug). Independent confirmation: the 'red' browser hit the
+    identical enforcement with this engine family and measured 5/12
+    cutoffs with a Chrome-claiming UA vs **0/12** with the honest
+    QtWebEngine token (keshavbhatt/red#31). Qt's engine-generated client
+    hints and JS-visible data already contain the QtWebEngine token, so
+    the honest UA is the only identity that agrees across every layer.
+
+    The old plain-Chrome UA (kept via the ``spoof_chrome_ua`` setting)
+    exists to lower Google *search* CAPTCHA risk - but that risk was
+    mostly driven by the off-the-record profile bug (a cookieless
+    brand-new client on every launch, fixed in default_profile), not by
+    the token itself.
+
+    Never raises: falls back to DESKTOP_UA when version queries fail
+    (mocked Qt in tests, old builds, headless imports).
     """
+    try:
+        from browser_core.settings import SettingsStore
+
+        if bool(SettingsStore().get("spoof_chrome_ua", False)):
+            return _spoofed_chrome_ua()
+    except Exception:
+        pass  # settings are an escape hatch, never a blocker
+    qt = _qt_runtime_version()
+    full = chromium_version()
+    if full:
+        try:
+            major = int(full.split(".", 1)[0])
+        except (TypeError, ValueError):
+            major = 0
+        if major >= 100:
+            token = f"QtWebEngine/{qt} " if qt else ""
+            return (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                f"(KHTML, like Gecko) {token}Chrome/{major}.0.0.0 Safari/537.36"
+            )
+    return DESKTOP_UA
+
+
+def _spoofed_chrome_ua() -> str:
+    """The pre-2026-12 identity: claim desktop Chrome without the token."""
     full = chromium_version()
     if full:
         try:
@@ -74,7 +127,7 @@ def desktop_ua() -> str:
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                 f"(KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36"
             )
-    return DESKTOP_UA
+    return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
 
 
 def chrome_major(ua: str) -> int:

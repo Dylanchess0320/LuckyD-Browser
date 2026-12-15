@@ -326,7 +326,7 @@ class SettingsDialog(QDialog):
             "GPU-safe screenshots (loopback only, same as the control server).\n"
             "OFF = no debug port; agent vision and deep control degrade."
         )
-        self.cdp_debug.setChecked(bool(settings.get("cdp_debugging", True)))
+        self.cdp_debug.setChecked(bool(settings.get("cdp_debugging", False)))
         gform.addRow(self.cdp_debug)
 
         tabs.addTab(_scrollable(general), "General")
