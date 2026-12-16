@@ -139,6 +139,21 @@ class TestParse:
         assert rule.type_matches(RT_IMAGE)
         assert not rule.type_matches(RT_SCRIPT)
 
+    def test_match_case_only_rule_kept(self):
+        # $match-case is an enforceable modifier (like $third-party /
+        # $domain=), not a type restriction — a rule carrying only it
+        # must not be dropped as "unsupported only".
+        rule = parse_line("||ads.example.com^$match-case")
+        assert rule is not None and rule.match_case and rule.types is None
+        rule = parse_line("/AdBanner/$match-case")
+        assert rule is not None and rule.match_case
+
+    def test_match_case_only_rule_matches_case_sensitively(self):
+        fs = FilterSet()
+        fs.parse_text("/AdBanner/$match-case\n")
+        assert fs.match("https://x.com/AdBanner/a.js", "x.com", RT_SCRIPT, "") is not None
+        assert fs.match("https://x.com/adbanner/a.js", "x.com", RT_SCRIPT, "") is None
+
     def test_unknown_option_drops_rule(self):
         # A rule we can't fully understand must never half-fire.
         assert parse_line("||ads.example.com^$weirdfutureopt") is None

@@ -314,6 +314,7 @@ def _parse_options(rule_text: str) -> dict[str, object] | None:
             unsupported_only = False
         elif name == "match-case":
             match_case = True
+            unsupported_only = False
         elif name.startswith("domain="):
             raw = opt.split("=", 1)[1]
             for part in raw.split("|"):
