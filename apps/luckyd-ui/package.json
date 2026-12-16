@@ -65,7 +65,9 @@
       }
     ],
     "win": {
-      "target": ["nsis"],
+      "target": [
+        "nsis"
+      ],
       "icon": "../../browser/assets/professional_icon.ico",
       "artifactName": "LuckyD-Setup-${version}.${ext}"
     },
@@ -85,12 +87,22 @@
       "icon": "../../browser/assets/professional_icon.ico"
     },
     "linux": {
-      "target": ["AppImage", "deb"],
+      "target": [
+        "AppImage",
+        "deb"
+      ],
       "category": "Utility"
     }
   },
   "overrides": {
-    "postcss-selector-parser": "^7.1.6"
+    "postcss-selector-parser": "^7.1.6",
+    "tar": "8.0.2",
+    "semver@7": "7.8.6",
+    "minimatch@9": "11.0.13",
+    "minimatch@10": "11.0.13",
+    "glob@7": "14.0.6",
+    "@electron/asar": "4.3.4",
+    "minimatch@11": "11.0.13"
   },
   "allowScripts": {
     "electron@41.10.7": true,
