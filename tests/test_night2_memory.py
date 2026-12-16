@@ -191,6 +191,20 @@ class TestMemoryGraph:
         assert any(e.target == b.id and e.kind == EdgeKind.RELATESTO for e in edges)
         assert g2.graph_version == 2
 
+    def test_save_load_roundtrip_preserves_inactive(self, tmp_path, graph):
+        from memory.graph import MemoryGraph
+
+        # Regression: to_dict() dropped active=False (False == 0 hits the
+        # falsy-value skip), so a deactivated memory resurrected as
+        # active=True on load and matched search_text() again.
+        e = graph.add_memory_raw("hidden fact")
+        graph.update_memory(e.id, active=False)
+        p = tmp_path / "g.json"
+        graph.save(p)
+        g2 = MemoryGraph.load(p)
+        assert g2.memories[e.id].active is False
+        assert g2.search_text("hidden", limit=5) == []
+
     def test_load_corrupt_file(self, tmp_path):
         from memory.graph import MemoryGraph
 
