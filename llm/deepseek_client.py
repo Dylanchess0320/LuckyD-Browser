@@ -103,7 +103,15 @@ class DeepSeekClient(LLMClient):
                     self.cost_tracker.add_usage(chunk["usage"], self.config.model)
                     result.usage = chunk["usage"]
 
-                choice = chunk.get("choices", [{}])[0]
+                # include_usage's final chunk carries usage with an EMPTY
+                # choices array (OpenAI/DeepSeek spec; we always request it
+                # above) — indexing [0] would lose the whole streamed reply
+                # to an IndexError. core/llm_client._read_stream already
+                # guards this; mirror it.
+                choices = chunk.get("choices") or []
+                if not choices:
+                    continue
+                choice = choices[0]
                 delta = choice.get("delta", {})
 
                 # Thinking content (DeepSeek-specific)
