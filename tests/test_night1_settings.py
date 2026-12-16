@@ -287,6 +287,32 @@ def test_storage_history(tmp_path: Path) -> None:
     assert s.recent() == []
 
 
+def test_storage_search_history_escapes_like_wildcards(tmp_path: Path) -> None:
+    """The query is user data, not a LIKE pattern.
+
+    A search for ``50%`` used to match ``50<anything>`` and ``c_ts``
+    matched ``cats`` — the wildcards silently widened every underscore or
+    percent in a real query (URLs are full of both).
+    """
+    s = Storage(tmp_path / "b.db")
+    s.add_visit("https://example.com/pricing-50x-off", "Pricing 50x off")
+    s.add_visit("https://example.com/literal-50%_off", "Literal 50%_off")
+    s.add_visit("https://example.com/cats", "Cats")
+
+    # % matches only itself now, not "50x" / "50<anything>".
+    urls = [u for u, _, _ in s.search_history("50%")]
+    assert urls == ["https://example.com/literal-50%_off"]
+    # _ matches only itself now, not "a" in "cats".
+    urls = [u for u, _, _ in s.search_history("c_ts")]
+    assert urls == []
+    # The literal string with both metacharacters still finds its row…
+    urls = [u for u, _, _ in s.search_history("50%_off")]
+    assert urls == ["https://example.com/literal-50%_off"]
+    # …and ordinary substring search is unchanged.
+    assert [u for u, _, _ in s.search_history("Cats")] == ["https://example.com/cats"]
+    assert not s.search_history("zzz-no-match")
+
+
 def test_storage_bookmarks(tmp_path: Path) -> None:
     s = Storage(tmp_path / "b.db")
     assert not s.is_bookmarked("https://a.com")

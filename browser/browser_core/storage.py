@@ -115,10 +115,20 @@ class Storage:
         return cur.fetchall()
 
     def search_history(self, query: str, limit: int = 500) -> list[tuple[str, str, float]]:
-        like = f"%{query}%"
+        """Find visits whose URL or title contains ``query`` (literal text).
+
+        The query is USER DATA, not a pattern: ``%`` and ``_`` must match
+        themselves. Unescaped, a search for ``50%`` or ``best_games``
+        turns into SQL wildcards and silently returns unrelated rows
+        (``50<anything>``, ``best?games``), so the metacharacters are
+        escaped with an explicit ESCAPE clause.
+        """
+        esc = str(query or "").replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        like = f"%{esc}%"
         cur = self._conn.execute(
             "SELECT url, title, visit_time FROM history "
-            "WHERE url LIKE ? OR title LIKE ? ORDER BY visit_time DESC, id DESC LIMIT ?",
+            "WHERE (url LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\') "
+            "ORDER BY visit_time DESC, id DESC LIMIT ?",
             (like, like, limit),
         )
         return cur.fetchall()
