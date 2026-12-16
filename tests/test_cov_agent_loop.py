@@ -249,6 +249,54 @@ class TestInitPaths:
         ag = _make_agent()
         assert ag.cost_tracker is ag._router.cost_tracker
 
+    @pytest.mark.asyncio
+    async def test_cost_tracker_is_single_shared_tracker(self):
+        """/cost, the goodbye summary and the session meter read
+        ``agent.cost_tracker`` (the router client's tracker) while run()
+        records usage on ``agent._cost_tracker``. They used to be two
+        disconnected objects, so every CLI cost surface showed
+        "$0 / 0 tokens" no matter what the session actually spent.
+        """
+        # Real ProviderRouter (not _make_agent's mock) so the router's
+        # client tracker is a genuine CostTracker the fix binds.
+        ag = CodingAgent(api_key=TEST_API_KEY, model="test-model", temperature=0.0)
+
+        async def _noop_extract(user_message):
+            return None
+
+        ag._extract_session_memories = _noop_extract
+        if ag._result_handler is not None:
+            ag._result_handler.backpressure._last_result_time = 0.0
+
+        # One tracker object behind both attributes from construction on.
+        assert ag.cost_tracker is ag._cost_tracker
+
+        ag.messages = _seeded_messages()
+        ag.llm_client = FakeLLMClient(
+            [{"content": "done", "_usage": {"input_tokens": 10, "output_tokens": 5}}]
+        )
+        assert await ag.run("hi", max_turns=3) == "done"
+        # /cost reads agent.cost_tracker — it must see run()'s usage.
+        assert ag.cost_tracker.total_input_tokens == 10
+        assert ag.cost_tracker.total_output_tokens == 5
+
+        # A provider switch rebuilds the router's client (fresh
+        # CostTracker); the shared binding must survive so /cost keeps
+        # the session's accumulated numbers.
+        from llm import LLMConfig
+
+        ag.switch_provider(
+            LLMConfig(
+                api_key="k2",
+                base_url="https://example.com/v1",
+                model="gpt-x",
+                provider="openai",
+            ),
+            record=False,
+        )
+        assert ag.cost_tracker is ag._cost_tracker
+        assert ag.cost_tracker.total_input_tokens == 10
+
     def test_stream_callbacks_get_set(self):
         ag = _make_agent()
         seen: list = []

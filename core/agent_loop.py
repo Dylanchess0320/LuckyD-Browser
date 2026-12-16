@@ -370,6 +370,16 @@ class CodingAgent:
             thinking=cfg.get("thinking", False),
         )
         self._router = ProviderRouter(self._provider_config)
+        # One tracker, not two: run() records usage on ``self._cost_tracker``,
+        # but /cost, the goodbye summary and the session meter read
+        # ``self.cost_tracker`` — the router's *client* tracker, which the
+        # agent loop never feeds (it talks to core.llm_client directly).
+        # Two disconnected trackers meant every CLI cost surface showed
+        # "$0 / 0 tokens" no matter how much the session actually spent.
+        # Bind the router client's tracker to the agent-level one so every
+        # surface sees the same accumulating numbers.
+        with contextlib.suppress(Exception):
+            self._router.client.cost_tracker = self._cost_tracker
 
         # New modular components
         self.llm_client = LLMClient(
@@ -805,6 +815,11 @@ class CodingAgent:
         from_model = self.model
         self._provider_config = config
         self._router.switch(config)
+        # switch() builds a fresh provider client with a fresh CostTracker;
+        # re-bind the session's shared tracker so usage already recorded
+        # (and usage still to come) stays visible to /cost & the meter.
+        with contextlib.suppress(Exception):
+            self._router.client.cost_tracker = self._cost_tracker
         self.model = config.model
         self.api_key = config.api_key
         self.base_url = config.base_url
