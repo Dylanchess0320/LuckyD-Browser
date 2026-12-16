@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -129,6 +130,76 @@ def test_handle_refuses_spawn_at_session_cap(monkeypatch) -> None:
     assert spawned == []  # the cap bites BEFORE any process is created
     assert any("terminal busy" in str(m) for m in ws.sent)
     assert ws.closed != []
+
+
+def test_handle_cap_holds_while_a_spawn_is_in_flight(monkeypatch) -> None:
+    """The session cap must hold across a concurrent _handle race.
+
+    ``_spawn_pty`` creates a whole CLI process tree and takes real time,
+    and every WebSocket connection runs ``_handle`` on its own thread.
+    The client used to be registered in ``_clients`` only AFTER the
+    spawn finished, so the cap check raced the spawn: two connections
+    arriving together each saw "room left" and BOTH spawned — the
+    process-tree pile-up this guard exists to stop. The slot must be
+    reserved atomically with the cap check.
+    """
+    monkeypatch.setenv("LUCKYD_TERMINAL_MAX_SESSIONS", "1")
+    srv = TerminalServer(token="tok")
+
+    spawned: list[int] = []
+    spawn_entered = threading.Event()
+    release = threading.Event()
+
+    class _PTY:
+        def isalive(self):
+            return False
+
+        def read(self, blocking=False):
+            return ""
+
+        def write(self, text):
+            pass
+
+        def set_size(self, cols, rows):
+            pass
+
+        def cancel_io(self):
+            pass
+
+    def _slow_spawn(*a, **k):
+        spawned.append(1)
+        spawn_entered.set()
+        assert release.wait(timeout=10), "spawn never released"
+        return _PTY()
+
+    monkeypatch.setattr(ts, "_spawn_pty", _slow_spawn)
+
+    # Connection 1: parked mid-spawn (in the buggy code, unregistered).
+    ws1 = _FakeWS()
+    t1 = threading.Thread(target=srv._handle, args=(ws1,), daemon=True)
+    t1.start()
+    assert spawn_entered.wait(timeout=10)  # session 1 is now in flight
+
+    # Connection 2 arrives while session 1 is still spawning.
+    ws2 = _FakeWS()
+    t2 = threading.Thread(target=srv._handle, args=(ws2,), daemon=True)
+    t2.start()
+    # Deterministic resolution: the second connection is either refused
+    # (busy message + close) or — with the check/spawn race — enters
+    # spawn as well. Both outcomes are observable before release.
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if ws2.closed or len(spawned) >= 2:
+            break
+        time.sleep(0.01)
+    release.set()
+    t1.join(timeout=10)
+    t2.join(timeout=10)
+    assert not t1.is_alive() and not t2.is_alive()
+
+    assert len(spawned) == 1  # the cap held: exactly ONE process tree
+    assert any("terminal busy" in str(m) for m in ws2.sent)
+    assert ws2.closed != []
 
 
 def test_handle_under_cap_spawns_normally(monkeypatch) -> None:
