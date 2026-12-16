@@ -124,6 +124,41 @@ class TestSessionStore:
         assert loaded is not None
         assert loaded["conversation_id"] == "conv_20260722_120000"
 
+    def test_load_treats_id_as_literal_not_glob_pattern(self, tmp_path):
+        """load() contract: None if not found/ambiguous — never a crash,
+        never a session the user didn't name.
+
+        The prefix branch globs with the sanitized id (same rule as
+        _path()); the raw id would be interpreted as a glob pattern:
+        a trailing '*' made '**' (ValueError out of Path.glob), a bracket
+        class silently matched a different session, and an empty /
+        metachar-only id globbed the whole sessions directory.
+        """
+        from core.session_store import SessionStore
+
+        store = SessionStore(sessions_dir=tmp_path)
+        store.save("conv_alpha", [{"role": "user", "content": "alpha"}])
+        store.save("conv_beta", [{"role": "user", "content": "beta"}])
+
+        # Trailing '*' used to raise ValueError (pattern 'conv_al**.json');
+        # now it de-metacharifies to the literal prefix 'conv_al'.
+        loaded = store.load("conv_al*")
+        assert loaded is not None
+        assert loaded["conversation_id"] == "conv_alpha"
+
+        # A bracket class must not silently match a session never named
+        # ('conv_[ax]lpha' sanitizes to 'conv_axlpha' — no such id).
+        assert store.load("conv_[ax]lpha") is None
+
+        # Empty / metachar-only ids must not glob the whole directory.
+        assert store.load("") is None
+        assert store.load("*") is None
+
+        # Documented behavior preserved: unique plain prefix still resolves.
+        loaded = store.load("conv_bet")
+        assert loaded is not None
+        assert loaded["conversation_id"] == "conv_beta"
+
     def test_list_sessions(self, tmp_path):
         from core.session_store import SessionStore
 
