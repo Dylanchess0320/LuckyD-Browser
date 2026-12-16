@@ -21,10 +21,22 @@ def _parse_ipv4_part(part: str) -> int:
     Raises ValueError for anything Chromium would reject as a component
     ("" or "0x" with no digits, "08" — 8 is not an octal digit, "abc").
     """
+    # Digit checks first: bare int() also accepts "-1", "+1" and "1_0",
+    # none of which Chromium parses as IPv4. A signed part reached
+    # IPAddress(-1) and raised out of the navigation slot; signed/
+    # underscored spellings were exempted from HTTPS-Only as loopback/
+    # private aliases Chromium itself would treat as hostnames.
     if part[:2].lower() == "0x":
-        return int(part[2:], 16)
+        digits = part[2:]
+        if not digits or any(c not in "0123456789abcdefABCDEF" for c in digits):
+            raise ValueError(part)
+        return int(digits, 16)
     if len(part) > 1 and part[0] == "0":
+        if any(c not in "01234567" for c in part):
+            raise ValueError(part)
         return int(part, 8)
+    if not part or any(not "0" <= c <= "9" for c in part):
+        raise ValueError(part)
     return int(part, 10)
 
 
