@@ -199,13 +199,31 @@ def lookup_permission(tool_name: str) -> ToolPermissionLevel | None:
 
 
 def canonical_tool_name(tool_name: str) -> str:
-    """Canonical PascalCase table key for ``tool_name`` (input if unlisted)."""
+    """Canonical PascalCase name for ``tool_name`` (input if unresolvable).
+
+    Resolution order: exact approval-table key, then case-insensitive
+    table match, then the registry — which also resolves registered
+    aliases ("push" -> GitPush, "Shell" -> Bash, "Eval" -> BrowserEvaluate).
+    The model may emit any casing or alias the registry accepts, and the
+    approval verdict must be identical to the canonical tool's: an alias
+    must never dodge the REQUIRES_APPROVAL classification by falling
+    through to the NORMAL default and the default-allow "system" scope.
+    """
     if tool_name in _TOOL_PERMISSIONS:
         return tool_name
     lowered = (tool_name or "").lower()
     for name in _TOOL_PERMISSIONS:
         if name.lower() == lowered:
             return name
+    try:
+        from tools.registry import registry
+
+        tool = registry.get(tool_name)
+        canonical = str(getattr(tool, "name", "") or "")
+        if canonical:
+            return canonical
+    except Exception:
+        pass
     return tool_name
 
 
@@ -385,13 +403,17 @@ class ApprovalHook(AgentPlugin):
         silent skips. This is also what non-interactive callers (e.g. the HQ
         web server's schedule routes) use to gate mutating actions.
         """
+        # Resolve to the canonical tool name FIRST: a registered alias
+        # ("push" for GitPush) must get the canonical tool's level, scope,
+        # and verdict — not fall through to NORMAL + the default-allow
+        # "system" scope.
+        tool_name = canonical_tool_name(tool_name)
         level = self.get_permission(tool_name)
         clean_args = {k: v for k, v in tool_args.items() if not k.startswith("_")}
         scope = scope_of(tool_name)
-        # Canonical table casing: lookups (config tool_policies, ...) key on
-        # the PascalCase name even when the model emitted "bash".
-        canonical = canonical_tool_name(tool_name)
-
+        # ``tool_name`` is now the canonical PascalCase name, so config
+        # lookups (tool_policies, ...) key on it directly even when the
+        # model emitted "bash" or an alias.
         if level == ToolPermissionLevel.BLOCKED:
             self._audit_decision(tool_name, clean_args, "blocked", "Tool is blocked")
             return "denied", f"Tool '{tool_name}' is blocked for security reasons."
@@ -465,9 +487,9 @@ class ApprovalHook(AgentPlugin):
         # NORMAL: check policy
         if ctx.config:
             policies = ctx.config.get("tool_policies", {})
-            # Match the name as given, then the canonical table casing, so
-            # "bash" still finds a {"Bash": {...}} user policy.
-            tp = policies.get(tool_name, policies.get(canonical, policies.get("*", {})))
+            # Match the canonical name: the model may have emitted "bash"
+            # or an alias; both resolve to the PascalCase table key above.
+            tp = policies.get(tool_name, policies.get("*", {}))
             if tp.get("auto_approve", False):
                 reason = "auto-approved by tool policy"
                 self._audit_decision(tool_name, clean_args, "auto", reason)
@@ -479,6 +501,10 @@ class ApprovalHook(AgentPlugin):
         return "needs_approval", f"Tool '{tool_name}' requires approval."
 
     def before_tool(self, tool_name: str, tool_args: dict, ctx: HookContext) -> dict | None:
+        # Canonicalize before anything else so an alias ("push", "Shell",
+        # ...) gets the canonical tool's verdict, approval request, and
+        # remember-memory — and the audit receipt names the real tool.
+        tool_name = canonical_tool_name(tool_name)
         decision, reason = self.evaluate_policy(tool_name, tool_args, ctx)
         if decision == "approved":
             return None
