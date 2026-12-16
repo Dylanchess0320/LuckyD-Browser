@@ -150,7 +150,7 @@ class TestWrite:
         assert r.metadata["size"] == 5
         assert f.read_text() == "hello"
         assert fake_checkpoint[0][0] == str(f.resolve())
-        assert fake_checkpoint[0][1] == ""  # no old content
+        assert fake_checkpoint[0][1] is None  # file absent before creation — undo removes it
 
         r = await _tool("Write").execute(file_path=str(f), content="hello2")
         assert "Updated" in r.text

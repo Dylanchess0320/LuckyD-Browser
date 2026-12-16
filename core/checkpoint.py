@@ -42,11 +42,15 @@ class CheckpointManager:
         content_after: str | None = None,
         tool_call_id: str = "",
     ) -> FileCheckpoint:
-        """Record a file change checkpoint."""
+        """Record a file change checkpoint.
+
+        ``content_before=None`` records "the file did not exist before
+        the change"; undo then removes the file instead of writing "".
+        """
         cp_id = f"cp_{len(self.checkpoints)}_{datetime.now(timezone.utc).strftime('%H%M%S')}"
         checkpoint = FileCheckpoint(
             file_path=str(Path(file_path).expanduser().resolve()),
-            content_before=content_before or "",
+            content_before=content_before,
             content_after=content_after,
             checkpoint_id=cp_id,
             tool_call_id=tool_call_id,
@@ -58,7 +62,7 @@ class CheckpointManager:
         return checkpoint
 
     def record_edit(
-        self, file_path: str, old_content: str, new_content: str, tool_call_id: str = ""
+        self, file_path: str, old_content: str | None, new_content: str, tool_call_id: str = ""
     ) -> FileCheckpoint:
         """Convenience: record an edit with both before and after."""
         return self.record_change(file_path, old_content, new_content, tool_call_id)
@@ -76,7 +80,11 @@ class CheckpointManager:
             self._current_index = len(self.checkpoints) - 1
             return None
         current = path.read_text(encoding="utf-8", errors="replace")
-        if cp.content_before is not None:
+        if cp.content_before is None:
+            # The pre-edit state was "file absent" (Write created it):
+            # restore that honestly instead of leaving an empty husk.
+            path.unlink(missing_ok=True)
+        else:
             path.write_text(cp.content_before, encoding="utf-8")
         diff = self._compute_diff(cp.file_path, cp.content_before or "", current)
         self.checkpoints.pop()
@@ -114,7 +122,7 @@ class CheckpointManager:
             return None
         return self._compute_diff(
             cp.file_path,
-            cp.content_before,
+            cp.content_before or "",
             cp.content_after or self._read_current(cp.file_path),
         )
 

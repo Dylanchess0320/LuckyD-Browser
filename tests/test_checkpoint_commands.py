@@ -191,3 +191,98 @@ async def test_agent_writes_record_and_undo_restores(tmp_path, monkeypatch):
     await main.handle_command(SimpleNamespace(), "/undo")
     assert target.read_text(encoding="utf-8") == "first draft"
     assert "Undid changes to" in _last(fake, "success")
+
+
+async def test_undo_of_file_creation_removes_the_file(tmp_path, monkeypatch):
+    """A Write that CREATED a file records "file absent" as the pre-state
+    (old_content=None, not ""). /undo must restore that pre-state — the
+    file is gone — not leave a 0-byte husk behind while claiming success.
+
+    Unit level first (manager semantics), then the real Write wiring.
+    """
+    fake = FakeUI()
+    monkeypatch.setattr(main, "ui", fake, raising=False)
+    mgr = CheckpointManager(tmp_path / "checkpoints")
+    monkeypatch.setattr(checkpoint_mod, "_checkpoint_manager", mgr)
+
+    # ── manager semantics: None means "did not exist" ──────────────────
+    target = tmp_path / "made.txt"
+    target.write_text("created by the agent", encoding="utf-8")
+    cp = mgr.record_edit(str(target), None, "created by the agent")
+    assert mgr.get_diff(cp.checkpoint_id) is not None  # content_before=None must not crash
+
+    diff = mgr.undo_last()
+    assert diff is not None and diff.file_path == str(target)
+    assert not target.exists(), "undo of a creation must restore 'file absent'"
+
+    # ── end-to-end: a REAL agent Write records the same way ─────────────
+    import tools.file_tools  # noqa: F401  (registers Write)
+    import tools.plan_tools as plans
+
+    plans._awaiting_approval = False
+    plans._plan_mode = False
+    created = tmp_path / "brand_new.txt"
+
+    class ScriptedLLM:
+        def __init__(self, script):
+            self._script = list(script)
+            self.model = "fake-model"
+
+        async def chat_stream(self, *args, **kwargs):
+            if not self._script:
+                return {"content": "done"}
+            return self._script.pop(0)
+
+    def tc(name: str, args: dict) -> dict:
+        return {
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": "c1",
+                    "type": "function",
+                    "function": {"name": name, "arguments": json.dumps(args)},
+                }
+            ],
+        }
+
+    with patch("llm.ProviderRouter"):
+        from core.agent_loop import CodingAgent
+
+        ag = CodingAgent(api_key="test-key-not-a-secret", model="test-model")
+
+    async def _noop(u):
+        return None
+
+    async def _noop2(q):
+        return False
+
+    ag._extract_session_memories = _noop
+    ag._refresh_memory_context = _noop2
+    ag.permission_mode = "bypassPermissions"
+    ag.llm_client = ScriptedLLM(
+        [tc("Write", {"file_path": str(created), "content": "fresh file"}), {"content": "done"}]
+    )
+    await ag.run("create one file", max_turns=2)
+    assert created.read_text(encoding="utf-8") == "fresh file"
+    assert mgr.checkpoints, "the Write must have recorded a checkpoint"
+
+    await main.handle_command(SimpleNamespace(), "/undo")
+    assert not created.exists(), "/undo must remove the file the agent created"
+    assert "Undid changes to" in _last(fake, "success")
+
+
+async def test_undo_of_write_over_existing_empty_file_keeps_it(tmp_path):
+    """The None/'' distinction must survive: a file that existed but was
+    EMPTY before the Write is restored as an existing empty file — undo
+    must not delete it (it was there before the agent ran)."""
+    mgr = CheckpointManager(tmp_path / "checkpoints")
+
+    target = tmp_path / "was_empty.txt"
+    target.write_text("", encoding="utf-8")  # existed, empty
+    target.write_text("now filled", encoding="utf-8")
+    mgr.record_edit(str(target), "", "now filled")
+
+    diff = mgr.undo_last()
+    assert diff is not None
+    assert target.exists(), "the file existed before the edit — undo keeps it"
+    assert target.read_text(encoding="utf-8") == ""

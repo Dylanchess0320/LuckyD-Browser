@@ -139,7 +139,9 @@ class WriteTool(ToolBase):
                 from core.checkpoint import get_checkpoint_manager
 
                 cm = get_checkpoint_manager()
-                cm.record_edit(str(path), old_content or "", content)
+                # Record checkpoint (old_content=None when the file is new —
+                # undo then restores "file absent", not an empty file)
+                cm.record_edit(str(path), old_content, content)
             except Exception:
                 pass
             verb = "Updated" if existed else "Created"

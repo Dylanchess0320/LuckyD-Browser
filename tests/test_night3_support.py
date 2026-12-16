@@ -123,7 +123,9 @@ def test_persist_prunes_beyond_50(mgr, tmp_path):
 def test_record_change_none_before(mgr, tmp_path):
     f = _write(tmp_path / "a.txt", "v1")
     cp = mgr.record_change(f, None, "v1")
-    assert cp.content_before == ""
+    # None is preserved: it means "file did not exist before the change"
+    # (undo restores absence instead of writing an empty file).
+    assert cp.content_before is None
     d = mgr.get_diff(cp.checkpoint_id)
     assert d is not None and d.additions == 1
 
