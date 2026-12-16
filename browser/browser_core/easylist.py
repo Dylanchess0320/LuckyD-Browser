@@ -138,7 +138,10 @@ class _Rule:
         else:
             rx = self._regex_body(text)
         if text.endswith("|"):
-            rx = rx[:-1] + "$"
+            # _regex_body escaped the trailing pipe as "\|" (two chars):
+            # strip BOTH or the leftover backslash turns the end anchor
+            # into a literal "$" and the rule silently never matches.
+            rx = rx[:-2] + "$"
         if not self.match_case:
             self._rx = re.compile(rx, re.IGNORECASE)
         else:
