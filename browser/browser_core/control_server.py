@@ -918,7 +918,12 @@ def make_handler(
                     url_arg = str(body.get("url", "")).strip() or None
                     return self._ok(index=backend.new_tab(url_arg))
                 if path == "/tab/activate":
-                    return self._ok(index=backend.activate_tab(int(body.get("index", 0))))
+                    # Missing index = the CURRENT tab, the same convention
+                    # as /tab/close and /tab/action. The old default (0)
+                    # silently focused the FIRST tab, so an index-less
+                    # request aimed every later snapshot/act/eval call at
+                    # the wrong page.
+                    return self._ok(index=backend.activate_tab(int(body.get("index", -1))))
                 if path == "/tab/close":
                     return self._ok(closed=backend.close_tab(int(body.get("index", -1))))
                 if path == "/tab/action":
@@ -1905,10 +1910,13 @@ class QtBrowserBackend:
     def activate_tab(self, index: int) -> int:
         def _do():
             win = self._window()
-            if not 0 <= index < win.tabs.count():
-                raise IndexError(f"tab index {index} out of range (0..{win.tabs.count() - 1})")
-            win.tabs.setCurrentIndex(index)
-            return index
+            # A missing/negative index means "the current tab" — the same
+            # resolution close_tab() applies (route default is -1).
+            target = win.tabs.currentIndex() if index < 0 else index
+            if not 0 <= target < win.tabs.count():
+                raise IndexError(f"tab index {target} out of range (0..{win.tabs.count() - 1})")
+            win.tabs.setCurrentIndex(target)
+            return target
 
         return self._invoker.run(_do)
 

@@ -1143,6 +1143,22 @@ def test_activate_tab():
     assert win.tabs.currentIndex() == 1
 
 
+def test_activate_tab_negative_targets_current():
+    """Missing/negative index resolves to the CURRENT tab (route default -1).
+
+    /tab/close and /tab/action already resolve a missing index to the
+    current tab (pinned by test_night4_control_routes); activate_tab
+    alone raised IndexError for -1, so POST /tab/activate without an
+    index 500'd, and the old route default (0) silently focused the
+    FIRST tab — aiming every later snapshot/act/eval at the wrong page.
+    """
+    be, _app, win, _view, _page = _qt_backend()
+    win.tabs._views.append(_FakeView())
+    win.tabs.setCurrentIndex(1)  # second tab is the active one
+    assert be.activate_tab(-1) == 1
+    assert win.tabs.currentIndex() == 1
+
+
 def test_activate_tab_out_of_range():
     be, *_ = _qt_backend()
     with pytest.raises(IndexError, match=r"tab index 5 out of range"):
