@@ -173,6 +173,13 @@ _TOOL_PERMISSIONS: dict[str, ToolPermissionLevel] = {
     "DesktopScreenshot": ToolPermissionLevel.REQUIRES_APPROVAL,
     "TaskCreate": ToolPermissionLevel.REQUIRES_APPROVAL,
     "TaskStop": ToolPermissionLevel.REQUIRES_APPROVAL,
+    # Jules cloud delegation: creates a session that codes the user's
+    # GitHub repo and opens a PR itself (AUTO_CREATE_PR default), spending
+    # the daily quota. The tool object already declares REQUIRES_APPROVAL
+    # (tools/jules_delegate.py), but the table is the gate's source of
+    # truth and this entry was missing: unlisted -> NORMAL -> "system"
+    # scope (default allow) -> auto-approved with no prompt.
+    "jules_dispatch": ToolPermissionLevel.REQUIRES_APPROVAL,
 }
 
 #: Public view of tool -> permission-level mapping (used by tests and UI).
