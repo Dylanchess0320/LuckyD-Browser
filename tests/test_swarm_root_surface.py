@@ -83,6 +83,26 @@ class TestMcpRegistrationAsync:
 # ── 2. OpenAI/DeepSeek streaming must merge tool_call deltas by index ───
 
 
+def _openai_usage_stream_lines():
+    """Content stream ending with the include_usage final chunk.
+
+    With ``stream_options: {"include_usage": true}`` (both clients always
+    send it), the OpenAI/DeepSeek spec delivers the token usage in a last
+    chunk whose ``choices`` array is EMPTY — that chunk must not crash the
+    stream parser.
+    """
+
+    def sse(obj):
+        return "data: " + json.dumps(obj)
+
+    return [
+        sse({"choices": [{"delta": {"role": "assistant", "content": "he"}}]}),
+        sse({"choices": [{"delta": {"content": "llo"}, "finish_reason": "stop"}]}),
+        sse({"choices": [], "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5}}),
+        "data: [DONE]",
+    ]
+
+
 def _openai_tool_call_stream_lines():
     def sse(obj):
         return "data: " + json.dumps(obj)
@@ -164,6 +184,37 @@ class TestStreamingToolCalls:
         assert calls[0]["function"]["name"] == "Re"
         assert calls[0]["function"]["arguments"] == "{'k': 1}"
         assert calls[1]["id"] == "b"
+
+    async def test_openai_stream_usage_chunk_with_empty_choices(self, monkeypatch):
+        """include_usage's final chunk is {"choices": [], "usage": {...}} —
+        the documented shape; it must not IndexError after the response
+        already streamed."""
+        import llm.openai_client as oc
+        from llm import LLMConfig
+        from llm.openai_client import OpenAIClient
+
+        monkeypatch.setattr(oc.httpx, "AsyncClient", lambda *a, **k: _FakeAsyncClient(_openai_usage_stream_lines()))
+        client = OpenAIClient(LLMConfig(provider="openai", api_key="k", model="gpt-x"))
+        result = await client.chat_stream([{"role": "user", "content": "hi"}])
+        assert result.content == "hello"
+        assert result.finish_reason == "stop"
+        assert result.usage["prompt_tokens"] == 3
+        assert client.cost_tracker.total_input_tokens == 3
+
+    async def test_deepseek_stream_usage_chunk_with_empty_choices(self, monkeypatch):
+        """Same spec chunk against the DeepSeek client (it also always
+        requests include_usage)."""
+        import llm.deepseek_client as dc
+        from llm import LLMConfig
+        from llm.deepseek_client import DeepSeekClient
+
+        monkeypatch.setattr(dc.httpx, "AsyncClient", lambda *a, **k: _FakeAsyncClient(_openai_usage_stream_lines()))
+        client = DeepSeekClient(LLMConfig(provider="deepseek", api_key="k", model="deepseek-chat"))
+        result = await client.chat_stream([{"role": "user", "content": "hi"}])
+        assert result.content == "hello"
+        assert result.finish_reason == "stop"
+        assert result.usage["prompt_tokens"] == 3
+        assert client.cost_tracker.total_input_tokens == 3
 
     async def test_openai_stream_tool_calls_merged(self, monkeypatch):
         import llm.openai_client as oc
