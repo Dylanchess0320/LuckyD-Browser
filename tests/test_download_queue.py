@@ -70,7 +70,14 @@ def _download(did=7, url="https://example.com/file.zip", name="file.zip"):
     dl = MagicMock()
     dl.id.return_value = did
     dl.suggestedFileName.return_value = name
-    dl.downloadFileName.return_value = name
+    # Qt contract: downloadFileName() returns the last value handed to
+    # setDownloadFileName() — echo it so uniquified names flow into
+    # _paths exactly like the real engine.
+    dl.downloadFileName.side_effect = (
+        lambda: dl.setDownloadFileName.call_args.args[0]
+        if dl.setDownloadFileName.call_args
+        else name
+    )
     dl.url.return_value.toString.return_value = url
     dl.interruptReasonString.return_value = "network failed"
     return dl
@@ -119,6 +126,42 @@ class TestPersistedQueue:
         dock._clear_completed()
         rows = store.download_history()
         assert [row[:2] for row in rows] == [("https://example.com/normal.zip", "normal.zip")]
+
+
+class TestConcurrentSameName:
+    """Two live downloads with one suggested name must not share a file.
+
+    Qt WebEngine writes the app-set downloadFileName as-is (no
+    uniquification): the dock used to hand every download its suggested
+    name verbatim, so a second same-named download raced the first for
+    the same file on disk — interleaved writes corrupted the first
+    download (or the second open failed outright on Windows' exclusive
+    file lock).
+    """
+
+    def test_second_same_named_download_gets_suffixed_name(self, tmp_path):
+        dock = _dock(tmp_path)
+        dock.handle_download(_download(did=7, name="file.zip"))
+        dock.handle_download(_download(did=8, name="file.zip"))
+        assert dock._downloads[7].setDownloadFileName.call_args.args[0] == "file.zip"
+        assert dock._downloads[8].setDownloadFileName.call_args.args[0] == "file (1).zip"
+        assert dock._paths[8] != dock._paths[7]  # two files on disk, not one
+
+    def test_third_same_name_and_chain_end(self, tmp_path):
+        dock = _dock(tmp_path)
+        for did, name in ((7, "file.zip"), (8, "file.zip"), (9, "file.zip")):
+            dock.handle_download(_download(did=did, name=name))
+        assert dock._downloads[9].setDownloadFileName.call_args.args[0] == "file (2).zip"
+
+    def test_extensionless_and_unique_names_pass_through(self, tmp_path):
+        dock = _dock(tmp_path)
+        dock.handle_download(_download(did=7, name="archive.tar.gz"))
+        dock.handle_download(_download(did=8, name="archive.tar.gz"))
+        dock.handle_download(_download(did=9, name="notes"))
+        # Only the stem is suffixed — the extension survives.
+        assert dock._downloads[8].setDownloadFileName.call_args.args[0] == "archive.tar (1).gz"
+        # A genuinely different name is never rewritten.
+        assert dock._downloads[9].setDownloadFileName.call_args.args[0] == "notes"
 
 
 class TestHistoryOrdering:
