@@ -300,3 +300,78 @@ def test_is_workspace_url():
     assert is_workspace_url("https://example.com/") is True
     assert is_workspace_url("file:///tmp/x.html") is True
     assert is_workspace_url("about:blank") is False
+
+
+# ── concurrent saves (second window/process on the same file) ────────
+
+
+def test_save_stages_through_a_unique_per_save_file(tmp_path, monkeypatch):
+    """Two saves must not share one staging file (settings/session pattern).
+
+    A fixed ``workspaces.tmp`` let a second store's save clobber the
+    first one's staged bytes mid-flight. The staging name must be unique
+    per save, like SettingsStore.save/SessionStore.save already do.
+    """
+    import secrets as _secrets
+
+    calls = {"n": 0}
+
+    def _fake_hex(n: int) -> str:
+        calls["n"] += 1
+        return f"{calls['n']:08x}"
+
+    monkeypatch.setattr(_secrets, "token_hex", _fake_hex)
+    seen: list[str] = []
+    real_write = Path.write_text
+
+    def _rec(self, data, **kwargs):
+        if self.suffix == ".tmp":
+            seen.append(self.name)
+        return real_write(self, data, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", _rec)
+    path = tmp_path / "ws.json"
+    a = WorkspaceStore(path)
+    b = WorkspaceStore(path)
+    a.create("A", [])
+    b.create("B", [])
+    assert len(seen) == 2
+    assert seen[0] != seen[1], "both saves staged through the same tmp file"
+
+
+def test_interleaved_save_never_drops_the_first_writer(tmp_path, monkeypatch):
+    """A save that lands between staging and replace must not be lost.
+
+    Forced interleave (no timing): A stages its payload; B's whole save
+    runs before A's atomic replace. With a shared staging file, B's
+    staging overwrote A's bytes and A's replace then failed — the
+    mutation was silently dropped from disk (callers ignore save()'s
+    result). With unique staging names both saves land atomically.
+    """
+    path = tmp_path / "ws.json"
+    a = WorkspaceStore(path)
+    b = WorkspaceStore(path)
+    item = a.create("A", [{"url": "https://a.example/"}])
+    b.create("B", [{"url": "https://b.example/"}])
+    a.rename(item["id"], "Renamed")
+
+    fired = []
+    real_replace = Path.replace
+
+    def _interleaved(self, target):
+        if self.suffix == ".tmp" and self.parent == path.parent and not fired:
+            fired.append(self.name)
+            b.save()  # the concurrent writer's full save, mid-A-replace
+        return real_replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", _interleaved)
+    assert a.rename(item["id"], "Renamed Again") is True
+    monkeypatch.undo()
+    # The final atomic replace is last-writer-wins (by design, like
+    # SettingsStore): the winner is the store whose own save ran last,
+    # and its payload must be complete on disk — never silently dropped
+    # by a concurrent clobber of a shared staging file.
+    reloaded = WorkspaceStore(path)
+    assert reloaded.get(item["id"]) is not None
+    assert reloaded.get(item["id"])["name"] == "Renamed Again"
+    assert reloaded.list()  # file parses; nothing torn

@@ -117,7 +117,15 @@ class WorkspaceStore:
         }
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self._path.with_suffix(".tmp")
+            # Unique tmp name per save: a second window/process saving at
+            # the same moment must not clobber this staging file (the final
+            # replace is last-writer-wins; a torn shared tmp is corruption
+            # whose failed save silently drops the mutation — callers of
+            # create/rename/delete ignore save()'s result). Same pattern
+            # as SettingsStore.save/SessionStore.save.
+            tmp = self._path.with_name(
+                f"{self._path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
+            )
             tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
             tmp.replace(self._path)
         except Exception:
