@@ -104,14 +104,22 @@ class NotesStore:
 
     def list(self, query: str = "", limit: int = 500) -> list[dict]:
         """Notes newest-first; ``query`` filters title OR body (case-
-        insensitive for ASCII, SQLite LIKE semantics)."""
+        insensitive for ASCII).
+
+        The query is USER DATA, not a pattern: ``%`` and ``_`` must match
+        themselves (same contract as Storage.search_history). Unescaped,
+        a search for ``snake_case`` turns ``_`` into a wildcard that
+        matches ``snakeXcase``; stripping the metacharacters instead
+        degraded ``50%`` to a bare ``50`` that matched ``150 miles``.
+        """
         query = str(query or "").strip()
         with _connect(self._path) as conn:
             if query:
-                like = f"%{query.replace('%', '').strip()}%"
+                esc = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                like = f"%{esc}%"
                 rows = conn.execute(
                     "SELECT id, title, body, created, updated FROM notes "
-                    "WHERE title LIKE ? OR body LIKE ? "
+                    "WHERE title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\' "
                     "ORDER BY updated DESC LIMIT ?",
                     (like, like, int(limit)),
                 ).fetchall()

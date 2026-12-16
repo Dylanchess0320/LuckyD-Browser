@@ -96,6 +96,21 @@ def test_search_drops_like_wildcards(store: NotesStore):
     assert len(store.list("50%")) == 1  # % in the query can't break the LIKE
 
 
+def test_search_like_metacharacters_match_themselves(store: NotesStore):
+    """``%`` and ``_`` are user data, not wildcards (same contract as
+    Storage.search_history). ``_`` used to match any character and ``%``
+    used to be stripped, so searches returned unrelated notes."""
+    store.add("snake_case", "refactor notes")
+    store.add("no underscore", "snakeXcase must not match an underscore query")
+    store.add("pct note", "50% off")
+    store.add("unrelated", "I ran 150 miles today")
+    assert [n["title"] for n in store.list("snake_case")] == ["snake_case"]
+    assert [n["title"] for n in store.list("50%")] == ["pct note"]
+    # A literal backslash in the query must not eat the following escape.
+    store.add("path note", r"C:\Users\dylan")
+    assert [n["title"] for n in store.list(r"C:\Users")] == ["path note"]
+
+
 def test_preview_is_flattened_and_bounded(store: NotesStore):
     body = "word " * 500
     store.add("long", body)
