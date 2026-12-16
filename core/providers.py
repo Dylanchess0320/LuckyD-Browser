@@ -492,6 +492,53 @@ def _mirror_provider_usable(provider: str) -> bool:
     )
 
 
+def _explicit_custom_provider(provider_id: str):
+    """Stored custom provider for an explicit non-builtin id, else None.
+
+    11.3: ``custom-provider use <id>`` and ``lucky-code model <custom-id>
+    <model>`` persist ``CODING_AGENT_PROVIDER=<custom id>``, but
+    resolution only honored builtin ids — an explicit custom id silently
+    fell through to the browser mirror / free detection and the session
+    ran on a completely different provider+model than requested. Builtin
+    ids never consult the custom store, so a stored entry can never
+    shadow a builtin provider.
+    """
+    pid = (provider_id or "").strip().lower()
+    if not pid or pid in VALID_PROVIDERS:
+        return None
+    try:
+        from core.custom_providers import get_provider
+
+        return get_provider(pid)
+    except Exception:
+        return None
+
+
+def _custom_provider_config(entry) -> dict[str, object]:
+    """Provider config dict for one stored custom provider entry.
+
+    Model selection mirrors the persisted contract (``custom-provider
+    use`` and ``_persist_model_selection`` write ``CODING_AGENT_MODEL``):
+    that env var wins, else the entry's first model. Same key set as the
+    builtin tail return, plus ``env_key`` so a missing-key error names
+    the entry's real key variable instead of a synthesized one.
+    """
+    api_key = os.environ.get(entry.api_key_env, "") if entry.api_key_env else ""
+    model = (os.environ.get("CODING_AGENT_MODEL", "") or "").strip() or (
+        entry.models[0] if entry.models else ""
+    )
+    thinking = os.environ.get("CODING_AGENT_THINKING", "").lower() in ("1", "true", "yes")
+    return {
+        "api_key": api_key,
+        "base_url": entry.base_url,
+        "model": model,
+        "raw_model": model,
+        "provider": entry.id,
+        "thinking": thinking,
+        "env_key": entry.api_key_env,
+    }
+
+
 def resolve_provider_config(provider: str | None = None) -> dict[str, object]:
     """Build a full provider config dict. Returns the standard config fields.
 
@@ -508,6 +555,11 @@ def resolve_provider_config(provider: str | None = None) -> dict[str, object]:
         if explicit in VALID_PROVIDERS:
             provider = explicit
         else:
+            # 11.3: an explicit id naming a stored custom provider wins
+            # before any mirroring/detection — the user asked for it.
+            custom = _explicit_custom_provider(explicit)
+            if custom is not None:
+                return _custom_provider_config(custom)
             # Mirror the browser AI assistant's chosen provider (and model),
             # unless it points at Cline while a 402 credit-exhausted marker is
             # active — in that case degrade gracefully to the free-first
