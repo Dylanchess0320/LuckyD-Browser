@@ -364,6 +364,40 @@ async def test_transport_reader_ignores_garbage_lines(fake_spawn):
     await t.close()
 
 
+async def test_transport_server_death_mid_request_raises_catchable_error(fake_spawn):
+    """A server dying mid-request must fail with RuntimeError, not cancel.
+
+    The reader loop used to CANCEL the pending future; wait_for() then
+    re-raised CancelledError — a BaseException that escapes every
+    `except Exception` layer (MCPToolAdapter.execute, the agent loop's
+    tool gate) and aborted the whole agent run on a dead server. The
+    in-flight call must instead surface a catchable error.
+    """
+    t = _transport(_init_script())  # no tools/call response scripted
+    await t.start()
+    task = asyncio.ensure_future(t.call_tool("ping"))
+    await asyncio.sleep(0.01)  # let the request line get written
+    assert (
+        json.loads(fake_spawn.procs[0].stdin.written[-1].decode())["method"] == "tools/call"
+    )
+    fake_spawn.procs[0].stdout.eof()  # server closes stdout: reader loop exits
+    with pytest.raises(RuntimeError, match="closed the connection"):
+        await task
+    await t.close()
+
+
+async def test_transport_close_mid_request_fails_inflight(fake_spawn):
+    """close() while a request is in flight fails it the same way (the
+    cancelled reader loop runs the same finally block)."""
+    t = _transport(_init_script())
+    await t.start()
+    task = asyncio.ensure_future(t.call_tool("ping"))
+    await asyncio.sleep(0.01)
+    await t.close()
+    with pytest.raises(RuntimeError, match="closed the connection"):
+        await task
+
+
 def test_tool_schema_defaults():
     s = MCPToolSchema(name="x")
     assert s.description == ""

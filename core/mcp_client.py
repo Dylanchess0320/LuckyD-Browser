@@ -220,9 +220,20 @@ class MCPStdioTransport:
         except Exception:
             pass
         finally:
+            # The server is gone (EOF, or close() cancelled this loop):
+            # every in-flight request must fail with a CATCHABLE error.
+            # Cancelling the futures made wait_for() re-raise
+            # CancelledError — a BaseException that sails past every
+            # `except Exception` layer (MCPToolAdapter, the agent loop's
+            # tool gate) and killed the whole agent run on a dead server.
             for future in self._pending.values():
                 if not future.done():
-                    future.cancel()
+                    future.set_exception(
+                        RuntimeError(
+                            f"MCP server '{self.config.name}' closed the connection; "
+                            "the request will not be answered"
+                        )
+                    )
             self._pending.clear()
 
     async def _request(self, method: str, params: dict | None = None) -> Any:
