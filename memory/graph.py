@@ -119,6 +119,12 @@ class MemoryEntry:
         for k, v in asdict(self).items():
             if k == "reinforcements":
                 d[k] = [r.to_dict() if isinstance(r, Reinforcement) else r for r in v]
+            elif k == "active":
+                # ``False == 0``: the falsy-drop below would silently drop
+                # a deactivated memory's flag, and from_dict() would
+                # resurrect it as active=True on the next load — letting
+                # search_text() match entries the user had turned off.
+                d[k] = bool(v)
             elif v is not None and v != [] and v != "" and v != 0 and v != 0.0:
                 d[k] = v
         return d
