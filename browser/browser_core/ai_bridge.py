@@ -637,6 +637,16 @@ def _load_env() -> dict[str, str]:
     return env
 
 
+# Rotation-name aliases: core.free_rotation / core.free_detection name
+# the Google AI Studio free tier "gemini", but this bridge registers that
+# same route as "google" (_PROVIDER_SPECS). Without the translation the
+# pairs filter dropped the Gemini entry from its rotation slot — it
+# re-entered dead last via the registration-order tail, letting the
+# rotation's LAST pick (cline-usage, the demoted legacy fallback) outrank
+# it in Auto mode. A name the bridge itself registered is never aliased.
+_ROTATION_PROVIDER_ALIASES = {"gemini": "google"}
+
+
 class AIBridge:
     def __init__(self) -> None:
         env = _load_env()
@@ -938,7 +948,9 @@ class AIBridge:
         free rotation uses (core.free_rotation.effective_free_priority —
         cached, re-probed at startup and at most daily), restricted to
         providers this bridge has registered and viable. Paid providers
-        are never in this list.
+        are never in this list. Rotation names the bridge does not
+        register are translated via _ROTATION_PROVIDER_ALIASES (e.g. the
+        rotation's "gemini" is this bridge's "google").
         """
         pairs: list[tuple[str, str]] = []
         if _effective_free_priority is not None:
@@ -954,9 +966,14 @@ class AIBridge:
             except Exception:
                 pairs = []
         order: list[str] = []
-        for provider, _model in pairs:
-            if provider not in order and self._is_viable_provider(provider):
-                order.append(provider)
+        for raw_name, _model in pairs:
+            name = (
+                raw_name
+                if raw_name in self._configs
+                else _ROTATION_PROVIDER_ALIASES.get(raw_name, raw_name)
+            )
+            if name not in order and self._is_viable_provider(name):
+                order.append(name)
         # Any other registered viable FREE provider not in the rotation
         # list (e.g. newly detected) — registration order, locals first.
         for name in self._configs:

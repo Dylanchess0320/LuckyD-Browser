@@ -199,6 +199,34 @@ def test_is_local_excludes_session_placeholder(hermetic) -> None:
     assert b2.is_local("ollama")
 
 
+def test_auto_free_order_honors_rotation_gemini_slot(
+    hermetic, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rotation names the Gemini free tier "gemini"; the bridge
+    registers the same route as "google" (_PROVIDER_SPECS).
+
+    Without the alias the pairs filter skipped the ("gemini", …) entry:
+    "google" re-entered the order dead last via the registration-order
+    tail, so Auto mode picked groq — or even cline-usage, the rotation's
+    explicitly demoted LAST pick — ahead of the user's Gemini free
+    tier, inverting the documented free-rotation priority.
+    """
+    from core.free_rotation import FREE_MODEL_PRIORITY
+
+    # Pin the rotation to its static pairs: the provider NAMES in that
+    # list are the contract under test, independent of the dev machine's
+    # live-detection cache. A fresh marker path keeps a real ~/.luckyd
+    # 402 marker from flipping Cline viability.
+    monkeypatch.setattr(ai_bridge, "_effective_free_priority", lambda: list(FREE_MODEL_PRIORITY))
+    monkeypatch.setenv("LUCKYD_CLINE_CREDIT_STATE", str(tmp_path / "state.json"))
+    b = _bridge_with({"GOOGLE_API_KEY": "k", "GROQ_API_KEY": "k2"}, session=True)
+    assert b._is_viable_provider("google")
+    assert b._is_viable_provider("cline-usage")
+    # Rotation order among the viable: gemini(→google) → groq → cline-usage LAST.
+    assert b._auto_free_order() == ["google", "groq", "cline-usage"]
+    assert b.default_provider() == "google"
+
+
 # ── vision heuristics ────────────────────────────────────────────────
 
 
