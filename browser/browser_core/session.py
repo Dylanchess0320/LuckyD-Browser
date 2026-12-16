@@ -83,6 +83,13 @@ def plan_restore(tabs: list, current: int = 0) -> tuple[list[dict], int]:
         for rec in (tabs or [])
         if isinstance(rec, dict) and is_restorable(str(rec.get("url") or ""))
     ]
+    # Same runaway-session rail as window_record() enforces on the save
+    # path: the session file can be hand-edited, recovered, or foreign
+    # (load() clamps only the WINDOW count; load_previous() validates
+    # nothing per window), so the planner itself must never hand the GUI
+    # a wall of tabs. Keep the first MAX_TABS_PER_WINDOW records —
+    # exactly what the app's own save path would have written.
+    records = records[:MAX_TABS_PER_WINDOW]
     if not records:
         return [], 0
     try:
