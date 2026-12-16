@@ -170,8 +170,14 @@ class Storage:
         return cur.fetchone() is not None
 
     def bookmarks(self) -> list[tuple[str, str, str, float]]:
+        # id breaks created ties: a bulk import (Chrome JSON, HTML) adds
+        # many bookmarks back-to-back and Windows' coarse clock stamps
+        # them with one shared created value — without the tie-breaker
+        # SQLite's sort order for the tie is unspecified, so the bar
+        # order (same contract as recent()/download_history()) silently
+        # depends on the engine version.
         cur = self._conn.execute(
-            "SELECT url, title, folder, created FROM bookmarks ORDER BY created DESC"
+            "SELECT url, title, folder, created FROM bookmarks ORDER BY created DESC, id DESC"
         )
         return cur.fetchall()
 
