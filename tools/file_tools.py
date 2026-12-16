@@ -301,6 +301,11 @@ class GrepTool(ToolBase):
     ) -> ToolOutput:
         try:
             base = Path(path).expanduser().resolve()
+            if not base.is_dir() and _is_sensitive_path(base):
+                return ToolOutput(
+                    text=f"Error: Refusing to search credential/system path: {path}",
+                    error=True,
+                )
             compiled = re.compile(pattern)
 
             def _search():
@@ -314,6 +319,11 @@ class GrepTool(ToolBase):
 
                 for f in sorted(files):
                     if not f.is_file():
+                        continue
+                    # Matched lines are file contents: apply the same
+                    # credential-path policy as Read so .env & friends can
+                    # never leak into the transcript from a directory walk.
+                    if _is_sensitive_path(f):
                         continue
                     if any(
                         p.name in {".git", "__pycache__", "node_modules", ".venv"}

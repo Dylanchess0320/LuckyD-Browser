@@ -1,7 +1,7 @@
 """Night-6 wave-2 tests: tools/file_tools.py.
 
 Real filesystem via tmp_path; no network. Covers: sensitive-path refusal
-(read/write/edit), Read ranges/truncation/errors, Write create/update and
+(read/write/edit/grep), Read ranges/truncation/errors, Write create/update and
 checkpoint recording, Edit uniqueness/replace_all validation, Glob
 ignore-dir filtering and 200-match cap, Grep output modes/regex errors.
 """
@@ -306,6 +306,21 @@ class TestGrep:
         r = await _tool("Grep").execute(pattern="needle", path=str(tree / "one.py"))
         assert _ok(r)
         assert r.metadata["files_count"] == 1
+
+    async def test_dir_walk_skips_sensitive_files(self, tree):
+        (tree / ".env").write_text("needle sk-live-secret\n")
+        r = await _tool("Grep").execute(pattern="needle", path=str(tree))
+        assert _ok(r)
+        assert ".env" not in r.text  # credential file skipped, not shown
+        assert "sk-live-secret" not in r.text  # its contents never leak
+        assert "one.py" in r.text  # ordinary files still match
+
+    async def test_single_sensitive_file_refused(self, tmp_path):
+        f = tmp_path / ".env"
+        f.write_text("needle secret\n")
+        r = await _tool("Grep").execute(pattern="needle", path=str(f))
+        assert not _ok(r)
+        assert "Refusing to search credential/system path" in r.text
 
     async def test_per_file_line_cap(self, tmp_path):
         f = tmp_path / "many.py"
