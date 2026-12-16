@@ -387,6 +387,40 @@ def test_rebookmark_keeps_original_created(tmp_path: Path, monkeypatch) -> None:
     assert [url for url, *_ in s.bookmarks()] == ["https://b.example/", "https://a.example/"]
 
 
+def test_bookmarks_tie_order_is_newest_insert_first(tmp_path: Path, monkeypatch) -> None:
+    """Equal ``created`` stamps must not make bookmark order unspecified.
+
+    A bulk import (Chrome JSON, HTML export) adds many bookmarks
+    back-to-back and Windows' coarse clock stamps them with ONE shared
+    created value. recent()/download_history() break the same tie with
+    ``id DESC``; bookmarks() must too — without it SQLite's sort order
+    for the tie is unspecified, and the bookmark bar / menu / Read
+    Later / omnibox completions (all "newest first", all truncated to
+    the first N rows) can silently reorder with the engine version.
+    """
+    from types import SimpleNamespace
+
+    import browser_core.storage as storage_mod
+
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(storage_mod, "time", SimpleNamespace(time=lambda: clock["t"]))
+
+    s = Storage(tmp_path / "b.db")
+    for url in ("a", "b", "c"):
+        s.add_bookmark(f"https://{url}.example/", url)
+    # All three share one created value — order must still be newest
+    # insert first (id DESC), never the arbitrary scan order.
+    assert [url for url, *_ in s.bookmarks()] == [
+        "https://c.example/",
+        "https://b.example/",
+        "https://a.example/",
+    ]
+    # A strictly newer bookmark still wins over the whole tied batch.
+    clock["t"] = 2000.0
+    s.add_bookmark("https://new.example/", "new")
+    assert next(url for url, *_ in s.bookmarks()) == "https://new.example/"
+
+
 def test_storage_import_from_html(tmp_path: Path) -> None:
     html = """<!DOCTYPE NETSCAPE-Bookmark-file-1>
 <DL><DT><A HREF="https://a.com" ADD_DATE="1">Alpha</A>
