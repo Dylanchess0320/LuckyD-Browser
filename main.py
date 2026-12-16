@@ -3163,8 +3163,17 @@ def _parse_agent_args(args: list[str], cfg: dict) -> tuple[dict, str, float, str
     return cfg, model, temperature, one_shot, resume_session_id, permission_mode, json_mode
 
 
-def _validate_api_key(cfg: dict, one_shot: str) -> tuple[dict, str]:
-    """Validates the API key, prompts if needed, and returns updated cfg and model."""
+def _validate_api_key(cfg: dict, one_shot: str, model: str = "") -> tuple[dict, str]:
+    """Validates the API key, prompts if needed, and returns updated cfg and model.
+
+    ``model`` is the CLI-parsed ``--model`` selection (empty when absent).
+    It wins over cfg["model"]: before, the parsed flag was silently
+    replaced by the config default, so ``--model glm-5.3`` never reached
+    the agent — the run served cfg["model"] instead. The fallback paths
+    below that swap providers (Cline credit exhaustion, the interactive
+    key prompt) still re-read the fresh config's model, because a model
+    id picked for one provider is invalid on another.
+    """
     _ensure_ui()
 
     from core.providers import (
@@ -3176,7 +3185,7 @@ def _validate_api_key(cfg: dict, one_shot: str) -> tuple[dict, str]:
     )
 
     provider = cfg.get("provider", "deepseek")
-    model = cfg["model"]
+    model = (model or "").strip() or cfg["model"]
 
     # Graceful fallback when Cline credits are exhausted ($0 balance): degrade to
     # best available detected provider or local Ollama instead of failing/prompting.
@@ -3194,7 +3203,13 @@ def _validate_api_key(cfg: dict, one_shot: str) -> tuple[dict, str]:
 
     if provider != "ollama" and (not cfg["api_key"] or cfg["api_key"] == "sk-your-api-key-here"):
         provider_defaults = PROVIDER_DEFAULTS.get(provider, PROVIDER_DEFAULTS["deepseek"])
-        env_var = provider_defaults.get("env_key") or (provider.upper() + "_API_KEY")
+        # A stored custom provider carries its own key env var (``env_key``
+        # in its config) — name that, not a synthesized "<ID>_API_KEY".
+        env_var = (
+            cfg.get("env_key")
+            or provider_defaults.get("env_key")
+            or (provider.upper() + "_API_KEY")
+        )
         display_name = PROVIDER_NAMES.get(provider, provider.title())
 
         if one_shot:
@@ -3350,8 +3365,9 @@ def main():
         _parse_agent_args(args, cfg)
     )
 
-    # Validate API key interactively if missing
-    cfg, model = _validate_api_key(cfg, one_shot)
+    # Validate API key interactively if missing; pass the CLI-parsed model so
+    # an explicit --model selection survives validation.
+    cfg, model = _validate_api_key(cfg, one_shot, model)
 
     # Run the agent session
     _run_agent(cfg, model, temperature, permission_mode, json_mode, resume_session_id, one_shot)
