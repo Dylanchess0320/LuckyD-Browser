@@ -7,6 +7,7 @@ import threading
 import pytest
 
 import core.trust as trust
+import tools.browser_use_tool  # noqa: F401  (registers BrowserUse + its aliases)
 from core.approval_hook import ApprovalHook
 from core.audit_hook import AuditHook
 from core.hooks import HookContext
@@ -333,3 +334,32 @@ class TestAuditHook:
         )
         # must not raise
         hook.after_tool("Read", {"_id": "x"}, None, _ctx())
+
+    def test_alias_receipt_names_canonical_tool(self, isolated_trust):
+        """A registered alias must not misfile the execution receipt.
+
+        "WebTask"/"WebAgent" are BrowserUse's registered aliases, and the
+        raw name prefix-matches "Web" into the read-only "network" scope at
+        "medium" risk — so the JSONL receipt used to disagree with the
+        decision receipt (which ApprovalHook canonicalizes) for the very
+        same call, and the Trust dashboard's browser-scope filter missed
+        the action. Same alias-canonicalization fix class as the
+        ApprovalHook / UnattendedApprovalHook verdicts.
+        """
+        hook = AuditHook(session_id="s10")
+
+        class R:
+            text = "task done"
+            error = False
+
+        for i, name in enumerate(("WebTask", "WebAgent", "webtask", "BrowserUse")):
+            args = {"_id": f"a{i}", "task": "log in"}
+            assert hook.before_tool(name, args, _ctx()) is None
+            hook.after_tool(name, args, R(), _ctx())
+
+        events = trust.get_audit_log().recent(limit=10)
+        assert len(events) == 4
+        for e in events:
+            assert e["tool"] == "BrowserUse", e
+            assert e["scope"] == "browser", e
+            assert e["risk"] == "high", e

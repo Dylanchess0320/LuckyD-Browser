@@ -12,6 +12,7 @@ import contextlib
 import time
 from typing import Any
 
+from core.approval_hook import canonical_tool_name
 from core.hooks import AgentPlugin, HookContext
 from core.trust import get_audit_log, scope_of
 
@@ -40,6 +41,14 @@ class AuditHook(AgentPlugin):
         # records the decision itself. We only skip when the tool never ran.
         if isinstance(result, dict) and result.get("_audit_skip"):
             return result
+        # Receipts must name the real tool (same canonicalization as
+        # ApprovalHook / UnattendedApprovalHook): the model may emit a
+        # registered alias ("push" -> GitPush, "WebTask" -> BrowserUse) in
+        # any casing, and the raw name misfiles the entry — scope_of("push")
+        # falls to the default-allow "system" bucket and risk_of drops
+        # REQUIRES_APPROVAL tools to "medium", so the execution receipt
+        # disagreed with the decision receipt for the very same call.
+        tool_name = canonical_tool_name(tool_name)
         with contextlib.suppress(Exception):  # auditing must never break the agent
             get_audit_log().record(
                 tool_name,
