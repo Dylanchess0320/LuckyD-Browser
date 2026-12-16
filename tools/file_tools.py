@@ -93,7 +93,18 @@ class ReadTool(ToolBase):
 
             output = "\n".join(display_lines)
             if len(output) > 30000:
-                output = output[:30000] + f"\n\n... [truncated, {len(lines) - end} more lines]"
+                cut = output[:30000]
+                # The banner must report the lines this 30000-char cut
+                # actually dropped. The old count (`len(lines) - end`)
+                # tallied lines beyond the requested *range*: with
+                # limit=None, end == len(lines), so a truncated read
+                # always claimed "0 more lines" and the model believed
+                # it had seen the whole file.
+                shown = cut.count("\n")
+                if cut and not cut.endswith("\n"):
+                    shown += 1  # the line at the cut is partially shown
+                remaining = max(len(display_lines) - shown, 0)
+                output = cut + f"\n\n... [truncated, {remaining} more lines]"
 
             return ToolOutput(
                 text=output,

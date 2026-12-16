@@ -136,6 +136,23 @@ class TestRead:
         assert "... [truncated," in r.text
         assert "more lines]" in r.text
 
+    async def test_truncation_count_is_honest(self, tmp_path):
+        """limit=None: the banner must report the lines the 30000-char cut
+        actually dropped. The old count (`len(lines) - end`) is always 0
+        when limit is None, so a truncated read claimed "0 more lines"
+        and the model believed it had seen the whole file."""
+        f = tmp_path / "big.txt"
+        total = 1200
+        f.write_text("\n".join("x" * 40 for _ in range(total)))
+        r = await _tool("Read").execute(file_path=str(f))
+        assert _ok(r)
+        assert "... [truncated," in r.text
+        reported = int(r.text.rsplit("[truncated, ", 1)[1].split()[0])
+        assert reported > 0, f"banner claimed 0 more lines while truncating: {r.text[-80:]}"
+        shown_text = r.text.split("\n\n... [truncated")[0]
+        shown = shown_text.count("\n") + (0 if shown_text.endswith("\n") else 1)
+        assert reported == total - shown
+
 
 # ── Write ──────────────────────────────────────────────────────────────
 
