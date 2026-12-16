@@ -128,6 +128,45 @@ def test_clean_success_removes_worktree(tool, repo: Path):
     assert "all clear" in result.text
 
 
+def test_remove_worktree_never_forces_a_dirty_worktree(tool, repo: Path):
+    """The removal primitive itself must refuse dirty worktrees.
+
+    changed_files() reports [] on ANY git-status failure, so when that
+    check misreports "clean" the only thing standing between a dirty
+    worktree and data loss is the remove call: --force'ing through it
+    destroys uncommitted child work.
+    """
+    worktree = tool.create_worktree(str(repo), "probe-dirty", "probe/dirty")
+    (worktree / "precious.txt").write_text("child work", encoding="utf-8")
+    removed = tool.remove_worktree(str(repo), worktree, "probe/dirty")
+    assert removed is False
+    assert (worktree / "precious.txt").exists()
+    import subprocess
+
+    branches = subprocess.run(
+        ["git", "branch", "--list", "probe/dirty"],
+        cwd=str(repo),
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    assert branches  # the branch survives too — nothing is destroyed
+
+
+def test_dirty_worktree_survives_a_lying_status_check(tool, repo: Path, monkeypatch):
+    """End-to-end data-loss guard: child exits 0, changed_files()
+    misreports clean (git-status failure returns []), so git itself must
+    refuse the removal — the child's work is kept and named, not
+    force-deleted."""
+    monkeypatch.setattr(tool, "changed_files", lambda worktree: [])
+    result = _run(tool, "do real work", runner=_runner_writing("precious.txt", "results"))
+    assert not result.error
+    assert result.metadata["removed"] is False
+    assert result.metadata["kept"] is True
+    kept = [p for p in (repo.parent / "worktrees").glob("*") if p.is_dir()]
+    assert len(kept) == 1 and (kept[0] / "precious.txt").exists()
+    assert "worktree kept" in result.text
+
+
 def test_keep_flag_and_custom_branch(tool, repo: Path):
     result = _run(tool, "inspect", branch="my/branch-1", keep=True, runner=_runner_clean("ok"))
     assert not result.error

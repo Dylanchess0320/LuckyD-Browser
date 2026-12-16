@@ -110,8 +110,16 @@ class WorktreeAgentTool(ToolBase):
         return target
 
     def remove_worktree(self, repo: str, path: Path, branch: str) -> bool:
-        """Remove a CLEAN worktree (+ its branch). False when it must stay."""
-        result = _run_git(["worktree", "remove", "--force", str(path)], cwd=repo)
+        """Remove a CLEAN worktree (+ its branch). False when it must stay.
+
+        No ``--force``: git itself refuses to delete a worktree holding
+        modified/untracked files, so even when changed_files() misreports
+        clean (any git-status failure returns []), uncommitted child work
+        survives with its branch named. Clean worktrees — including ones
+        holding only ignored artifacts (__pycache__ from the real child) —
+        still remove fine without it.
+        """
+        result = _run_git(["worktree", "remove", str(path)], cwd=repo)
         if result.returncode != 0:
             return False  # dirty or busy — keep it, never destroy work
         _run_git(["branch", "-D", branch], cwd=repo)
