@@ -140,8 +140,17 @@ async def summarize_messages(
     if len(messages) <= max_messages:
         return messages
 
-    system_count = sum(1 for m in messages if m.get("role") == "system")
-    keep = min(keep_recent, len(messages) - system_count)
+    # Keep only leading system messages as the verbatim head. System
+    # messages can appear mid-history (memory refreshes, hints, injected
+    # compaction summaries); counting all of them and slicing
+    # messages[:count] strands non-system messages verbatim at the front
+    # (un-bounded — the "compacted" list can even exceed max_messages)
+    # and skips them in the summarized middle. Same positional fix
+    # truncate_messages already received.
+    sys_end = 0
+    while sys_end < len(messages) and messages[sys_end].get("role") == "system":
+        sys_end += 1
+    keep = min(keep_recent, len(messages) - sys_end)
     split_idx = len(messages) - keep
 
     while split_idx > 0 and messages[split_idx].get("role") == "tool":
@@ -155,7 +164,7 @@ async def summarize_messages(
         split_idx -= 1
         keep += 1
 
-    to_summarize = messages[system_count:split_idx]
+    to_summarize = messages[sys_end:split_idx]
     to_keep = messages[split_idx:]
 
     if not to_summarize:
@@ -183,7 +192,7 @@ async def summarize_messages(
                 "role": "system",
                 "content": f"[Context summary of previous turns]\n{summary_text[:2000]}",
             }
-            return [*messages[:system_count], summary_msg, *to_keep]
+            return [*messages[:sys_end], summary_msg, *to_keep]
         except Exception:
             pass
 
