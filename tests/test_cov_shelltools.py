@@ -412,6 +412,45 @@ async def test_git_push_no_upstream_fails(git_repo, tmp_path) -> None:
     assert out.error is True  # 'git push' with no upstream configured
 
 
+async def test_git_push_option_like_branch_is_refspec_not_option(git_repo, tmp_path) -> None:
+    """Regression: a model-supplied branch must reach git as a refspec, never an option.
+
+    GitPush forwarded the branch value verbatim, so branch="--force" ran
+    `git push origin --force` and rewrote remote history (forced update).
+    With the `--` refspec separator the value is just a (nonexistent)
+    refspec: the push fails and the remote ref is untouched.
+    """
+    _add_remote(git_repo, tmp_path)
+    _commit(git_repo)
+    # -u sets the upstream: with it, `git push origin --force` (pre-fix)
+    # was a real forced update, not an "no upstream" fatal.
+    subprocess.run(["git", "push", "-q", "-u", "origin", "master"], cwd=git_repo, check=True)
+    out = await git_tools.GitPush().execute(branch="master")
+    assert out.error is False  # refspec push through `--` still works
+    # Diverge local from remote so a force-push WOULD rewrite history.
+    (git_repo / "a.txt").write_text("amended\n")
+    subprocess.run(["git", "add", "."], cwd=git_repo, check=True)
+    subprocess.run(["git", "commit", "-q", "--amend", "-m", "v2"], cwd=git_repo, check=True)
+    before = subprocess.run(
+        ["git", "rev-parse", "origin/master"],
+        cwd=git_repo,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+    out = await git_tools.GitPush().execute(branch="--force")
+    assert out.error is True  # error: src refspec --force does not match any
+    assert "--force" in out.text
+
+    after = subprocess.run(
+        ["git", "rev-parse", "origin/master"],
+        cwd=git_repo,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    assert before == after  # remote ref untouched: no force-push happened
+
+
 async def test_git_branch_not_a_repo(tmp_path, monkeypatch) -> None:
     real = git_tools._run_git
     monkeypatch.setattr(git_tools, "_run_git", lambda args, cwd=".": real(args, str(tmp_path)))
