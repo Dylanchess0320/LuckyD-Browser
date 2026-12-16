@@ -61,3 +61,31 @@ class TestVerifyPythonEdit:
             "Write", {"file_path": str(tmp_path / "w.py"), "content": "x = 1\n"}
         )
         assert not out["content"].startswith("Error:")
+
+    async def test_lowercase_write_still_verified(self, tmp_path):
+        # The registry resolves names case-insensitively, so "write" runs the
+        # real Write tool; the post-edit syntax gate must not depend on the
+        # model emitting the exact PascalCase spelling.
+        ag = _make_agent()
+        out = await ag._execute_tool(
+            "write", {"file_path": str(tmp_path / "w.py"), "content": "def broken(:\n"}
+        )
+        assert out["content"].startswith("Error:")
+        assert "syntax error" in out["content"]
+
+    async def test_case_variant_edit_still_verified(self, tmp_path):
+        # Same class of bug for Edit: "EDIT" resolves to EditTool, so the
+        # syntax gate must fire there too.
+        target = tmp_path / "e.py"
+        target.write_text("def ok():\n    pass\n", encoding="utf-8")
+        ag = _make_agent()
+        out = await ag._execute_tool(
+            "EDIT",
+            {
+                "file_path": str(target),
+                "old_string": "pass",
+                "new_string": "def broken(:",
+            },
+        )
+        assert out["content"].startswith("Error:")
+        assert "syntax error" in out["content"]
