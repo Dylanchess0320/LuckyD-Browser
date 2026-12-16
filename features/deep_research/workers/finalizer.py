@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+import re
+
 from ..runtime.run_store import RunStore
 from ..schemas import CitationAudit, EvidenceCard, ResearchReport
+
+# Matches inline citation tokens like [e0], [e12] in report prose — the same
+# canonical citation form the critic and the verifier already scan.
+_INLINE_CITE = re.compile(r"\[(e\d+)\]")
 
 
 def render_markdown(
@@ -55,6 +61,17 @@ def render_markdown(
     cited_set = set(report.evidence_ids_used)
     for sec in report.sections:
         cited_set.update(sec.citations)
+    # Inline [eID] tokens are citations too. SYNTHESIZER_SYSTEM tells the
+    # model to cite inline, and the critic/verifier already validate those
+    # tokens; without this scan the appendix drops every inline-only
+    # citation and the report shows dangling [eN] tokens with no URL.
+    inline_text = " ".join(
+        [report.summary]
+        + [s.content for s in report.sections]
+        + report.key_findings
+        + report.open_questions
+    )
+    cited_set.update(_INLINE_CITE.findall(inline_text))
     cited = sorted(cited_set)
     by_id = {e.id: e for e in evidence}
     if cited:

@@ -10,6 +10,9 @@ Covers real bugs found in features/deep_research/:
   4. LuckyDProvider.grounded() swallowed BudgetExhausted as "no results".
   5. BudgetTracker check-then-increment was not atomic across threads, so
      concurrent workers could overshoot the configured limits.
+  6. finalizer.render_markdown built the Sources appendix only from
+     evidence_ids_used + section.citations, so inline-only [eID] citations
+     (the form SYNTHESIZER_SYSTEM asks for) dangled with no resolvable URL.
 """
 
 from __future__ import annotations
@@ -190,3 +193,65 @@ class TestBudgetAtomicity:
             assert raised == 8 * 25 - 50
         finally:
             budget_mod.reset_budget()
+
+
+class TestFinalizerSources:
+    """The Sources appendix must resolve inline [eID] citations to URLs."""
+
+    @staticmethod
+    def _evidence(i: int):
+        from features.deep_research.schemas import EvidenceCard
+
+        return EvidenceCard(id=f"e{i}", url=f"https://example.com/{i}", title=f"S{i}", quote="q")
+
+    @staticmethod
+    def _report(citations, evidence_ids_used):
+        from features.deep_research.schemas import ReportSection, ResearchReport
+
+        return ResearchReport(
+            title="T",
+            summary="Summary claims something [e0].",
+            sections=[ReportSection(heading="H", content="Body claim [e1].", citations=citations)],
+            key_findings=["A finding [e0] again."],
+            open_questions=[],
+            evidence_ids_used=evidence_ids_used,
+        )
+
+    def test_inline_only_citations_get_sources(self):
+        # SYNTHESIZER_SYSTEM asks for inline [eID] citations, so a model may
+        # leave the metadata lists empty. Old code rendered NO Sources appendix
+        # at all — [e0]/[e1] dangled with no resolvable URL.
+        from features.deep_research.workers.finalizer import render_markdown
+
+        evidence = [self._evidence(0), self._evidence(1)]
+        report = self._report(citations=[], evidence_ids_used=[])
+        md = render_markdown("q?", report, evidence, None)
+        assert "## Sources" in md
+        assert "(https://example.com/0)" in md
+        assert "(https://example.com/1)" in md
+
+    def test_metadata_and_inline_citations_union_without_duplicates(self):
+        # Mixed citation forms must union; a token cited both inline and in a
+        # metadata list must appear exactly once.
+        from features.deep_research.workers.finalizer import render_markdown
+
+        evidence = [self._evidence(0), self._evidence(1)]
+        report = self._report(citations=["e0"], evidence_ids_used=["e0"])
+        md = render_markdown("q?", report, evidence, None)
+        assert "## Sources" in md
+        assert md.count("(https://example.com/0)") == 1
+        assert "(https://example.com/1)" in md
+
+    def test_uncited_report_still_has_no_sources_appendix(self):
+        # The fix must not invent citations: nothing cited -> no appendix.
+        from features.deep_research.schemas import ReportSection, ResearchReport
+        from features.deep_research.workers.finalizer import render_markdown
+
+        report = ResearchReport(
+            title="T",
+            summary="No citations here.",
+            sections=[ReportSection(heading="H", content="Plain text.")],
+            evidence_ids_used=[],
+        )
+        md = render_markdown("q?", report, [self._evidence(0)], None)
+        assert "## Sources" not in md
