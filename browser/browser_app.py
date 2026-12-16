@@ -19,6 +19,7 @@ from browser_core.settings import SettingsStore
 from browser_core.startup import startup_urls_from_argv
 from browser_core.storage import Storage
 from browser_core.workspaces import WorkspaceStore
+from browser_ui.downloads import shared_download_owner
 from browser_ui.main_window import MainWindow
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QIcon
@@ -157,10 +158,14 @@ class BrowserApp:
             self.windows.remove(win)
 
     def _dispatch_download(self, download) -> None:
-        """Route downloads from the shared profile to the active window's dock."""
-        target = self.qapp.activeWindow()
-        if not isinstance(target, MainWindow):
-            target = self.windows[-1] if self.windows else None
+        """Route downloads from the shared profile to a persisting dock.
+
+        The shared profile is the persistent one, so its downloads must be
+        owned by a normal window — an incognito window's dock is
+        session-only (never records history) and is destroyed with the
+        window. See downloads.shared_download_owner.
+        """
+        target = shared_download_owner(self.qapp.activeWindow(), self.windows)
         if target is not None:
             target.downloads_handle(download)
 

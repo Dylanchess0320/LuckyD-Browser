@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import time
 from pathlib import Path
+from typing import Any
 
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
@@ -31,6 +32,37 @@ def _fmt_size(num: int | float) -> str:
 
 
 _FINISH_ICONS = {"completed": "✅", "cancelled": "🚫", "interrupted": "⚠"}
+
+
+def shared_download_owner(active: Any, windows: Any) -> Any:
+    """The window whose dock should own a SHARED-profile download.
+
+    The persistent profile's ``downloadRequested`` fires on the GUI
+    thread with whatever window happens to be active — including a
+    private one. An incognito window's dock is session-only by design
+    (``storage=None``, see MainWindow._build_docks), so a download a
+    NORMAL tab started would land there and (a) never be recorded in
+    the persistent download history and (b) lose its pause/cancel/retry
+    UI the moment the private window closes — while the file keeps
+    writing to disk. Only a window whose dock persists may own it: the
+    active one when it is a normal main window, else the newest normal
+    one, else None. Incognito windows keep their own direct
+    ``downloadRequested`` connection for their own profile, so private
+    downloads never route through here — and routing one here would
+    leak it into the persistent dock's history.
+    """
+    # Duck-typed so this stays Qt-free and unit-testable: only
+    # MainWindow has downloads_handle (dialogs don't), and only a
+    # non-incognito window owns a persisting dock.
+    def _persists(win: Any) -> bool:
+        return hasattr(win, "downloads_handle") and getattr(win, "incognito", True) is False
+
+    if _persists(active):
+        return active
+    for win in reversed(list(windows or [])):
+        if _persists(win):
+            return win
+    return None
 
 
 class DownloadsDock(QDockWidget):
