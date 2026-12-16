@@ -240,6 +240,22 @@ class TestMatch:
         assert fs.match("https://somesite.com/adx123.js", "somesite.com", RT_SCRIPT, "") is not None
         assert fs.match("https://somesite.com/adx.js", "somesite.com", RT_SCRIPT, "") is None
 
+    def test_trailing_pipe_rule_is_end_anchored(self):
+        # A trailing ``|`` is the ABP end-of-URL anchor. It used to
+        # compile to a literal ``\$`` (the pipe's escape backslash was
+        # left in place), so every trailing-pipe rule silently never
+        # fired while rule_count still claimed it was installed.
+        fs = FilterSet()
+        fs.parse_text("/banner.js|\n||ads.example.com^|\n")
+        hit = fs.match("https://cdn.example.com/banner.js", "cdn.example.com", RT_SCRIPT, "")
+        assert hit is not None and hit.raw == "/banner.js|"
+        assert (
+            fs.match("https://cdn.example.com/banner.js/x", "cdn.example.com", RT_SCRIPT, "")
+            is None
+        )
+        hit = fs.match("https://ads.example.com/", "ads.example.com", RT_SCRIPT, "")
+        assert hit is not None and hit.raw == "||ads.example.com^|"
+
     def test_stats(self):
         fs = _fs()
         stats = fs.stats()
