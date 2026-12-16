@@ -299,6 +299,38 @@ def test_storage_bookmarks(tmp_path: Path) -> None:
     assert not s.is_bookmarked("https://a.com")
 
 
+def test_rebookmark_keeps_original_created(tmp_path: Path, monkeypatch) -> None:
+    """Re-adding a bookmark must not reset its saved creation time.
+
+    bookmarks() is ORDER BY created DESC and the bookmark bar renders the
+    first 25. INSERT OR REPLACE used to stamp created=now on every re-add,
+    so a second import (or re-star) silently rewrote the date and
+    scrambled the user's ordering.
+    """
+    from types import SimpleNamespace
+
+    import browser_core.storage as storage_mod
+
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(storage_mod, "time", SimpleNamespace(time=lambda: clock["t"]))
+
+    s = Storage(tmp_path / "b.db")
+    s.add_bookmark("https://a.example/", "A", folder="docs")
+    clock["t"] = 1001.0
+    s.add_bookmark("https://b.example/", "B")
+    by_url = {url: created for url, _t, _f, created in s.bookmarks()}
+    assert by_url["https://a.example/"] == 1000.0
+
+    clock["t"] = 5000.0  # months later: re-import / re-star the same page
+    s.add_bookmark("https://a.example/", "A2")  # retitle + default folder
+
+    rows = {url: (title, folder, created) for url, title, folder, created in s.bookmarks()}
+    # Title/folder update as before; the original creation time survives.
+    assert rows["https://a.example/"] == ("A2", "", 1000.0)
+    # Newest-first order still reflects real creation times.
+    assert [url for url, *_ in s.bookmarks()] == ["https://b.example/", "https://a.example/"]
+
+
 def test_storage_import_from_html(tmp_path: Path) -> None:
     html = """<!DOCTYPE NETSCAPE-Bookmark-file-1>
 <DL><DT><A HREF="https://a.com" ADD_DATE="1">Alpha</A>

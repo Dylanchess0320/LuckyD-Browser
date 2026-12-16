@@ -135,8 +135,18 @@ class Storage:
     # ── bookmarks ────────────────────────────────────────────────────
 
     def add_bookmark(self, url: str, title: str, folder: str = "") -> None:
+        """Add or update one bookmark, keeping the original creation time.
+
+        Re-adding an existing URL (re-star, re-import from Chrome/HTML)
+        updates title/folder only: bookmarks() sorts by ``created`` DESC and
+        the bookmark bar renders the first 25, so an INSERT OR REPLACE that
+        stamped ``created = now`` silently rewrote the saved date and
+        scrambled the user's ordering on every re-import.
+        """
         self._conn.execute(
-            "INSERT OR REPLACE INTO bookmarks (url, title, folder, created) VALUES (?, ?, ?, ?)",
+            "INSERT INTO bookmarks (url, title, folder, created) VALUES (?, ?, ?, ?)"
+            " ON CONFLICT(url) DO UPDATE SET"
+            " title=excluded.title, folder=excluded.folder",
             (url, title or "", folder, time.time()),
         )
         self._conn.commit()
