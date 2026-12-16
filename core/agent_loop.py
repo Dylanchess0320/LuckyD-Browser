@@ -1268,7 +1268,12 @@ class CodingAgent:
             if len(content) > self.max_output_chars:
                 content = content[: self.max_output_chars] + "\n... [output truncated]"
 
-        if tool_name in ("Write", "Edit") and not content.startswith("Error"):
+        # Canonical name from the resolved tool: the registry matches names
+        # case-insensitively, so a model emitting "write"/"EDIT" executes the
+        # real Write/Edit tool — the post-edit verify gates must fire for
+        # those calls too, not only for the exact PascalCase spelling.
+        canonical_name = str(getattr(tool, "name", "") or "")
+        if canonical_name in ("Write", "Edit") and not content.startswith("Error"):
             verify_error = self._verify_python_edit(tool_args)
             if verify_error is not None:
                 content = verify_error
