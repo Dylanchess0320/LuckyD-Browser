@@ -59,6 +59,15 @@ def normalize_origin(origin_url: str) -> str:
         port = parts.port
     except ValueError:
         return ""
+    # IPv6 literal — brackets are part of the origin (same convention as
+    # permissions.origin_of). urlsplit strips them from .hostname, and
+    # without re-adding them the stored origin ("http://::1:9777") can
+    # never be parsed back: host_of returned "" for the very page the
+    # login was saved on (autofill went dark), and full literals like
+    # "http://2001:db8::1:8080" degraded to host "2001", making distinct
+    # IPv6 sites collide in find_for_url's matching.
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
     if port and not ((scheme == "http" and port == 80) or (scheme == "https" and port == 443)):
         return f"{scheme}://{host}:{port}"
     return f"{scheme}://{host}"
