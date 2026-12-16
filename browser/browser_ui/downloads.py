@@ -105,6 +105,10 @@ class DownloadsDock(QDockWidget):
         self._cancel_btns: dict[int, QWidget] = {}
         self._marks: dict[int, tuple[int, float]] = {}  # did → (bytes, monotonic) for rate
         self._urls: dict[int, str] = {}  # did → source URL (for retry)
+        #: did → expected file path for restored history rows (negative
+        #: dids). Kept apart from _paths so _unique_name's collision
+        #: domain stays live downloads + the disk, never stale names.
+        self._hist_paths: dict[int, Path] = {}
         self._load_history()
 
     def _unique_name(self, wanted: str, target_dir: str = "") -> str:
@@ -272,12 +276,19 @@ class DownloadsDock(QDockWidget):
             rows = self._storage.download_history()
         except Exception:
             return
+        target_dir = self._target_dir()
         for i, (url, filename, state, _ts) in enumerate(rows):
             icon = _FINISH_ICONS.get(state, "•")
             item = QListWidgetItem(f"{icon} {filename} — {state} (previous session)")
             did = -(i + 1)
             item.setData(Qt.ItemDataRole.UserRole, did)
             self._urls[did] = url or ""
+            # Where the file should still live, so "Open File"/double-click
+            # can open it directly instead of dumping the user in the
+            # folder. _open_item's .exists() guard handles a file that was
+            # moved, renamed or deleted (folder fallback, as before).
+            if filename:
+                self._hist_paths[did] = Path(target_dir) / Path(filename).name
             self.list.addItem(item)
 
     def _clear_completed(self) -> None:
@@ -289,6 +300,7 @@ class DownloadsDock(QDockWidget):
             did = item.data(Qt.ItemDataRole.UserRole)
             if isinstance(did, int) and did < 0:
                 self._urls.pop(did, None)  # persisted history row
+                self._hist_paths.pop(did, None)
                 self.list.takeItem(i)
                 continue
             dl = self._downloads.get(did)
@@ -320,6 +332,7 @@ class DownloadsDock(QDockWidget):
         self._cancel_btns.pop(did, None)
         self._marks.pop(did, None)
         self._urls.pop(did, None)
+        self._hist_paths.pop(did, None)
         self.list.takeItem(self.list.row(item))
 
     # ── helpers ──────────────────────────────────────────────────────
@@ -331,7 +344,10 @@ class DownloadsDock(QDockWidget):
         QDesktopServices.openUrl(QUrl.fromLocalFile(self._target_dir()))
 
     def _open_item(self, item) -> None:
-        path = self._paths.get(item.data(Qt.ItemDataRole.UserRole))
+        did = item.data(Qt.ItemDataRole.UserRole)
+        # Live rows know their exact path; restored history rows only the
+        # expected one — .exists() keeps both honest (missing file → folder).
+        path = self._paths.get(did) or self._hist_paths.get(did)
         if path is not None and path.exists():
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
         else:
