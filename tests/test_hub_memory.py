@@ -185,6 +185,76 @@ def test_handoff_state_never_raises(tmp_path) -> None:
     assert state["latest"]["source"] == "terminal"
 
 
+def test_append_stages_through_a_unique_per_write_file(tmp_path, monkeypatch) -> None:
+    """Two concurrent writers must not share one staging file.
+
+    The control server is a ThreadingHTTPServer, so a user's chat note
+    and an automatically posted Claw receipt can append at the same
+    moment. A fixed ``h.tmp`` let the second writer clobber the first
+    one's staged bytes mid-flight — SettingsStore/SessionStore/
+    WorkspaceStore all stage through per-write pid+random names for
+    exactly this hazard; the handoff store must too.
+    """
+    import secrets as _secrets
+
+    calls = {"n": 0}
+
+    def _fake_hex(n: int) -> str:
+        calls["n"] += 1
+        return f"{calls['n']:08x}"
+
+    monkeypatch.setattr(_secrets, "token_hex", _fake_hex)
+    seen: list[str] = []
+    real_write = Path.write_text
+
+    def _rec(self, data, **kwargs):
+        if self.suffix == ".tmp":
+            seen.append(self.name)
+        return real_write(self, data, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", _rec)
+    path = tmp_path / "h.json"
+    store = hm.HandoffStore(path)
+    store.append("chat", "one")
+    store.append("chat", "two")
+    assert len(seen) == 2
+    assert seen[0] != seen[1], "both writes staged through the same tmp file"
+
+
+def test_interleaved_append_never_drops_the_first_writer(tmp_path, monkeypatch) -> None:
+    """An append that lands between staging and replace must not be lost.
+
+    Forced interleave (no timing): A stages its payload; B's whole
+    append runs before A's atomic replace. With a shared staging file
+    B's staging overwrote A's bytes and B's replace consumed them, so
+    A's replace failed — and because ``_write`` suppresses errors, A's
+    note was silently dropped from disk. With unique staging names both
+    appends land atomically and the file never tears.
+    """
+    path = tmp_path / "h.json"
+    a = hm.HandoffStore(path)
+    b = hm.HandoffStore(path)
+    a.append("chat", "first note")
+    b.append("claw", "second note")
+
+    fired: list[str] = []
+    real_replace = Path.replace
+
+    def _interleaved(self, target):
+        if self.suffix == ".tmp" and self.parent == path.parent and not fired:
+            fired.append(self.name)
+            b.append("claw", "concurrent note")
+        return real_replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", _interleaved)
+    a.append("chat", "third note")
+    monkeypatch.undo()
+    entries = json.loads(path.read_text(encoding="utf-8"))  # never torn
+    texts = [e["text"] for e in entries]
+    assert "third note" in texts, "the interleaved writer's append was silently dropped"
+    assert "first note" in texts  # earlier history survived the interleave
+
+
 # ── control-server surface ─────────────────────────────────────────────
 
 
