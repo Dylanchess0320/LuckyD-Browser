@@ -186,6 +186,38 @@ async def test_press_key_unknown_falls_back_to_enter() -> None:
 
 
 @pytest.mark.asyncio()
+async def test_press_key_enter_sends_keydown_with_return_text() -> None:
+    """Enter's "\r" must ride a keyDown, where Chromium honors it.
+
+    The CDP protocol marks ``text`` as "not needed for keyUp and rawKeyDown
+    events" — Chromium ignores it there, so a rawKeyDown Enter never fires
+    the keypress phase or the implicit form submission: the agent could
+    click and type, but "press Enter" could not submit a form. Puppeteer,
+    Playwright and chromedriver all dispatch Enter as keyDown + text "\r".
+    """
+    ws = _FakeWS([_reply(1, {}), _reply(2, {})])
+    page = CdpPage(ws)
+    await page.press_key("Enter")
+    down, up = ws.sent
+    assert down["params"]["type"] == "keyDown"
+    assert down["params"]["text"] == "\r"
+    assert down["params"]["windowsVirtualKeyCode"] == 13
+    assert up["params"]["type"] == "keyUp"
+
+
+@pytest.mark.asyncio()
+async def test_press_key_textless_keys_stay_raw_keydown() -> None:
+    """Tab/Escape insert no text, so their down stroke stays rawKeyDown."""
+    for key, vk in (("Tab", 9), ("Escape", 27)):
+        ws = _FakeWS([_reply(1, {}), _reply(2, {})])
+        page = CdpPage(ws)
+        await page.press_key(key)
+        assert ws.sent[0]["params"]["type"] == "rawKeyDown"
+        assert ws.sent[0]["params"]["text"] == ""
+        assert ws.sent[0]["params"]["windowsVirtualKeyCode"] == vk
+
+
+@pytest.mark.asyncio()
 async def test_close_suppresses_ws_errors() -> None:
     class _BadWS(_FakeWS):
         async def close(self):
