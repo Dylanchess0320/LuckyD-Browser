@@ -43,12 +43,27 @@ class _DockStub:
 
 sys.modules["PySide6.QtWidgets"].QDockWidget = _DockStub
 
+import browser_ui.downloads as _downloads_mod
 from browser_core.storage import Storage
 from browser_ui.downloads import DownloadsDock
 
+# Order-independence: pin every Qt stub identity this file asserts on to
+# the objects the PRODUCTION module bound at ITS import. Other
+# Qt-mock test files (test_cov_control_server.py, test_cov112_control.py)
+# replace the sys.modules PySide6 entries wholesale at collection time;
+# re-reading sys.modules at RUN time then handed these tests mock objects
+# the dock never used, so e.g. `pytest tests/test_download_queue.py
+# tests/test_cov_control_server.py` failed 3 tests purely on import
+# order (state enums compared across two different mocks). Every other
+# Qt-mock file already captures its stubs at import time; the dock's own
+# module is the one source guaranteed to match what the dock calls.
+_STATES_ENUM = _downloads_mod.QWebEngineDownloadRequest.DownloadState
+_ITEM_CLS = _downloads_mod.QListWidgetItem
+_BTN_CLS = _downloads_mod.QPushButton
+
 
 def _states():
-    return sys.modules["PySide6.QtWebEngineCore"].QWebEngineDownloadRequest.DownloadState
+    return _STATES_ENUM
 
 
 def _download(did=7, url="https://example.com/file.zip", name="file.zip"):
@@ -80,7 +95,7 @@ class TestPersistedQueue:
     def test_history_restored_on_construction(self, tmp_path):
         store = Storage(tmp_path / "browser.db")
         store.record_download("https://example.com/old.zip", "old.zip", "completed")
-        item_cls = sys.modules["PySide6.QtWidgets"].QListWidgetItem
+        item_cls = _ITEM_CLS
         item_cls.reset_mock()
         _dock(tmp_path, storage=store)
         texts = [c.args[0] for c in item_cls.call_args_list if c.args]
@@ -137,7 +152,7 @@ class TestRetry:
         dock.handle_download(_download())
         states = _states()
         dock._on_state(dock._downloads[7], MagicMock(), states.DownloadInterrupted)
-        btn_cls = sys.modules["PySide6.QtWidgets"].QPushButton
+        btn_cls = _BTN_CLS
         assert any("Retry" in str(c.args) for c in btn_cls.call_args_list)
         dock._retry_download(7)
         assert seen == ["https://example.com/file.zip"]
