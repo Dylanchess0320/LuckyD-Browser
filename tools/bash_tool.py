@@ -339,6 +339,29 @@ class PowerShellTool(ToolBase):
                 text="PowerShell tool needs a command string (got empty/missing command).",
                 error=True,
             )
+        # Shared blocklist gate — the same single source of truth
+        # (sandbox.BLOCKLIST via is_safe) BashTool and the background
+        # Process tool already enforce. The list carries PowerShell-native
+        # destructive cmdlets (Remove-Item ... -Recurse ... -Force,
+        # Clear-Disk, Format-Volume, Restart-Computer, ...) added for
+        # exactly this execution path, so without this gate the one tool
+        # that actually runs PowerShell had no blocklist enforcement at
+        # all. BashTool's prefix allowlist is deliberately NOT applied
+        # here: it is bash-oriented and would refuse every ordinary
+        # cmdlet (Get-ChildItem, Set-Location, ...).
+        if _sandbox_is_safe is not None:
+            safe, reason = _sandbox_is_safe(command)
+        else:  # sandbox unimportable (embedded/minimal layouts): local scan
+            safe, reason = True, ""
+            for pattern in BLOCKED_PATTERNS:
+                if re.search(pattern, command, re.IGNORECASE):
+                    safe, reason = False, f"Blocked dangerous pattern: {pattern}"
+                    break
+        if not safe:
+            return ToolOutput(
+                text=f"SAFETY BLOCK: {reason}\n\nTo bypass, write the command to a .sh/.bat file and run that instead.",
+                error=True,
+            )
         timeout_sec = min(timeout, 600000) / 1000
         try:
             proc = await asyncio.create_subprocess_exec(
