@@ -1141,9 +1141,17 @@ class TerminalServer:
             return
         # Crash guard: refuse to spawn once the session cap is reached —
         # each session is a full agent CLI process tree hosted here, and
-        # unbounded panes are what used to take the browser down.
+        # unbounded panes are what used to take the browser down. The
+        # slot is RESERVED under the same lock as the check: the spawn
+        # below creates a real process tree and takes real time, so
+        # registering only after it finished let concurrent connections
+        # each pass the check and stack past the cap (TOCTOU). The
+        # reservation is released on spawn failure below, and on
+        # disconnect by this handler's finally block.
         with self._lock:
             at_cap = len(self._clients) >= _max_sessions()
+            if not at_cap:
+                self._clients.add(ws)
         if at_cap:
             with contextlib.suppress(Exception):
                 ws.send(
@@ -1164,6 +1172,8 @@ class TerminalServer:
                 hub_url=self.hub_url,
             )
         except Exception as exc:  # pywinpty missing or spawn failed
+            with self._lock:
+                self._clients.discard(ws)  # release the reserved slot
             # Don't leak internal paths to WS client — log detail server-side.
             with contextlib.suppress(Exception):
                 print(f"[terminal] spawn failed: {exc}")
@@ -1172,8 +1182,6 @@ class TerminalServer:
                 ws.close()
             return
 
-        with self._lock:
-            self._clients.add(ws)
         stop = threading.Event()
 
         def pump_out() -> None:
