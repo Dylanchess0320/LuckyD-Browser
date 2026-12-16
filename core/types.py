@@ -154,7 +154,9 @@ class FileCheckpoint:
     """A snapshot of file state before an edit, for undo/restore."""
 
     file_path: str
-    content_before: str
+    #: ``None`` means "file did not exist before the change" — undo
+    #: restores absence (removes the file) rather than writing "".
+    content_before: str | None
     content_after: str | None = None
     timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     checkpoint_id: str = ""
