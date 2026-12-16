@@ -16,6 +16,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+import tools.ask_question_tool  # (registers AskUserQuestion)
 import tools.file_tools
 import tools.plan_tools  # noqa: F401  (register Enter/ExitPlanMode)
 
@@ -140,6 +141,30 @@ class TestPlanModeEnforcement:
 
         decision, _ = ag._permission_mode_decision(registry.get("Write"), "Write")
         assert decision in ("allow", "defer")
+
+    async def test_ask_user_question_allowed_in_plan_mode(self):
+        import tools.plan_tools as plans
+        from tools.plan_tools import EnterPlanModeTool, ExitPlanModeTool
+        from tools.registry import registry
+
+        ag = _make_agent()
+        plans._awaiting_approval = False
+        await EnterPlanModeTool().execute()
+        try:
+            # EnterPlanMode's instructions tell the model to clarify
+            # requirements with AskUserQuestion, and asking mutates
+            # nothing — the read-only gate must keep it callable.
+            decision, reason = ag._permission_mode_decision(
+                registry.get("AskUserQuestion"), "AskUserQuestion"
+            )
+            assert decision == "allow"
+            assert "asking the user" in reason
+            # Writes stay blocked in the same state (no gate widening).
+            decision, _ = ag._permission_mode_decision(registry.get("Write"), "Write")
+            assert decision == "block"
+        finally:
+            await ExitPlanModeTool().execute(plan="cleanup")
+            plans._awaiting_approval = False
 
 
 class TestMcpConnect:

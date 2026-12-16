@@ -1070,6 +1070,13 @@ class CodingAgent:
             canonical = str(getattr(tool, "name", "") or "").lower()
             if canonical in ("enterplanmode", "exitplanmode"):
                 return "allow", "plan-mode tool stays available in plan mode"
+            # AskUserQuestion is the one interactive tool plan mode
+            # promises: EnterPlanMode's own instructions tell the model to
+            # "Use AskUserQuestion to clarify requirements", and asking
+            # the user mutates nothing — blocking it left the read-only
+            # phase with no way to resolve an ambiguity short of exiting.
+            if canonical == "askuserquestion":
+                return "allow", "asking the user stays available in plan mode"
             if level == "ALWAYS_ALLOW" or lname.startswith(READONLY_NAME_PREFIXES):
                 return "allow", "read-only tool allowed in plan mode"
             return (
