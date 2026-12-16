@@ -184,6 +184,11 @@ _TOOL_PERMISSIONS: dict[str, ToolPermissionLevel] = {
     # spawning it needs approval here — it was unlisted (NORMAL + default-
     # allow "system" scope) and auto-approved with no prompt.
     "WorktreeAgent": ToolPermissionLevel.REQUIRES_APPROVAL,
+    # mcode: launches the external MiniMax Code CLI headless (`mcode exec
+    # <prompt>`), an unsupervised coding agent outside LuckyD's own approval
+    # hooks. It was unlisted (NORMAL + default-allow "system" scope) and
+    # auto-approved with no prompt — the parent-side prompt is the only gate.
+    "mcode": ToolPermissionLevel.REQUIRES_APPROVAL,
 }
 
 #: Public view of tool -> permission-level mapping (used by tests and UI).

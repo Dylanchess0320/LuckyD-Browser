@@ -174,6 +174,9 @@ _TOOL_SCOPE_OVERRIDES: dict[str, str] = {
     # prompt is the only human gate, so it must sit in "agents" (default
     # ask), not fall through to the default-allow "system" scope.
     "WorktreeAgent": "agents",
+    # mcode spawns an external headless coding agent — same "agents" scope
+    # rationale as WorktreeAgent/jules_dispatch, not default-allow "system".
+    "mcode": "agents",
     # Cloud agent delegation (Jules): dispatches a coding task that opens
     # a PR on the user's GitHub account. "agents" (default ask) — not the
     # default-allow "system" fallback the lowercase name used to land in.
