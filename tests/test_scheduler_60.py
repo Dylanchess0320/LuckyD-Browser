@@ -154,6 +154,25 @@ class TestValidation:
         )
         assert "browser" in scopes
 
+    def test_mcp_scope_validates_as_trust_id(self, data_dir):
+        """The 'mcp' scope id (trust.scope_of's id, not 'MCP') must validate:
+        the unattended hook approves via `scope in allow_scopes`, so a
+        differently-cased grant would silently deny every MCP tool at run
+        time — and the effective id would be rejected at creation."""
+        scopes = validate_schedule_fields(
+            name="x",
+            prompt="y",
+            kind="every",
+            every_minutes=10,
+            allow_scopes=["read", "mcp"],
+        )
+        assert "mcp" in scopes
+        hook = UnattendedApprovalHook(scopes, session_id="t")
+        # Registered MCP tools: the explicit MCPList override and the
+        # mcp__<server>__<tool> naming both resolve to the lowercase id.
+        assert hook.before_tool("MCPList", {}, _ctx()) is None
+        assert hook.before_tool("mcp__srv__read", {}, _ctx()) is None
+
 
 # ── store ─────────────────────────────────────────────────────────────────
 

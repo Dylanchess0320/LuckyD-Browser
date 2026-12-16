@@ -154,7 +154,11 @@ VALID_SCOPES = {
     "git",
     "memory",
     "agents",
-    "MCP",
+    # Canonical lowercase id, matching trust.SCOPES / scope_of(): the
+    # unattended hook approves via `scope in allow_scopes`, and scope_of
+    # returns "mcp" — an "MCP" grant here would silently deny every
+    # MCP tool at run time.
+    "mcp",
     "system",
 }
 # Scopes that can NEVER be granted to an unattended schedule.
