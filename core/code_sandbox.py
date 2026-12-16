@@ -59,6 +59,9 @@ FORBIDDEN_IMPORTS: frozenset[str] = frozenset(
 )
 
 #: Dotted attribute calls that are always blocked in untrusted mode.
+#: Blocking applies to the attribute reference itself, not just direct
+#: calls, so binding ``f = os.system`` and calling ``f()`` later — or
+#: passing the function as a callback — cannot dodge the gate.
 FORBIDDEN_CALLS: frozenset[str] = frozenset(
     {
         "os.system",
@@ -564,8 +567,16 @@ class CodeExecutionSandbox:
             # Forbidden dunder attribute access — catches MRO traversal,
             # subclass enumeration, and introspection escapes like
             # ().__class__.__mro__[1].__subclasses__()
-            elif isinstance(node, ast.Attribute) and node.attr in FORBIDDEN_DUNDER_ATTRS:
-                return f"access to forbidden attribute '{node.attr}' (line {node.lineno})"
+            elif isinstance(node, ast.Attribute):
+                if node.attr in FORBIDDEN_DUNDER_ATTRS:
+                    return f"access to forbidden attribute '{node.attr}' (line {node.lineno})"
+                # Aliased forbidden calls: ``f = os.system`` followed by
+                # ``f('x')``, or ``map(os.system, cmds)``, reference the
+                # function without a direct call, so the Call gate above
+                # never sees them. Block the dotted attribute itself.
+                dotted = _call_name(node)
+                if dotted in FORBIDDEN_CALLS:
+                    return f"access to forbidden call '{dotted}' (line {node.lineno})"
         return None
 
     # ── Lint rules ─────────────────────────────────────────────────────

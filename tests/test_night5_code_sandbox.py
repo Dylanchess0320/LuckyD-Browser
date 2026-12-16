@@ -68,6 +68,12 @@ def test_validate_syntax_error_reports_line(sandbox):
         ("getattr(obj, 'x')\n", "getattr"),
         ("import os\nos.system('ls')\n", "os.system"),
         ("import os\nos.remove('f')\n", "os.remove"),
+        # Aliased forbidden calls: reference without a direct call.
+        ("import os\nf = os.system\nf('echo pwned')\n", "os.system"),
+        ("import os\nmap(os.system, ['ls'])\n", "os.system"),
+        ("import os\ncb = os.popen\n", "os.popen"),
+        # Same attribute name on another object is not os.<name> — allowed.
+        ("values = [1]\nvalues.remove(1)\n", None),
         ("().__class__\n", "__class__"),
         ("x.__subclasses__()\n", "__subclasses__"),
     ],
