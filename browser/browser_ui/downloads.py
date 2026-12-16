@@ -75,12 +75,30 @@ class DownloadsDock(QDockWidget):
         self._urls: dict[int, str] = {}  # did → source URL (for retry)
         self._load_history()
 
+    def _unique_name(self, wanted: str) -> str:
+        """A download file name that does not collide with this session's.
+
+        Qt WebEngine writes the app-set ``downloadFileName`` as-is — no
+        uniquification: two live downloads handed the same name race for
+        one file on disk, corrupting the first (or failing the second
+        open on Windows' exclusive lock). Suffix the stem " (N)" Chrome-style
+        while any earlier download in ``_paths`` still owns the name.
+        """
+        taken = {p.name for p in self._paths.values()}
+        if wanted not in taken:
+            return wanted
+        stem, suffix = Path(wanted).stem, Path(wanted).suffix
+        n = 1
+        while f"{stem} ({n}){suffix}" in taken:
+            n += 1
+        return f"{stem} ({n}){suffix}"
+
     # ── entry point (called by profile.downloadRequested) ────────────
 
     def handle_download(self, download: QWebEngineDownloadRequest) -> None:
         target_dir = self._settings.get("download_dir") or str(Path.home() / "Downloads")
         download.setDownloadDirectory(target_dir)
-        download.setDownloadFileName(download.suggestedFileName())
+        download.setDownloadFileName(self._unique_name(download.suggestedFileName()))
 
         did = download.id()
         self._downloads[did] = download
@@ -90,7 +108,7 @@ class DownloadsDock(QDockWidget):
         except Exception:
             self._urls[did] = ""
 
-        item = QListWidgetItem(f"⬇ {download.suggestedFileName()} — starting…")
+        item = QListWidgetItem(f"⬇ {download.downloadFileName()} — starting…")
         item.setData(Qt.ItemDataRole.UserRole, did)
         self.list.insertItem(0, item)
 
