@@ -106,6 +106,30 @@ class TestPersistedQueue:
         assert [row[:2] for row in rows] == [("https://example.com/normal.zip", "normal.zip")]
 
 
+class TestHistoryOrdering:
+    def test_tied_timestamps_newest_first(self, tmp_path, monkeypatch):
+        """Same-tick finishes stay newest-first (id tie-breaker).
+
+        record_download stamps time.time() internally; back-to-back
+        finishes can share a timestamp on Windows' coarse clock (the
+        same tie Storage.recent() already breaks with ``id DESC``).
+        Without the tie-breaker, download_history() returned the OLDER
+        row first and the dock's restored "newest first" list rendered
+        an older download above a newer one.
+        """
+        import browser_core.storage as storage_module
+
+        store = Storage(tmp_path / "browser.db")
+        # Freeze the clock only inside storage's namespace.
+        monkeypatch.setattr(
+            storage_module, "time", type("T", (), {"time": staticmethod(lambda: 1000.0)})
+        )
+        store.record_download("https://a/first.zip", "first.zip", "completed")
+        store.record_download("https://b/second.zip", "second.zip", "completed")
+        rows = store.download_history()
+        assert [row[1] for row in rows] == ["second.zip", "first.zip"]
+
+
 class TestRetry:
     def test_interrupt_offers_retry_and_reruns_url(self, tmp_path):
         seen = []
