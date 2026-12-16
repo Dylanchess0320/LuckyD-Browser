@@ -49,6 +49,22 @@ def test_https_only_still_upgrades_public_alias_spellings() -> None:
         assert upgrade_url(url) is not None, url
 
 
+def test_signed_and_underscored_ipv4_forms_keep_hostname_behavior() -> None:
+    # int() accepts "-1"/"+1"/"1_0" but Chromium does not parse them as
+    # IPv4: "-1" used to raise AddressValueError out of upgrade_url()
+    # (crashing the navigation slot), and "+2130706433" / "1_0.0.0.1"
+    # were wrongly exempted as loopback/private aliases.
+    for url in (
+        "http://-1/",
+        "http://-1.0.0.0/",
+        "http://+2130706433/",
+        "http://1_0.0.0.1/",
+        "http://0x-1/",
+    ):
+        assert is_upgradable(url), url
+        assert upgrade_url(url) is not None, url
+
+
 def test_invalid_ipv4_forms_keep_hostname_behavior() -> None:
     # Chromium refuses these as IPs (5 parts, first part > 255, bad
     # octal) and treats them as hostnames — HTTPS-Only keeps upgrading.
