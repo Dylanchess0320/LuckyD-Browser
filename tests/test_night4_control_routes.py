@@ -187,6 +187,21 @@ def test_tab_activate(server) -> None:
     assert json.loads(data)["index"] == 2
 
 
+def test_tab_activate_missing_index_targets_current(server) -> None:
+    """No index in the body must not silently focus the FIRST tab.
+
+    /tab/close with {} closes the CURRENT tab (test_tab_close_default_index)
+    and /tab/action resolves a missing index the same way; the activate
+    route used to default to 0, so an index-less request aimed the
+    automation surface (snapshot/act/eval all operate on the active tab)
+    at the wrong page. The backend receives -1 and resolves it to the
+    current tab.
+    """
+    status, _, _, data = _req(server, "POST", "/tab/activate", body={}, headers=_authz())
+    assert status == 200
+    assert json.loads(data)["index"] == -1  # current-tab sentinel, never 0
+
+
 def test_tab_activate_non_int_index_is_500(server) -> None:
     status, _, _, data = _req(
         server, "POST", "/tab/activate", body={"index": "abc"}, headers=_authz()
