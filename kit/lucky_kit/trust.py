@@ -166,11 +166,21 @@ _SCOPE_PREFIXES: tuple[tuple[str, str], ...] = (
 
 
 def scope_of(tool_name: str) -> str:
-    """Return the permission scope id for a tool name."""
-    if tool_name in _TOOL_SCOPE_OVERRIDES:
-        return _TOOL_SCOPE_OVERRIDES[tool_name]
+    """Return the permission scope id for a tool name.
+
+    Lookup is case-insensitive: tool names arrive from the model in any
+    case, but the override/prefix tables use PascalCase keys. ``bash``
+    and ``Bash`` must resolve to the same scope, or a lowercased name
+    silently falls through to the "system" scope (whose default policy
+    is allow) — auto-approving exactly the dangerous tools and bypassing
+    per-site browser rules for lowercased browser tools.
+    """
+    lowered = (tool_name or "").lower()
+    for key, scope in _TOOL_SCOPE_OVERRIDES.items():
+        if key.lower() == lowered:
+            return scope
     for prefix, scope in _SCOPE_PREFIXES:
-        if tool_name.startswith(prefix):
+        if lowered.startswith(prefix.lower()):
             return scope
     return "system"
 
