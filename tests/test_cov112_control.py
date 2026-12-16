@@ -3002,7 +3002,19 @@ def test_perform_act_type_success_recorded():
     assert entries[0]["new_value"] == "hello"
 
 
-@pytest.mark.parametrize("select_result", ["element not found: [1]", "no option matching 'zz'"])
+@pytest.mark.parametrize(
+    "select_result",
+    [
+        # The strings _SELECT_JS actually returns on failure (agent.py):
+        # a missing/not-<select> element, and text that matches no option.
+        "not a select",
+        "no matching option",
+        # Anything else must not be recorded either: the recording
+        # contract is the "selected " success prefix, not a blacklist.
+        "element not found: [1]",
+        "no option matching 'zz'",
+    ],
+)
 def test_perform_act_select_failure_not_recorded(select_result):
     cs = _load_cs()
     be, *_rest, page = _qt_backend()
@@ -3014,11 +3026,28 @@ def test_perform_act_select_failure_not_recorded(select_result):
 
 
 def test_perform_act_select_success_recorded():
-    be, *_rest = _qt_backend()
-    assert be._perform_act({"action": "select", "index": 1, "text": "b"}) == "ok"
+    cs = _load_cs()
+    be, *_rest, page = _qt_backend()
+    select_js = cs._SELECT_JS.format(i=1, text=json.dumps("b"))
+    page._exact_results[select_js] = "selected Beta"
+    assert be._perform_act({"action": "select", "index": 1, "text": "b"}) == "selected Beta"
     entries = be.undo_stack()
     assert entries[0]["kind"] == "select"
     assert entries[0]["new_value"] == "b"
+
+
+def test_perform_act_select_failure_leaves_undo_useful():
+    """Regression: the pre-fix failure-prefix pair matched nothing
+    _SELECT_JS returns, so a failed select pushed a phantom reversible
+    entry — the next "undo" burned itself reverting an action that never
+    happened instead of reporting nothing (or reaching the genuinely
+    previous one)."""
+    cs = _load_cs()
+    be, *_rest, page = _qt_backend()
+    select_js = cs._SELECT_JS.format(i=1, text=json.dumps("zz"))
+    page._exact_results[select_js] = "no matching option"
+    assert be._perform_act({"action": "select", "index": 1, "text": "zz"}) == "no matching option"
+    assert be._perform_act({"action": "undo"}) == "nothing to undo"
 
 
 # ── backend ask(): bridge rebuilding, empty answers, forced modes ─────
