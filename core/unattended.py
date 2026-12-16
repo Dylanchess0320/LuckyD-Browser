@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from core.approval_hook import ApprovalHook
+from core.approval_hook import ApprovalHook, canonical_tool_name
 from core.trust import scope_of
 from core.types import HookContext, ToolPermissionLevel
 
@@ -54,6 +54,13 @@ class UnattendedApprovalHook(ApprovalHook):
     def before_tool(self, tool_name: str, tool_args: dict, ctx: HookContext) -> dict | None:
         from core.scheduler import HARD_DENY_SCOPES
 
+        # Canonicalize before the verdict (same fix as ApprovalHook.before_tool):
+        # this boundary is decided by scope, and scope_of() maps the RAW name
+        # — a registered alias ("WebTask" -> BrowserUse) prefix-matches "Web"
+        # into the "network" scope, letting a read-only web grant silently
+        # approve full browser control. The deny receipt must name the real
+        # tool too.
+        tool_name = canonical_tool_name(tool_name)
         level = self.get_permission(tool_name)
         scope = scope_of(tool_name)
         clean = {k: v for k, v in tool_args.items() if not k.startswith("_")}

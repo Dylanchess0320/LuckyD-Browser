@@ -14,6 +14,7 @@ import time
 import pytest
 
 import core.trust as trust_mod
+import tools.browser_use_tool  # noqa: F401  (registers BrowserUse + its aliases)
 from core.approval_hook import ApprovalHook
 from core.types import HookContext, ToolApprovalResult, ToolPermissionLevel
 from core.unattended import UnattendedApprovalHook
@@ -337,6 +338,29 @@ def test_unattended_denies_unlisted_scopes(trust_tmp):
     assert "not in schedule's allowed scopes" in res["content"]
     # Never parks in the interactive pending queue.
     assert hook.pending_requests() == []
+
+
+def test_unattended_alias_cannot_dodge_scope_boundary(trust_tmp):
+    """A registered alias must get the canonical tool's verdict.
+
+    scope_of() maps the RAW name: "WebTask"/"WebAgent" (BrowserUse's
+    registered aliases) prefix-match "Web" into the "network" scope, so a
+    schedule granted read-only web access used to approve full AI browser
+    control — while the canonical "BrowserUse" (scope "browser") was
+    correctly denied. Same alias-canonicalization fix as
+    ApprovalHook.before_tool.
+    """
+    hook = UnattendedApprovalHook(["read", "network"], session_id="u")
+    ctx = HookContext(turn=0, messages=[], config=None)
+    for name in ("WebTask", "WebAgent", "BrowserUse"):
+        res = hook.before_tool(name, {"task": "log in and buy"}, ctx)
+        assert res is not None, name
+        # Deny receipt names the real (canonical) tool and its true scope.
+        assert "BrowserUse" in res["content"], name
+        assert "scope 'browser'" in res["content"], name
+    # The read-only web tools the "network" grant was meant for stay approved.
+    assert hook.before_tool("WebFetch", {"url": "https://example.com", "_id": "u7"}, ctx) is None
+    assert hook.before_tool("WebSearch", {"query": "x", "_id": "u8"}, ctx) is None
 
 
 def test_unattended_denies_blocked_tool(trust_tmp):
