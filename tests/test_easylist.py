@@ -160,6 +160,15 @@ class TestParse:
         fs.parse_text("/adx(\\d+/$script\n")
         assert fs.match("https://x.com/adx123/a.js", "x.com", RT_SCRIPT, "") is None
 
+    def test_pure_regex_dollar_not_an_option_separator(self):
+        # ``/…/`` is a regex with NO options: the ``$`` inside belongs to
+        # the regex (``…$`` end anchor), not to an option list. The
+        # option split used to drop these wholesale while the matcher's
+        # regex path (``_Rule._regex``) fully supported them.
+        rule = parse_line("/banner$/")
+        assert rule is not None and rule.types is None
+        assert parse_line("@@/banner$/") is not None
+
 
 # ── FilterSet matching ──────────────────────────────────────────────────
 
@@ -255,6 +264,33 @@ class TestMatch:
         )
         hit = fs.match("https://ads.example.com/", "ads.example.com", RT_SCRIPT, "")
         assert hit is not None and hit.raw == "||ads.example.com^|"
+
+    def test_pure_regex_dollar_rule_fires(self):
+        # Pure ``/…$/`` regex rules used to be dropped at parse time
+        # because the ``$`` anchor inside the regex was mistaken for
+        # the option separator — rule_count claimed 0 installed while
+        # the matcher could have enforced them.
+        fs = FilterSet()
+        fs.parse_text(
+            r"""
+/banner$/
+/^https?:\/\/104\.154\..{100,}$/
+"""
+        )
+        assert fs.rule_count == 2
+        hit = fs.match("https://cdn.example.com/banner", "cdn.example.com", RT_SCRIPT, "")
+        assert hit is not None and hit.raw == "/banner$/"
+        # ``$`` anchors at the very end: a longer path must not fire.
+        assert (
+            fs.match("https://cdn.example.com/banner/x", "cdn.example.com", RT_SCRIPT, "") is None
+        )
+        # upstream-shaped ``https?`` regex with a real end anchor
+        long_tail = "https://104.154.9.9/" + "a" * 110
+        hit2 = fs.match(long_tail, "104.154.9.9", RT_IMAGE, "page.example")
+        assert hit2 is not None and hit2.raw == r"/^https?:\/\/104\.154\..{100,}$/"
+        assert (
+            fs.match("https://104.154.9.9/short", "104.154.9.9", RT_IMAGE, "page.example") is None
+        )
 
     def test_stats(self):
         fs = _fs()
