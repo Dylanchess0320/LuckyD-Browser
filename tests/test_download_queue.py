@@ -345,3 +345,41 @@ class TestSharedDownloadOwner:
     def test_none_active_uses_newest_normal_window(self):
         normal = self._win()
         assert shared_download_owner(None, [normal]) is normal
+
+
+class TestSystemDownloadsFolder:
+    """Empty ``download_dir`` must mean the SYSTEM Downloads folder.
+
+    settings.py documents the empty value as "system Downloads folder"
+    and the Settings dialog's placeholder promises the same, but the
+    dock hardcoded ``Path.home()/Downloads``. On a default-located
+    profile the two agree; on every redirected one (OneDrive folder
+    backup, a manual Properties → Location move, corporate policy) the
+    Windows known folder points somewhere else entirely — downloads
+    landed in a folder Windows does not present as Downloads, and "Open
+    Downloads Folder" opened the wrong one.
+    """
+
+    def test_known_folder_wins_over_home_guess(self, monkeypatch):
+        moved = "D:/Moved/Downloads"
+        monkeypatch.setattr(_downloads_mod, "_known_downloads_dir", lambda: moved)
+        assert _downloads_mod.default_downloads_dir() == moved
+
+    def test_known_folder_failure_keeps_home_fallback(self, monkeypatch):
+        monkeypatch.setattr(_downloads_mod, "_known_downloads_dir", lambda: "")
+        assert _downloads_mod.default_downloads_dir() == str(Path.home() / "Downloads")
+
+    def test_handle_download_targets_system_folder(self, monkeypatch, tmp_path):
+        moved = str(tmp_path / "MovedDownloads")
+        monkeypatch.setattr(_downloads_mod, "_known_downloads_dir", lambda: moved)
+        dock = _dock(tmp_path)
+        dock._settings.get.return_value = ""  # empty setting = the default
+        dock.handle_download(_download())
+        dock._downloads[7].setDownloadDirectory.assert_called_once_with(moved)
+        assert dock._paths[7] == Path(moved) / "file.zip"
+        assert dock._target_dir() == moved  # "Open Downloads Folder" agrees
+
+    def test_explicit_download_dir_beats_system_folder(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(_downloads_mod, "_known_downloads_dir", lambda: "D:/Nope")
+        dock = _dock(tmp_path)  # settings.get -> str(tmp_path)
+        assert dock._target_dir() == str(tmp_path)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,64 @@ def _fmt_size(num: int | float) -> str:
 
 
 _FINISH_ICONS = {"completed": "✅", "cancelled": "🚫", "interrupted": "⚠"}
+
+
+def _known_downloads_dir() -> str:
+    """Windows' real Downloads folder via the known-folder API ("" otherwise).
+
+    ``Path.home()/Downloads`` is a guess, not the system folder: OneDrive
+    folder backup, corporate policy or a manual "Move…" (Properties →
+    Location) relocate the real Downloads somewhere else, and Explorer,
+    the taskbar jump list and every other app follow the known-folder
+    pointer — a browser hardcoding the guess quietly drops files where
+    the user never looks.
+    """
+    if sys.platform != "win32":
+        return ""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class _GUID(ctypes.Structure):
+            _fields_ = [
+                ("data1", wintypes.DWORD),
+                ("data2", wintypes.WORD),
+                ("data3", wintypes.WORD),
+                ("data4", ctypes.c_ubyte * 8),
+            ]
+
+        # KNOWNFOLDERID FOLDERID_Downloads {374DE290-123F-4565-9164-39C4925E467B}
+        guid = _GUID(
+            0x374DE290,
+            0x123F,
+            0x4565,
+            (ctypes.c_ubyte * 8)(0x91, 0x64, 0x39, 0xC4, 0x92, 0x5E, 0x46, 0x7B),
+        )
+        ptr = ctypes.c_wchar_p()
+        if (
+            ctypes.windll.shell32.SHGetKnownFolderPath(
+                ctypes.byref(guid), 0, None, ctypes.byref(ptr)
+            )
+            != 0
+        ):
+            return ""
+        try:
+            return str(ptr.value or "")
+        finally:
+            ctypes.windll.ole32.CoTaskMemFree(ptr)
+    except Exception:
+        return ""
+
+
+def default_downloads_dir() -> str:
+    """Where an empty ``download_dir`` setting sends downloads.
+
+    The OS-known Downloads folder on Windows (see
+    ``_known_downloads_dir``); ``Path.home()/Downloads`` off-Windows or
+    when the query fails. Identical to the old guess on default-located
+    profiles, correct on redirected ones.
+    """
+    return _known_downloads_dir() or str(Path.home() / "Downloads")
 
 
 def shared_download_owner(active: Any, windows: Any) -> Any:
@@ -145,7 +204,7 @@ class DownloadsDock(QDockWidget):
     # ── entry point (called by profile.downloadRequested) ────────────
 
     def handle_download(self, download: QWebEngineDownloadRequest) -> None:
-        target_dir = self._settings.get("download_dir") or str(Path.home() / "Downloads")
+        target_dir = self._settings.get("download_dir") or default_downloads_dir()
         download.setDownloadDirectory(target_dir)
         download.setDownloadFileName(self._unique_name(download.suggestedFileName(), target_dir))
 
@@ -338,7 +397,7 @@ class DownloadsDock(QDockWidget):
     # ── helpers ──────────────────────────────────────────────────────
 
     def _target_dir(self) -> str:
-        return self._settings.get("download_dir") or str(Path.home() / "Downloads")
+        return self._settings.get("download_dir") or default_downloads_dir()
 
     def _open_folder(self) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(self._target_dir()))

@@ -61,7 +61,7 @@ from .dialogs import (
     ScriptsDialog,
     SettingsDialog,
 )
-from .downloads import DownloadsDock
+from .downloads import DownloadsDock, default_downloads_dir
 from .icons import letter_tile
 from .omnibox import Omnibox, display_url_text
 from .palette import CommandPalette
@@ -1724,7 +1724,7 @@ class MainWindow(QMainWindow):
             return
         from browser_core.screenshot import capture_b64, suggested_name
 
-        folder = str(self.settings.get("download_dir", "") or "") or str(Path.home() / "Downloads")
+        folder = str(self.settings.get("download_dir", "") or "") or default_downloads_dir()
         path, _ = QFileDialog.getSaveFileName(
             self,
             "Save Screenshot",
@@ -1774,7 +1774,7 @@ class MainWindow(QMainWindow):
             return
         from browser_core.screenshot import capture_full_b64, suggested_name
 
-        folder = str(self.settings.get("download_dir", "") or "") or str(Path.home() / "Downloads")
+        folder = str(self.settings.get("download_dir", "") or "") or default_downloads_dir()
         suggested = suggested_name(url).replace(".jpg", "-full.jpg")
         path, _ = QFileDialog.getSaveFileName(
             self,
