@@ -102,7 +102,14 @@ class PermissionStore:
             self._data = {}
             return
         sites = raw.get("sites") if isinstance(raw, dict) else None
-        self._data = sites if isinstance(sites, dict) else {}
+        if not isinstance(sites, dict):
+            self._data = {}
+            return
+        # Persisted JSON is untrusted input (hand-edited, older format,
+        # partial corruption): a non-dict site value must never crash the
+        # featurePermissionRequested slot, set(), or the Site Permissions
+        # dialog — drop only the malformed rows, keep the valid ones.
+        self._data = {origin: site for origin, site in sites.items() if isinstance(site, dict)}
 
     def save(self) -> bool:
         """Persist permissions atomically. Returns True on success; logs and
