@@ -26,6 +26,11 @@ def _utcnow() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _safe_name(session_id: str) -> str:
+    """File-name-safe form of a session id (alnum + '-_' only)."""
+    return "".join(c for c in session_id if c.isalnum() or c in "-_")
+
+
 def _preview_from_messages(messages: list[dict]) -> str:
     """First meaningful user message, trimmed — used as the session title."""
     for m in messages:
@@ -44,8 +49,7 @@ class SessionStore:
         self.dir.mkdir(parents=True, exist_ok=True)
 
     def _path(self, session_id: str) -> Path:
-        safe = "".join(c for c in session_id if c.isalnum() or c in "-_")
-        return self.dir / f"{safe}.json"
+        return self.dir / f"{_safe_name(session_id)}.json"
 
     # ── write ────────────────────────────────────────────────────────
 
@@ -88,8 +92,14 @@ class SessionStore:
                 return json.loads(path.read_text(encoding="utf-8"))
             except Exception:
                 return None
-        # Prefix match (e.g. /resume conv_20250722)
-        matches = sorted(self.dir.glob(f"{session_id}*.json"))
+        # Prefix match (e.g. /resume conv_20250722) — sanitized like _path()
+        # so the id stays a literal prefix, never a glob pattern: raw
+        # metacharacters would either raise out of glob() (a trailing '*'
+        # makes '**') or silently match a session the user never named.
+        safe = _safe_name(session_id)
+        if not safe:
+            return None
+        matches = sorted(self.dir.glob(f"{safe}*.json"))
         if len(matches) == 1:
             try:
                 return json.loads(matches[0].read_text(encoding="utf-8"))
