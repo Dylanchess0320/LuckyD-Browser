@@ -202,6 +202,36 @@ def test_permission_store_corrupt_file_is_empty(tmp_path: Path) -> None:
     assert PermissionStore(p).sites() == []
 
 
+def test_permission_store_corrupt_site_values_dropped_not_fatal(tmp_path: Path) -> None:
+    """A non-dict site row (hand edit / older format) must not crash the
+    featurePermissionRequested slot, set(), or the permissions dialog."""
+    p = tmp_path / "p.json"
+    p.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "sites": {
+                    "https://bad.com": "allow",  # older flat format
+                    "https://worse.com": ["camera"],  # junk
+                    "https://good.com": {"camera": "allow"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    s = PermissionStore(p)
+    # Malformed rows read as ASK instead of raising AttributeError.
+    assert s.get("https://bad.com", "camera") == ASK
+    assert s.get("https://worse.com", "camera") == ASK
+    # Valid rows survive alongside the dropped ones.
+    assert s.get("https://good.com", "camera") == ALLOW
+    assert dict(s.sites()) == {"https://good.com": {"camera": "allow"}}
+    # Saving over a malformed row repairs it instead of raising ValueError.
+    s.set("https://bad.com", "camera", DENY)
+    assert s.get("https://bad.com", "camera") == DENY
+    assert PermissionStore(p).get("https://bad.com", "camera") == DENY
+
+
 # ── session ──────────────────────────────────────────────────────────
 
 
