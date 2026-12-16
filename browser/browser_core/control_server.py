@@ -2093,7 +2093,14 @@ class QtBrowserBackend:
             self.run_js(_HIGHLIGHT_JS.format(i=index))
             time.sleep(0.15)
             result = self.run_js(_SELECT_JS.format(i=index, text=json.dumps(text)))
-            if not str(result).startswith(("element not found", "no option matching")):
+            # _SELECT_JS answers "selected <opt>" on success; its failure
+            # strings are "not a select" / "no matching option" (agent.py).
+            # The old prefix pair ("element not found" / "no option
+            # matching") matched nothing the JS can return, so every
+            # failed select pushed a phantom reversible entry and the next
+            # undo burned itself reverting an action that never happened.
+            # Same success-prefix contract as JsDriver.act's select branch.
+            if str(result).startswith("selected "):
                 self._undo_stack.push(
                     {
                         "kind": "select",
