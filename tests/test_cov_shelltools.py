@@ -513,6 +513,90 @@ async def test_git_pr_gh_failure(git_repo, tmp_path, monkeypatch) -> None:
     assert out.error is True and "gh CLI error: denied" in out.text
 
 
+class _HangingProc:
+    """Fake subprocess whose communicate() never finishes.
+
+    Raising asyncio.TimeoutError is exactly what asyncio.wait_for does
+    when its timeout fires while the real child is still running.
+    """
+
+    def __init__(self) -> None:
+        self.returncode = None
+        self.killed = False
+        self.reaped = False
+
+    async def communicate(self):
+        raise asyncio.TimeoutError()
+
+    async def wait(self):
+        self.reaped = True
+        return -9
+
+    def kill(self):
+        self.killed = True
+
+
+async def test_run_git_timeout_kills_child_and_names_cause(monkeypatch) -> None:
+    """Regression: a hung git child must be killed, not leaked.
+
+    _run_git's timeout path used to fall into the generic ``except
+    Exception``: str(TimeoutError) is "" so callers showed the vague
+    "git error" fallback, and no kill existed anywhere — the child kept
+    running after the tool had already reported failure (same leak
+    class BashTool/PowerShellTool fixed with _kill_process_tree).
+    """
+    proc_holder: dict = {}
+
+    async def _capture_exec(*args, **kwargs):
+        proc = _HangingProc()
+        proc_holder["proc"] = proc
+        return proc
+
+    monkeypatch.setattr(git_tools.asyncio, "create_subprocess_exec", _capture_exec)
+    code, out, err = await git_tools._run_git(["status", "--short"])
+    assert code == -1 and out == ""
+    assert "TIMEOUT" in err and "60s" in err, err
+    proc = proc_holder["proc"]
+    assert proc.killed is True  # no leaked child
+    assert proc.reaped is True  # kill was followed by wait(): no zombie
+
+
+async def test_git_status_timeout_reports_timeout_not_vague_error(monkeypatch) -> None:
+    """The TIMEOUT message must ride ToolOutput so the model can act on it."""
+
+    async def _hang_exec(*args, **kwargs):
+        return _HangingProc()
+
+    monkeypatch.setattr(git_tools.asyncio, "create_subprocess_exec", _hang_exec)
+    out = await git_tools.GitStatus().execute()
+    assert out.error is True
+    assert "TIMEOUT" in out.text and "git status" in out.text
+
+
+async def test_git_pr_gh_timeout_kills_and_does_not_raise(monkeypatch) -> None:
+    """Regression: GitPR's gh leg leaked the child AND let TimeoutError
+    escape execute() as a generic "Tool execution error"."""
+    real_exec = git_tools.asyncio.create_subprocess_exec
+    proc_holder: dict = {}
+
+    async def _fake_push(args, cwd="."):
+        return 0, "pushed", ""
+
+    async def _hang_gh(*args, **kwargs):
+        if args and os.path.basename(str(args[0])).lower() in ("gh", "gh.exe"):
+            proc = _HangingProc()
+            proc_holder["proc"] = proc
+            return proc
+        return await real_exec(*args, **kwargs)
+
+    monkeypatch.setattr(git_tools, "_run_git", _fake_push)
+    monkeypatch.setattr(git_tools.asyncio, "create_subprocess_exec", _hang_gh)
+    out = await git_tools.GitPR().execute(title="T")
+    assert out.error is True and "timed out" in out.text
+    proc = proc_holder["proc"]
+    assert proc.killed is True and proc.reaped is True
+
+
 # ═══════════════════════════ schedule_tools ═══════════════════════════
 
 

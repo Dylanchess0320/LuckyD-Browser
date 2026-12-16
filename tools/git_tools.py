@@ -5,6 +5,7 @@ Git integration tools: status, diff, log, commit, add, push, branch, PR.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 
 from .base import ToolBase, ToolOutput
 from .registry import register_tool
@@ -28,6 +29,17 @@ async def _run_git(args: list[str], cwd: str = ".") -> tuple[int, str, str]:
         )
     except FileNotFoundError:
         return -1, "", "git not found. Install git or add it to PATH."
+    except asyncio.TimeoutError:
+        # Kill the child so a hung git (stuck credential prompt, dead
+        # network mount) never outlives the tool call — same leak fix
+        # BashTool/PowerShellTool already received. wait_for cancelled
+        # communicate() but left the process running. Also name the
+        # cause: str(TimeoutError) is "" so callers used to show the
+        # vague "git error" fallback with no hint the command hung.
+        with contextlib.suppress(Exception):
+            proc.kill()
+            await proc.wait()
+        return -1, "", f"TIMEOUT: git {' '.join(args)} exceeded 60s limit"
     except Exception as e:
         return -1, "", str(e)
 
@@ -200,7 +212,19 @@ class GitPR(ToolBase):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=60.0)
+            try:
+                stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=60.0)
+            except asyncio.TimeoutError:
+                # Same kill-on-timeout contract as _run_git: never leak
+                # a hung gh child, and say it timed out instead of
+                # letting TimeoutError escape execute() as a generic
+                # "Tool execution error".
+                with contextlib.suppress(Exception):
+                    proc.kill()
+                    await proc.wait()
+                return ToolOutput(
+                    text="gh CLI timed out after 60s (PR creation abandoned)", error=True
+                )
             out = stdout.decode("utf-8", errors="replace")
             err = stderr.decode("utf-8", errors="replace")
             if proc.returncode != 0:
