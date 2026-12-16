@@ -103,7 +103,7 @@ class McodeTool(ToolBase):
         },
     }
     aliases: list[str] = []
-    permission_level = "NORMAL"
+    permission_level = "REQUIRES_APPROVAL"
     tracks_files = False
     timeout_sec: float | None = None
 
