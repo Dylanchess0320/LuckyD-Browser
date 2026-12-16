@@ -114,6 +114,18 @@ _STOPWORDS = frozenset(
 )
 
 
+def _escape_like(text: str) -> str:
+    """Escape SQL LIKE metacharacters so an id prefix stays literal.
+
+    ``get()``'s prefix lookup interpolates the caller-supplied id into a
+    LIKE pattern; ``%`` and ``_`` are wildcards there (same bug class the
+    notes search documents and fixed with an ESCAPE clause). Without
+    escaping, ``get("%")`` returned the newest memory and ``delete("%")``
+    removed a memory the caller never named.
+    """
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -354,13 +366,18 @@ class AdvancedMemorySystem:
         return mem.id
 
     def get(self, memory_id: str) -> Memory | None:
-        """Fetch by full or prefix ID (matches MemoryForget's partial lookup)."""
+        """Fetch by full or prefix ID (matches MemoryForget's partial lookup).
+
+        The prefix is USER DATA, not a pattern: ``%`` and ``_`` must match
+        themselves (same contract as the notes search's ESCAPE clause).
+        """
         with self._lock:
             row = self._conn.execute("SELECT * FROM memories WHERE id = ?", (memory_id,)).fetchone()
             if row is None:
                 row = self._conn.execute(
-                    "SELECT * FROM memories WHERE id LIKE ? ORDER BY created_at LIMIT 1",
-                    (f"{memory_id}%",),
+                    "SELECT * FROM memories WHERE id LIKE ? ESCAPE '\\' "
+                    "ORDER BY created_at LIMIT 1",
+                    (f"{_escape_like(memory_id)}%",),
                 ).fetchone()
         return Memory.from_row(row) if row else None
 

@@ -108,6 +108,21 @@ def test_get_prefix_id(memsys):
     assert memsys.get("does-not-exist") is None
 
 
+def test_get_and_delete_treat_like_metacharacters_literally(memsys):
+    # Regression: '%'/'_' in the id used to act as SQL LIKE wildcards, so
+    # get('%') returned the newest memory and delete('%') removed a
+    # memory the caller never named. Prefix lookup stays a literal prefix.
+    first = memsys.add_memory("first memory")
+    second = memsys.add_memory("second memory")
+    assert memsys.get("%") is None
+    assert memsys.get("_") is None
+    assert memsys.get("a_b%") is None
+    assert memsys.delete("%") is False
+    assert memsys.get(first).content == "first memory"
+    assert memsys.get(second).content == "second memory"
+    assert memsys.get(second[:8]).id == second  # prefix lookup still works
+
+
 def test_delete_full_and_prefix(memsys):
     mid = memsys.add_memory("to be deleted")
     assert memsys.delete(mid) is True
