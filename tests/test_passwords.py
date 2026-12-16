@@ -140,6 +140,28 @@ class TestNormalize:
         assert normalize_origin("   ") == ""
         assert host_of("") == ""
 
+    def test_malformed_input_never_raises(self):
+        """Unbalanced IPv6 brackets / bad ports are junk, not exceptions.
+
+        urlsplit raises ValueError("Invalid IPv6 URL") for unbalanced
+        brackets, and ``.port`` raises for a non-numeric or out-of-range
+        port (a bare ``about:blank`` even parses as host "about" +
+        port "blank"). normalize_origin feeds the Add/Edit login dialogs
+        and the autofill QWebChannel slots — a raise there escapes the
+        Qt slot and Save silently does nothing, so malformed input must
+        normalize to "" exactly like every other unparsable string.
+        """
+        for bad in (
+            "http://[::1",
+            "https://[::1x",
+            "[::1",
+            "http://example.com:99999",
+            "example.com:abc",
+            "about:blank",
+        ):
+            assert normalize_origin(bad) == "", bad
+            assert host_of(bad) == "", bad
+
     def test_host_of(self):
         assert host_of("https://EXAMPLE.com/p") == "example.com"
 
@@ -170,6 +192,14 @@ class TestPasswordManager:
         assert manager.add("", "alice", "x")["state"] == "error"
         assert manager.add("https://x.com", "", "x")["state"] == "error"
         assert manager.add("https://x.com", "alice", "")["state"] == "error"
+
+    def test_add_malformed_origin_is_clean_error(self, manager):
+        """Typing/pasting a malformed origin must surface a visible
+        error dict, never raise out of the dialog's Save slot."""
+        for bad in ("http://[::1", "https://host:99999", "example.com:abc", "about:blank"):
+            result = manager.add(bad, "alice", "pw")
+            assert result["state"] == "error", bad
+            assert "error" in result
 
     def test_update_changes_password(self, manager, tmp_path):
         if not IS_WINDOWS:
@@ -234,6 +264,19 @@ class TestPasswordManager:
 
     def test_update_missing_login(self, manager):
         assert manager.update("https://nope.com", "ghost", new_password="x")["state"] == "error"
+
+    def test_update_malformed_new_origin_falls_back_cleanly(self, manager):
+        """Editing a login with a garbage new site treats it as
+        "not provided" (old origin kept) instead of raising."""
+        if not IS_WINDOWS:
+            pytest.skip("DPAPI storage is Windows-only")
+        manager.add("https://example.com", "alice", "hunter2")
+        result = manager.update("https://example.com", "alice", new_origin_url="http://[::1")
+        assert result["state"] == "ok"
+        assert result["origin_url"] == "https://example.com"
+        entries = manager.list_entries()
+        assert len(entries) == 1
+        assert entries[0]["origin_url"] == "https://example.com"
 
     def test_delete(self, manager):
         if not IS_WINDOWS:
@@ -345,6 +388,18 @@ class TestAutofillBridge:
         emitted = []
         br.loginsReady.connect(lambda tok, payload: emitted.append(payload))
         br.requestLogins("example.com", "tok-1")
+        assert json.loads(emitted[0]) == []
+
+    def test_unparsable_page_url_gets_quiet_empty_answer(self):
+        """A page whose URL cannot normalize (about:blank) must get an
+        empty answer — the slot must never raise into Qt."""
+        br = self._bridge(
+            [{"origin_url": "https://example.com", "username": "alice", "password": "pw"}],
+            lambda: "about:blank",
+        )
+        emitted = []
+        br.loginsReady.connect(lambda tok, payload: emitted.append(payload))
+        br.requestLogins("about", "tok-1")
         assert json.loads(emitted[0]) == []
 
     def test_fill_requires_valid_token_and_host(self):
