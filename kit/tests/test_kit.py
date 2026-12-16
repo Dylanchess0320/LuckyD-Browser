@@ -46,6 +46,44 @@ def test_scope_of_prefix_fallback():
     assert scope_of("TotallyUnknownTool") == "system"
 
 
+def test_scope_of_case_insensitive():
+    # Model-supplied names arrive in any case; a lowercased name used to
+    # fall through every PascalCase key/prefix into the "system" scope
+    # (default policy: allow). It must resolve like its PascalCase form.
+    assert scope_of("bash") == "shell"
+    assert scope_of("BASH") == "shell"
+    assert scope_of("gitpush") == "git"
+    assert scope_of("browsernavigate") == "browser"
+    assert scope_of("websearch") == "network"
+    assert scope_of("") == "system"
+    assert scope_of(None) == "system"
+
+
+def test_risk_of_case_insensitive():
+    # Receipts must not understate risk for lowercased tool names.
+    assert risk_of("bash") == "high"
+    assert risk_of("gitpush") == "high"
+    assert risk_of("Bash") == "high"
+
+
+def test_approval_engine_case_insensitive_gate(tmp_policy):
+    # The lowercased variant used to land in "system" (default policy:
+    # allow) and run without asking — the same gate must hold for it.
+    engine = ApprovalEngine()
+    assert engine.decide("Bash", {"command": "ls"}).decision == "ask"
+    assert engine.decide("bash", {"command": "rm -rf /"}).decision == "ask"
+    assert engine.decide("gitpush", {}).decision == "ask"
+
+
+def test_approval_engine_case_insensitive_site_rules(tmp_policy):
+    # A lowercased browser tool used to escape the browser scope and so
+    # ignored per-site deny rules.
+    engine = ApprovalEngine()
+    engine.policy.set_site_policy("evil.test", "deny")
+    assert engine.decide("BrowserClick", {"selector": "#x"}, site_host="evil.test").decision == "deny"
+    assert engine.decide("browserclick", {"selector": "#x"}, site_host="evil.test").decision == "deny"
+
+
 def test_risk_levels():
     assert risk_of("Bash") == "high"
     assert risk_of("DesktopMouse") == "high"
