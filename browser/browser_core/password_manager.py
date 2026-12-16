@@ -36,18 +36,29 @@ def normalize_origin(origin_url: str) -> str:
 
     Accepts bare hosts (``example.com``), paths and query strings; the
     manager stores the clean origin so autofill matching is exact.
+
+    Never raises: malformed input (unbalanced IPv6 brackets, a
+    non-numeric or out-of-range port — including a bare ``about:blank``
+    that parses as host "about" + port "blank") normalizes to ``""``
+    like every other unparsable string. This feeds UI mutators (the
+    Add/Edit login dialogs) and the autofill QWebChannel slots, where a
+    ValueError would escape the Qt slot and Save would silently do
+    nothing.
     """
     raw = str(origin_url or "").strip()
     if not raw:
         return ""
     if "://" not in raw:
         raw = "https://" + raw
-    parts = urlsplit(raw)
-    host = (parts.hostname or "").lower()
-    if not host:
+    try:
+        parts = urlsplit(raw)
+        host = (parts.hostname or "").lower()
+        if not host:
+            return ""
+        scheme = parts.scheme.lower() or "https"
+        port = parts.port
+    except ValueError:
         return ""
-    scheme = parts.scheme.lower() or "https"
-    port = parts.port
     if port and not ((scheme == "http" and port == 80) or (scheme == "https" and port == 443)):
         return f"{scheme}://{host}:{port}"
     return f"{scheme}://{host}"
