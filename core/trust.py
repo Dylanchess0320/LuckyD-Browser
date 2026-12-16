@@ -170,6 +170,10 @@ _TOOL_SCOPE_OVERRIDES: dict[str, str] = {
     # agents / tasks / skills
     "SubAgent": "agents",
     "AgentHandoff": "agents",
+    # Cloud agent delegation (Jules): dispatches a coding task that opens
+    # a PR on the user's GitHub account. "agents" (default ask) — not the
+    # default-allow "system" fallback the lowercase name used to land in.
+    "jules_dispatch": "agents",
     "TaskCreate": "agents",
     "TaskUpdate": "agents",
     "TaskStop": "agents",
