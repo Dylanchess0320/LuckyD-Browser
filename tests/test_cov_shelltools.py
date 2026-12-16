@@ -370,6 +370,27 @@ async def test_git_add_files(git_repo) -> None:
     assert code == 0 and "a.txt" in staged
 
 
+async def test_git_add_option_like_file_is_pathspec_not_option(git_repo) -> None:
+    """Regression: 'files' entries must reach git as pathspecs, never options.
+
+    GitAdd forwarded the model's file list verbatim, so files=["-f",
+    ".env"] ran `git add -f .env` and force-staged a gitignored
+    credential file. With the `--` pathspec separator the entry "-f" is
+    just a (nonexistent) pathspec: staging fails and .env stays ignored.
+    """
+    (git_repo / ".gitignore").write_text(".env\n")
+    (git_repo / ".env").write_text("SECRET=1\n")
+    out = await git_tools.GitAdd().execute(files=["-f", ".env"])
+    assert out.error is True  # fatal: pathspec '-f' did not match any files
+    staged = subprocess.run(
+        ["git", "diff", "--cached", "--name-only"],
+        cwd=git_repo,
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    assert ".env" not in staged
+
+
 async def test_git_add_not_a_repo(tmp_path, monkeypatch) -> None:
     real = git_tools._run_git
     monkeypatch.setattr(git_tools, "_run_git", lambda args, cwd=".": real(args, str(tmp_path)))

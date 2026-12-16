@@ -119,6 +119,13 @@ class GitAdd(ToolBase):
     async def execute(self, files: list[str] | None = None) -> ToolOutput:
         args = ["add"]
         if files:
+            # `--` marks every following entry as a pathspec, never a git
+            # option: a model-supplied name starting with "-" ("-f", "-A",
+            # "--patch") must be staged as a file, not parsed as a flag.
+            # Without it, files=["-f", ".env"] ran `git add -f .env` and
+            # force-staged a gitignored credential file. Same convention
+            # as core/git_workflow.py's ["add", "--", *files].
+            args.append("--")
             args.extend(files)
         else:
             args.append(".")
