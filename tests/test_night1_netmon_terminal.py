@@ -148,6 +148,69 @@ def test_to_har_shape() -> None:
     assert entry["startedDateTime"].endswith("Z")
 
 
+def test_netmon_redirect_marks_first_hop_status() -> None:
+    """A redirect hop reuses the requestId and reports the ORIGINAL
+    request's response as ``redirectResponse``. The first hop's row must
+    take its status/size from there: responseReceived/loadingFinished
+    only fire for the final hop, so without this every redirect leaves a
+    phantom row stuck at status 0 (http→https upgrades, non-www→www,
+    tracker redirects — all of them)."""
+    m = NetMonitor()
+    m._handle(_req(rid="1", url="http://a.com/x", ts=100.0))
+    # CDP redirect: same requestId, new URL, prior response attached.
+    m._handle(
+        {
+            "method": "Network.requestWillBeSent",
+            "params": {
+                "requestId": "1",
+                "request": {"method": "GET", "url": "https://a.com/x"},
+                "type": "Document",
+                "timestamp": 100.2,
+                "redirectResponse": {"status": 301, "encodedDataLength": 312},
+            },
+        }
+    )
+    m._handle(
+        {
+            "method": "Network.responseReceived",
+            "params": {"requestId": "1", "response": {"status": 200}, "type": "Document"},
+        }
+    )
+    m._handle(
+        {
+            "method": "Network.loadingFinished",
+            "params": {"requestId": "1", "encodedDataLength": 1234, "timestamp": 100.5},
+        }
+    )
+    rows = m.rows()["rows"]
+    assert [r["url"] for r in rows] == ["http://a.com/x", "https://a.com/x"]
+    assert (rows[0]["status"], rows[0]["size"]) == (301, 312)  # was stuck at (0, 0)
+    assert (rows[1]["status"], rows[1]["size"]) == (200, 1234)  # final hop unaffected
+
+
+def test_netmon_redirect_without_prior_row_is_safe() -> None:
+    """Capture may start mid-redirect (first hop already gone): the
+    redirectResponse then has no row to update and must be ignored, not
+    crash the reducer."""
+    m = NetMonitor()
+    m._handle(
+        {
+            "method": "Network.requestWillBeSent",
+            "params": {
+                "requestId": "7",
+                "request": {"method": "GET", "url": "https://a.com/y"},
+                "type": "Document",
+                "timestamp": 100.0,
+                "redirectResponse": {"status": 302},
+            },
+        }
+    )
+    rows = m.rows()["rows"]
+    assert len(rows) == 1
+    assert rows[0]["url"] == "https://a.com/y"
+    assert rows[0]["status"] == 0
+
+
 # ── terminal shell command construction ──────────────────────────────
 
 

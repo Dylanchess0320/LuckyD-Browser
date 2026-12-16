@@ -116,6 +116,19 @@ class NetMonitor:
             rid = str(params.get("requestId", ""))
             req = params.get("request", {}) or {}
             with self._lock:
+                # A redirect hop REUSES the requestId and reports the
+                # original request's response as `redirectResponse`.
+                # responseReceived/loadingFinished fire for the final hop
+                # only, so without this the first hop's row would sit at
+                # status 0 forever — a phantom "pending" request on every
+                # http→https, non-www→www or tracker redirect.
+                redirect = params.get("redirectResponse")
+                prior = self._by_id.get(rid) if isinstance(redirect, dict) else None
+                if prior is not None:
+                    prior["status"] = int(redirect.get("status", 0) or 0)
+                    size = int(redirect.get("encodedDataLength", 0) or 0)
+                    if size:
+                        prior["size"] = size
                 self._seq += 1
                 row = {
                     "seq": self._seq,
