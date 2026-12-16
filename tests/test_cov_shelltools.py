@@ -107,6 +107,28 @@ def test_is_safe_segment_edge_cases(monkeypatch) -> None:
     assert ok is False and "frobnicate" in reason  # line 208
 
 
+def test_is_safe_splits_on_bare_ampersand_and_newline(monkeypatch) -> None:
+    """A bare ``&`` (cmd.exe unconditional chain; bash background) and a
+    newline are command separators in the shells this tool spawns — every
+    segment must pass the allowlist, not just the first one."""
+    monkeypatch.setattr(bash_tool, "_sandbox_is_safe", None)
+    monkeypatch.setattr(bash_tool, "BLOCKED_PATTERNS", [])
+    tool = bash_tool.BashTool()
+    # The second command alone is rejected by the allowlist gate.
+    assert tool._is_safe("whoami")[0] is False
+    # The two separator forms the old split missed let it ride through.
+    ok, reason = tool._is_safe("echo hi & whoami")
+    assert ok is False and "whoami" in reason
+    ok, reason = tool._is_safe("echo hi\nwhoami")
+    assert ok is False and "whoami" in reason
+    ok, reason = tool._is_safe("echo hi\r\nwhoami")
+    assert ok is False and "whoami" in reason
+    # Allowlisted chains and trailing separators keep passing.
+    assert tool._is_safe("echo hi && dir")[0] is True
+    assert tool._is_safe("echo hi & dir")[0] is True
+    assert tool._is_safe("echo hi &")[0] is True
+
+
 async def test_execute_safety_block(monkeypatch) -> None:
     monkeypatch.setattr(BashTool, "_is_safe", lambda self, cmd: (False, "test block"))
     out = await BashTool().execute(command="whatever", description="d")

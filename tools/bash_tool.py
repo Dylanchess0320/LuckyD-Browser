@@ -207,7 +207,11 @@ class BashTool(ToolBase):
         # obvious bypasses were already caught, but any chained command
         # whose second half wasn't itself in BLOCKED_PATTERNS sailed through
         # unchecked. Split on chain/pipe operators and validate every segment.
-        segments = re.split(r"&&|\|\||;|\|(?!\|)", cmd)
+        # A bare `&` chains unconditionally in cmd.exe (the Windows spawn
+        # path) and backgrounds-then-continues in bash, and a newline ends
+        # a command in both shells — split on those too, or a disallowed
+        # second command rides through on the first segment's first word.
+        segments = re.split(r"&&|\|\||;|\|(?!\|)|&|\r?\n", cmd)
         for segment in segments:
             segment = segment.strip()
             if not segment:
