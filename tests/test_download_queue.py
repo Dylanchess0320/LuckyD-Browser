@@ -61,6 +61,8 @@ from browser_ui.downloads import DownloadsDock, shared_download_owner
 _STATES_ENUM = _downloads_mod.QWebEngineDownloadRequest.DownloadState
 _ITEM_CLS = _downloads_mod.QListWidgetItem
 _BTN_CLS = _downloads_mod.QPushButton
+_QURL_CLS = _downloads_mod.QUrl
+_QDS = _downloads_mod.QDesktopServices
 
 
 def _states():
@@ -260,6 +262,40 @@ class TestRetry:
         dock = _dock(tmp_path, retry_handler=seen.append)
         dock._retry_download(999)
         assert seen == []
+
+
+class TestHistoryOpen:
+    """A restored previous-session row must open its FILE, not the folder.
+
+    The row records the exact file name and the download dir is a known
+    setting, but _open_item only consulted _paths (live downloads), so a
+    double-click or the "Open File" context action on every restored row
+    dumped the user into the downloads folder to hunt for the file by
+    hand — while the data to open it directly was already on the row.
+    """
+
+    def test_open_item_opens_the_restored_file(self, tmp_path):
+        store = Storage(tmp_path / "browser.db")
+        store.record_download("https://example.com/old.zip", "old.zip", "completed")
+        (tmp_path / "old.zip").write_bytes(b"data")
+        dock = _dock(tmp_path, storage=store)
+        item = MagicMock()
+        item.data.return_value = -1  # the newest history row's did
+        _QDS.reset_mock()
+        _QURL_CLS.reset_mock()
+        dock._open_item(item)
+        _QURL_CLS.fromLocalFile.assert_called_once_with(str(tmp_path / "old.zip"))
+
+    def test_missing_restored_file_falls_back_to_folder(self, tmp_path):
+        store = Storage(tmp_path / "browser.db")
+        store.record_download("https://example.com/old.zip", "old.zip", "completed")
+        dock = _dock(tmp_path, storage=store)  # the file is not on disk
+        item = MagicMock()
+        item.data.return_value = -1
+        _QDS.reset_mock()
+        _QURL_CLS.reset_mock()
+        dock._open_item(item)
+        _QURL_CLS.fromLocalFile.assert_called_once_with(dock._target_dir())
 
 
 class TestSharedDownloadOwner:
