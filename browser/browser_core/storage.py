@@ -197,9 +197,14 @@ class Storage:
         self._conn.commit()
 
     def download_history(self, limit: int = 100) -> list[tuple[str, str, str, float]]:
+        # id breaks finished_at ties: record_download stamps time.time(),
+        # and back-to-back finishes can share a timestamp on Windows'
+        # coarse clock (same tie as recent() above) — without the
+        # tie-breaker the restored "newest first" list renders an older
+        # download above a newer one.
         cur = self._conn.execute(
             "SELECT url, filename, state, finished_at FROM downloads "
-            "ORDER BY finished_at DESC LIMIT ?",
+            "ORDER BY finished_at DESC, id DESC LIMIT ?",
             (limit,),
         )
         return cur.fetchall()
