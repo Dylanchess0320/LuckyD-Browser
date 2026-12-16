@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -45,7 +46,7 @@ sys.modules["PySide6.QtWidgets"].QDockWidget = _DockStub
 
 import browser_ui.downloads as _downloads_mod
 from browser_core.storage import Storage
-from browser_ui.downloads import DownloadsDock
+from browser_ui.downloads import DownloadsDock, shared_download_owner
 
 # Order-independence: pin every Qt stub identity this file asserts on to
 # the objects the PRODUCTION module bound at ITS import. Other
@@ -259,3 +260,52 @@ class TestRetry:
         dock = _dock(tmp_path, retry_handler=seen.append)
         dock._retry_download(999)
         assert seen == []
+
+
+class TestSharedDownloadOwner:
+    """BrowserApp._dispatch_download routes the SHARED profile's downloads
+    through shared_download_owner: a persistent-profile download must never
+    land in an incognito window's session-only dock (it would skip the
+    persistent download history and lose its UI with the private window),
+    and must never leak into a non-window (dialog) either."""
+
+    @staticmethod
+    def _win(incognito: bool = False):
+        win = SimpleNamespace(incognito=incognito)
+        win.downloads_handle = MagicMock()
+        return win
+
+    def test_active_normal_window_wins(self):
+        active = self._win()
+        other = self._win()
+        assert shared_download_owner(active, [other, active]) is active
+
+    def test_active_incognito_window_is_skipped(self):
+        """The private window focused at download time must not own it."""
+        private = self._win(incognito=True)
+        normal = self._win()
+        assert shared_download_owner(private, [normal, private]) is normal
+
+    def test_dialog_active_falls_back_to_newest_normal_window(self):
+        dialog = SimpleNamespace(title="Settings")  # no downloads_handle
+        oldest, newest = self._win(), self._win()
+        assert shared_download_owner(dialog, [oldest, newest]) is newest
+
+    def test_dialog_active_skips_newest_incognito(self):
+        """The windows[-1] fallback used to hand persistent downloads to a
+        newer private window whenever any dialog held focus."""
+        dialog = SimpleNamespace()
+        normal = self._win()
+        private = self._win(incognito=True)
+        assert shared_download_owner(dialog, [normal, private]) is normal
+
+    def test_no_persistent_window_means_no_owner(self):
+        """Only private windows open: the shared profile has no live page, so
+        nothing can accept the request — never the private dock."""
+        private = self._win(incognito=True)
+        assert shared_download_owner(private, [private]) is None
+        assert shared_download_owner(None, []) is None
+
+    def test_none_active_uses_newest_normal_window(self):
+        normal = self._win()
+        assert shared_download_owner(None, [normal]) is normal
