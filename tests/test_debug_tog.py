@@ -78,3 +78,30 @@ class TestCdpToggle:
         again = SettingsStore(p)
         assert again.get("cdp_debugging") is True
         assert cdp_debugging_endpoint(again) == CDP_DEBUG_ENDPOINT
+
+    def test_fresh_install_opt_in_survives_reload(self, tmp_path):
+        """The first CDP opt-in on a FRESH install must survive the next
+        launch.
+
+        A fresh settings.json carried no ``cdp_default_off_migrated``
+        marker (the marker was only stamped by load() when a file already
+        existed), so the user's first explicit opt-in looked exactly like
+        the old pre-2026-12-15 persisted default: the next store
+        constructed anywhere — the next launch's startup store, or any
+        in-session construction — "migrated" it back off and saved. The
+        user had to toggle Settings > Advanced twice before it stuck.
+        """
+        import json
+
+        from browser_core.settings import SettingsStore
+
+        p = tmp_path / "settings.json"
+        store = SettingsStore(p)  # fresh install: file created here
+        # The first save must already record the one-time migration.
+        assert json.loads(p.read_text(encoding="utf-8"))["cdp_default_off_migrated"] is True
+
+        store.set("cdp_debugging", True)  # the user opts in, once
+        again = SettingsStore(p)  # next launch / any other store
+        assert again.get("cdp_debugging") is True
+        assert cdp_debugging_endpoint(again) == CDP_DEBUG_ENDPOINT
+        assert SettingsStore(p).get("cdp_debugging") is True  # stable across reloads

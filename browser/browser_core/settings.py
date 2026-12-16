@@ -166,7 +166,19 @@ class SettingsStore:
         self._path = path
         self._data = copy.deepcopy(DEFAULTS)
         self.load()
-        changed = self._ensure_local_tokens()
+        # Fresh install (or defaults reset): the CDP default-off marker is
+        # only stamped by load() when a settings file already exists, so a
+        # brand-new file carried no marker — and the user's FIRST explicit
+        # CDP opt-in (Settings > Advanced) was indistinguishable from the
+        # old persisted default: the next store constructed anywhere
+        # (next launch, profile.py's desktop_ua(), …) re-loaded that
+        # file, "migrated" the opt-in back off and saved it. The user had
+        # to opt in twice before it stuck. Stamp the marker here so the
+        # very first save records it; load() stamps (and flips) old files.
+        changed = not self._data.get("cdp_default_off_migrated")
+        if changed:
+            self._data["cdp_default_off_migrated"] = True
+        changed = self._ensure_local_tokens() or changed
         changed = self._sync_legacy_video_decode_bool() or changed
         if changed:
             self.save()
