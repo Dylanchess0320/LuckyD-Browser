@@ -113,7 +113,15 @@ class CdpPage:
 
     async def press_key(self, key: str) -> None:
         vk, text = _KEY_CODES.get(key, _KEY_CODES["Enter"])
-        for event_type in ("rawKeyDown", "keyUp"):
+        # CDP ignores `text` on rawKeyDown (the protocol marks it "not needed
+        # for keyUp and rawKeyDown events"), so a rawKeyDown Enter never fired
+        # the keypress phase or the implicit form submission — the agent could
+        # click and type but "press Enter" could not submit a form. Chromium
+        # only honors text on keyDown/char; Puppeteer, Playwright and
+        # chromedriver all dispatch Enter as keyDown + text "\r". Textless
+        # keys (Tab/Escape) stay rawKeyDown so no stray char fires.
+        down_type = "keyDown" if text else "rawKeyDown"
+        for event_type in (down_type, "keyUp"):
             await self.cmd(
                 "Input.dispatchKeyEvent",
                 {
