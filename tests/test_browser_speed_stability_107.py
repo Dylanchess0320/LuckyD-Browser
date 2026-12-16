@@ -27,7 +27,13 @@ if str(_BROWSER_DIR) not in sys.path:
 if str(_REPO_ROOT) not in sys.path:
     sys.path.append(str(_REPO_ROOT))
 
-from browser_core.session import SessionStore, effective_url, plan_restore
+from browser_core.session import (
+    MAX_TABS_PER_WINDOW,
+    SessionStore,
+    effective_url,
+    plan_restore,
+    tab_record,
+)
 from browser_core.settings import SettingsStore
 from browser_core.storage import Storage
 
@@ -72,6 +78,33 @@ def test_plan_restore_drops_unrestorable_records() -> None:
     assert current == 2
     assert plan_restore([], 0) == ([], 0)
     assert plan_restore([{"url": "about:blank"}], 0) == ([], 0)
+
+
+def test_plan_restore_enforces_tab_rail() -> None:
+    """An oversized session file cannot restore a wall of tabs.
+
+    The save path caps a window at MAX_TABS_PER_WINDOW (window_record),
+    but the session file may be hand-edited, recovered, or foreign —
+    ``load()`` only clamps the WINDOW count, and ``load_previous()``
+    validates nothing per window. The restore planner is the last
+    uncapped link in the chain, so it must enforce the same rail:
+    keep the first MAX_TABS_PER_WINDOW records (exactly what the app
+    itself would have saved) and clamp ``current`` into the kept set.
+    """
+    many = [
+        tab_record(f"https://rail.example/{i}", f"T{i}") for i in range(MAX_TABS_PER_WINDOW * 10)
+    ]
+    plan, current = plan_restore(many, current=len(many) - 1)
+    assert len(plan) == MAX_TABS_PER_WINDOW
+    assert [entry["url"] for entry in plan] == [m["url"] for m in many[:MAX_TABS_PER_WINDOW]]
+    # The active tab still loads eagerly and stays inside the kept set.
+    assert current == MAX_TABS_PER_WINDOW - 1
+    assert plan[current]["load_now"] is True
+    assert all(not entry["load_now"] for entry in plan[:-1])
+    # In-range sessions (written by the app, already capped at save) are
+    # untouched by the rail.
+    plan, current = plan_restore(TABS, current=1)
+    assert len(plan) == len(TABS) and current == 1
 
 
 def test_effective_url_prefers_pending() -> None:
