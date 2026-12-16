@@ -164,6 +164,52 @@ class TestConcurrentSameName:
         assert dock._downloads[9].setDownloadFileName.call_args.args[0] == "notes"
 
 
+class TestDiskCollision:
+    """A suggested name matching a file already ON DISK must be suffixed.
+
+    Qt WebEngine writes the app-set downloadFileName as-is, so passing a
+    name through because no live session row owns it silently REPLACES
+    the existing file — data loss with no warning. The collision domain
+    is the disk, not just this session's _paths.
+    """
+
+    def test_existing_file_on_disk_gets_suffixed_name(self, tmp_path):
+        (tmp_path / "file.zip").write_bytes(b"yesterday's data")
+        dock = _dock(tmp_path)
+        dock.handle_download(_download(did=7, name="file.zip"))
+        assert dock._downloads[7].setDownloadFileName.call_args.args[0] == "file (1).zip"
+        assert dock._paths[7] == tmp_path / "file (1).zip"
+
+    def test_cleared_completed_row_still_owns_its_name(self, tmp_path):
+        """Clear Completed frees the name from _paths — not from disk.
+
+        The next same-named download must not overwrite the finished
+        file the user just cleared from view.
+        """
+        dock = _dock(tmp_path)
+        dock.handle_download(_download(did=7, name="file.zip"))
+        states = _states()
+        dock._downloads[7].state.return_value = states.DownloadCompleted
+        (tmp_path / "file.zip").write_bytes(b"precious")
+        row = MagicMock()
+        row.data.return_value = 7
+        dock.list.count.return_value = 1
+        dock.list.item.return_value = row
+        dock._clear_completed()
+        assert 7 not in dock._paths  # the row is gone…
+        dock.handle_download(_download(did=8, name="file.zip"))
+        # …but the file still owns the name on disk.
+        assert dock._downloads[8].setDownloadFileName.call_args.args[0] == "file (1).zip"
+
+    def test_disk_and_session_domains_are_merged(self, tmp_path):
+        """Both "file.zip" (session) and "file (1).zip" (disk) taken."""
+        (tmp_path / "file (1).zip").write_bytes(b"existing")
+        dock = _dock(tmp_path)
+        dock.handle_download(_download(did=7, name="file.zip"))
+        dock.handle_download(_download(did=8, name="file.zip"))
+        assert dock._downloads[8].setDownloadFileName.call_args.args[0] == "file (2).zip"
+
+
 class TestHistoryOrdering:
     def test_tied_timestamps_newest_first(self, tmp_path, monkeypatch):
         """Same-tick finishes stay newest-first (id tie-breaker).
