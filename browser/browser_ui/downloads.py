@@ -75,21 +75,34 @@ class DownloadsDock(QDockWidget):
         self._urls: dict[int, str] = {}  # did → source URL (for retry)
         self._load_history()
 
-    def _unique_name(self, wanted: str) -> str:
-        """A download file name that does not collide with this session's.
+    def _unique_name(self, wanted: str, target_dir: str = "") -> str:
+        """A download file name that collides with nothing still on disk.
 
         Qt WebEngine writes the app-set ``downloadFileName`` as-is — no
         uniquification: two live downloads handed the same name race for
         one file on disk, corrupting the first (or failing the second
-        open on Windows' exclusive lock). Suffix the stem " (N)" Chrome-style
-        while any earlier download in ``_paths`` still owns the name.
+        open on Windows' exclusive lock). Suffix the stem " (N)"
+        Chrome-style while any earlier download in ``_paths`` still owns
+        the name — or the target file already exists on disk. The disk
+        matters as much as the session: a name matching a finished file
+        (cleared from the list, or left by a previous session) was
+        passed through verbatim and Qt silently REPLACED the existing
+        file — data loss with no warning.
         """
         taken = {p.name for p in self._paths.values()}
-        if wanted not in taken:
+        directory = Path(target_dir) if target_dir else None
+
+        def _occupied(name: str) -> bool:
+            if name in taken:
+                return True
+            # exists() never raises (OSError/invalid-name → False).
+            return directory is not None and (directory / name).exists()
+
+        if not _occupied(wanted):
             return wanted
         stem, suffix = Path(wanted).stem, Path(wanted).suffix
         n = 1
-        while f"{stem} ({n}){suffix}" in taken:
+        while _occupied(f"{stem} ({n}){suffix}"):
             n += 1
         return f"{stem} ({n}){suffix}"
 
@@ -98,7 +111,7 @@ class DownloadsDock(QDockWidget):
     def handle_download(self, download: QWebEngineDownloadRequest) -> None:
         target_dir = self._settings.get("download_dir") or str(Path.home() / "Downloads")
         download.setDownloadDirectory(target_dir)
-        download.setDownloadFileName(self._unique_name(download.suggestedFileName()))
+        download.setDownloadFileName(self._unique_name(download.suggestedFileName(), target_dir))
 
         did = download.id()
         self._downloads[did] = download
