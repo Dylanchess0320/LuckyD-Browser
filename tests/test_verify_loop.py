@@ -42,6 +42,22 @@ def test_find_affected_tests_none_near_file(tmp_path: Path):
     assert verify_loop.find_affected_tests(tmp_path / "lonely.py") == []
 
 
+def test_find_affected_tests_includes_the_edited_test_file_itself(tmp_path: Path):
+    # A test file's stem already starts with "test_", so the test_<stem>*
+    # globs can never discover it (they look for test_test_widget.py):
+    # editing tests/test_widget.py must still run that file.
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    own = tests / "test_widget.py"
+    own.write_text("def test_x():\n    assert True\n", encoding="utf-8")
+    found = verify_loop.find_affected_tests(own)
+    assert [f.name for f in found] == ["test_widget.py"]
+    # Non-test files keep the old behavior: no self-inclusion, no match here.
+    helper = tests / "conftest.py"
+    helper.write_text("# fixtures\n", encoding="utf-8")
+    assert verify_loop.find_affected_tests(helper) == []
+
+
 def test_disabled_flag_and_env(monkeypatch):
     verify_loop.set_enabled(False)
     assert verify_loop.is_enabled() is False

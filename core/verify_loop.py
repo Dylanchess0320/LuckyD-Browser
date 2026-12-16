@@ -239,17 +239,23 @@ def find_affected_tests(path: Path) -> list[Path]:
 
     Stops at the first ``tests`` directory found above the file — that is
     the project's test tree; no match there means no affected tests.
+
+    A file that is itself a test (``tests/test_widget.py`` — pytest's own
+    ``test_*.py`` collection pattern) is included directly: its stem already
+    starts with ``test_``, so the ``test_<stem>*`` globs below would look
+    for ``test_test_widget.py`` and never find it.
     """
     stem = path.stem
+    matches: set[Path] = set()
+    if path.name.startswith("test_") and path.suffix.lower() == _PY_SUFFIX:
+        matches.add(path)
     for base in [path.parent, *list(path.parent.parents)[:3]]:
         tests_dir = base / "tests"
         if not tests_dir.is_dir():
             continue
-        matches = sorted(
-            set(tests_dir.glob(f"test_{stem}.py")) | set(tests_dir.glob(f"test_{stem}_*.py"))
-        )
-        return [m for m in matches if m.is_file()][:_MAX_TEST_FILES]
-    return []
+        globbed = set(tests_dir.glob(f"test_{stem}.py")) | set(tests_dir.glob(f"test_{stem}_*.py"))
+        return sorted(m for m in (matches | globbed) if m.is_file())[:_MAX_TEST_FILES]
+    return sorted(m for m in matches if m.is_file())[:_MAX_TEST_FILES]
 
 
 async def _tests_leg(path: Path) -> dict:
