@@ -419,7 +419,14 @@ def parse_line(line: str) -> _Rule | None:
 
     parsed: dict[str, object] | None = None
     pattern = body
-    if "$" in body:
+    # A pure regex rule (``/…/``) carries no options: a ``$`` inside the
+    # slashes belongs to the regex itself (``…$`` end anchor, ``\$``
+    # literal), never to an option list. Splitting on it fed the
+    # option parser garbage and silently dropped the rule, while the
+    # matcher (``_Rule._regex``) fully supports ``/…/`` bodies — the
+    # parser must recognise the same form it can enforce.
+    pure_regex = len(body) > 2 and body.startswith("/") and body.endswith("/")
+    if "$" in body and not pure_regex:
         # Only the LAST ``$`` separates options; patterns may contain $.
         pattern, _, opt_text = body.rpartition("$")
         if opt_text:
