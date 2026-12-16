@@ -124,7 +124,7 @@ class NetMonitor:
                 # http→https, non-www→www or tracker redirect.
                 redirect = params.get("redirectResponse")
                 prior = self._by_id.get(rid) if isinstance(redirect, dict) else None
-                if prior is not None:
+                if prior is not None and isinstance(redirect, dict):
                     prior["status"] = int(redirect.get("status", 0) or 0)
                     size = int(redirect.get("encodedDataLength", 0) or 0)
                     if size:

@@ -80,6 +80,7 @@ def _is_private_host(host: str) -> bool:
         return True
     if name.endswith(".local") or name.endswith(".localhost"):
         return True
+    ip: ipaddress.IPv4Address | ipaddress.IPv6Address | None
     try:
         ip = ipaddress.ip_address(name)
     except ValueError:

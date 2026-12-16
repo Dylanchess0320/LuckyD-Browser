@@ -1,0 +1,11 @@
+PASS paths and repo root
+PASS json roundtrip
+PASS state day/month rollover
+PASS score math
+PASS pytest summary parsing
+PASS git sha readable
+PASS begin refuses without baseline
+PASS begin opens cycle with baseline
+PASS plateau trip and reset
+PASS record merged ratchets baseline
+SELFTEST OK

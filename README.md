@@ -23,7 +23,7 @@
 
 Most AI browsers rent you a chatbot. LuckyD runs the AI where you do — on your machine with Ollama, on free gateways when they're available, or on your own keys. No account required to start. No telemetry. MIT licensed.
 
-**By the numbers (v11.2.3):** **125 tools** · **18 provider entries** · **4,800+ tests** · **92% coverage** · **11 permission scopes** · **15 mesh backends**
+**By the numbers (v11.2.4):** **125 tools** · **18 provider entries** · **4,800+ tests** · **92% coverage** · **11 permission scopes** · **15 mesh backends**
 
 - 🆓 **Free AI, no catch** — no account, no API key, no subscription. The first-run setup installs Ollama and a local model, so the assistant works without an account or key.
 - 🌐 **A real browser** — Chromium engine, tabs, bookmarks, workspaces, built-in ad blocking, private mode.
@@ -166,22 +166,81 @@ Element indices in `/snapshot` and `/act` are the same ones the sidebar agent us
 - Installs to `%LOCALAPPDATA%\Programs\LuckyDBrowser`
 - Start Menu shortcut, optional desktop icon, **Settings > Apps** uninstall entry
 - Portable ZIP available on the releases page
-- Silent install: `LuckyDBrowserSetup-11.2.3.exe /VERYSILENT /NORESTART`
+- Silent install: `LuckyDBrowserSetup-11.2.4.exe /VERYSILENT /NORESTART`
 - Data folder: `%LOCALAPPDATA%\LuckyDBrowser` (settings, history/bookmarks DB, userscripts)
 
 ---
 
-## 🆕 What's new in 11.2.3
+## 🆕 What's new in 11.2.4
 
-**Long sessions fixed - /clear now resets the tool-result cap, and print mode exits cleanly**
+**64 gated improvement cycles: trust approvals, sandbox, downloads, adblock and reliability fixes; 5,056 tests**
 
-- **/clear now resets the tool-result session cap** - tool results are budgeted by a process-global handler with a cumulative 100,000-char session cap. Once that cap tripped, every later tool result was trimmed to 0 chars for the life of the process, so the agent kept working without ever seeing tool output. `CodingAgent.reset()` now resets the backpressure counter with the conversation, so `/clear` (or any reset) truly starts fresh in the same process.
+# LuckyD 11.2.4
 
+LuckyD 11.2.4 ships 64 gated improvement cycles focused on security, trust, downloads, browser correctness, and reliability. The test suite grew from 4884 to 5056 tests.
 
-- **Scripted (-p) runs terminate; interactive sessions are safe** - the streamed-response cleanup now force-exits only in `-p`/`--print` mode, where a hung process previously burned the full harness timeout on every run. Interactive sessions can no longer be killed after a streamed turn.
+**Platform:** Windows only. This release does not include an auto-updater.
 
+## Security & trust approvals
 
-- **Verification** - full pytest suite: 4,884 passed, 30 skipped (coverage 91.97%); ruff format/check and mypy clean. The print-mode exit gate is regression-tested against pytest's own `-p` plugin flag, which it previously mistook for print mode and silently truncated the suite at ~48% with a success exit code.
+- `mcode` approval now asks for approval instead of being auto-approved.
+- `WorktreeAgent` requires approval before spawning its `bypassPermissions` child.
+- `jules_dispatch` is approval-gated instead of being auto-approved.
+- Registered tool aliases are resolved before approval verdicts, closing an approval bypass.
+- Kit tool scopes resolve case-insensitively, and scheduler `VALID_SCOPES` uses trust's lowercase `mcp` id so lowercase names cannot bypass gates and granted scopes match at runtime.
+- Tool names are canonicalized in `AuditHook` receipts, unattended scope verdicts, and Write/Edit verify gates.
+- Kit redacts secrets nested in list arguments so receipts never store credentials, and Grep enforces the sensitive-path policy so `.env` contents cannot leak.
+- `GitPush` treats its branch as a refspec and `GitAdd` uses a pathspec separator, so entries cannot act as git options.
+- The Bash allowlist gate splits on bare `&` and newlines, and the PowerShell tool enforces the shared sandbox blocklist before spawning `powershell.exe`.
+
+## Sandbox
+
+- Closed code sandbox static-gate evasions via `importlib`, builtins, dunder attributes, and from-import aliases.
+- Blocked aliased forbidden calls referenced without a direct call.
+
+## Downloads
+
+- An empty `download_dir` now means the system Downloads folder instead of a home-directory guess.
+- Download history rows open the restored file itself, not just its folder.
+- Shared-profile downloads route to a persisting window instead of an incognito dock.
+- Download names are uniquified against files on disk, not just the current session, and concurrent same-named downloads can no longer race one file.
+- Download history tie-breaks by id so same-tick finishes stay newest-first.
+
+## Adblock
+
+- Match-case-only EasyList rules are kept instead of being dropped.
+- Pure `/regex$/` adblock rules parse as regexes rather than options.
+- Trailing-pipe adblock rules compile to a real end anchor.
+- Added an env-gated blocked-request trace for ad-block QA.
+
+## Browser correctness
+
+- Honest engine identity in the user agent, CDP off by default, the default-off marker stamped on fresh installs, and old persisted `cdp_debugging=true` migrated off once.
+- Persistent named profiles are supported; the default profile is no longer off-the-record.
+- CDP press sends Enter as `keyDown` so its text is honored, and network monitor marks redirected request hops with their real status.
+- `plan_restore` caps tabs at `MAX_TABS_PER_WINDOW`, and the terminal session cap reserves its slot atomically.
+- Malformed login origins are normalized instead of raising, and `normalize_origin` keeps IPv6 brackets so saved logins round-trip.
+- `https_only` never rewrites Chromium's alias spellings of loopback/LAN hosts, and signed or underscored IPv4 parts Chromium never parses as IPs are rejected.
+- `/tab/activate` activates the current tab when index is omitted, and select undo entries are recorded only on real success.
+- Bookmarks preserve their original created time when re-added, and id DESC tie-breaking makes bulk-imported bookmark order deterministic.
+
+## LuckyD Code reliability
+
+- `AskUserQuestion` is allowed in plan mode.
+- One shared cost tracker makes `/cost` show real usage.
+- Streaming skips the `include_usage` final chunk with empty choices.
+- `summarize_messages` counts only leading system messages for the head slice.
+- The free rotation's `gemini` slot aliases to the registered `google` provider, and explicit custom-provider ids and `--model` are honored at startup.
+- The Read truncation banner reports lines actually cut by the 30000-character cap, and `find_affected_tests` includes the edited test file itself.
+- MCP in-flight requests fail with `RuntimeError` when the server dies, and hung git/gh children are killed on timeout instead of leaking.
+- Deep research includes inline `[eID]` citations in the Sources appendix, and socketserver traceback noise on oversized-body requests is silenced.
+
+## Data-loss fixes
+
+- Undo of a file creation removes the file instead of leaving it empty, and child worktrees are never force-removed.
+- The hub uses unique per-write staging files and workspaces uses unique per-save staging files, so concurrent writes cannot clobber each other.
+- LIKE metacharacters are escaped in memory id-prefix lookup, notes search, and history search so queries match literally.
+- `session_store.load()` treats the id as a literal prefix rather than a glob pattern, memory keeps `active=False` through a save/load round-trip, and corrupt non-dict permission site rows are dropped on load so prompts never crash.
 
 Older changes: [full changelog](CHANGELOG.md) · [all releases](https://github.com/Dylanchess0320/LuckyD-Browser/releases).
 
@@ -221,7 +280,7 @@ The installer script (`browser\installer\LuckyDBrowser.iss`) and the AI bootstra
 
 ---
 
-## ⚠ Current limitations (v11.2.3)
+## ⚠ Current limitations (v11.2.4)
 
 - **Windows 10/11 x64 only** for the browser. The coding-agent CLI is cross-platform Python.
 - **No Chrome Web Store extensions.** Built-in userscripts are supported under Tools → Extensions.

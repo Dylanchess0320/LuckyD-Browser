@@ -1,0 +1,10 @@
+{
+  "captured_at": "2026-12-16T17:47:04Z",
+  "errors": 0,
+  "failed": 0,
+  "passed": 4902,
+  "score": 1.0,
+  "sha": "ea3a34bfa125ab6eb7515a4aafd3a5451b350d1c",
+  "summary": "4902 passed, 30 skipped in 336.71s (0:05:36)",
+  "verify_cmd": "python -m pytest -q"
+}
