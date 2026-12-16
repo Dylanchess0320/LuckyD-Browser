@@ -215,6 +215,38 @@ async def test_summarize_skips_system_in_transcript():
     assert "SECRET-SYSTEM-NOTE" not in seen["prompt"]
 
 
+@pytest.mark.asyncio
+async def test_summarize_counts_only_leading_systems():
+    """Mid-history system notes (memory refreshes, hints, injected compaction
+    summaries) must not inflate the verbatim head: the head is the leading
+    system prompt only, the message right after it is the summary, and the
+    summarized middle covers the messages a mid-history count used to skip."""
+    seen = {}
+
+    async def spy(prompt: str) -> str:
+        seen["prompt"] = prompt
+        return "S"
+
+    msgs = (
+        [_msg("system", "prompt")]
+        + [_msg("user", "stranded-early")]
+        + [_msg("system", "MID-HISTORY-NOTE")]
+        + [_msg("user", f"m-{i}") for i in range(12)]
+    )
+    out = await summarize_messages(msgs, max_messages=8, keep_recent=3, summarizer_fn=spy)
+    # Verbatim head is the leading system prompt only.
+    assert out[0]["content"] == "prompt"
+    assert out[1]["role"] == "system"
+    assert "S" in out[1]["content"]
+    # The early non-system message is summarized (in the transcript), not
+    # stranded verbatim at the front.
+    assert "stranded-early" in seen["prompt"]
+    assert "stranded-early" not in " ".join(str(m.get("content", "")) for m in out[:2] + out[-3:])
+    # Recent window kept verbatim, and the compacted list respects the cap.
+    assert out[-1]["content"] == "m-11"
+    assert len(out) <= 8
+
+
 # ── ContextManager strategies ──────────────────────────────────────────
 
 
