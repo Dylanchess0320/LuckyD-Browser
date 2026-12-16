@@ -217,23 +217,36 @@ _SECRET_KEY_RE = re.compile(
 
 
 def redact_args(args: dict[str, Any]) -> dict[str, Any]:
-    """Mask secret-looking values so the audit log never stores credentials."""
+    """Mask secret-looking values so the audit log never stores credentials.
+
+    Recurses into nested dicts, lists, and tuples (a secret inside a list
+    arg must not reach the log either). Keys starting with ``_`` are
+    dropped — internal bookkeeping, not part of the receipt.
+    """
     redacted: dict[str, Any] = {}
     for key, value in args.items():
         if key.startswith("_"):
             continue
-        if isinstance(value, str):
-            if _SECRET_KEY_RE.search(key):
-                redacted[key] = "***"
-            elif len(value) > 500:
-                redacted[key] = value[:500] + f"…[{len(value)} chars]"
-            else:
-                redacted[key] = value
-        elif isinstance(value, dict):
-            redacted[key] = redact_args(value)
-        else:
-            redacted[key] = value
+        redacted[key] = _redact_value(key, value)
     return redacted
+
+
+def _redact_value(key: str, value: Any) -> Any:
+    """Redact one value under ``key`` (shared by dicts and sequences)."""
+    if isinstance(value, str):
+        if _SECRET_KEY_RE.search(key):
+            return "***"
+        if len(value) > 500:
+            return value[:500] + f"…[{len(value)} chars]"
+        return value
+    if isinstance(value, dict):
+        return redact_args(value)
+    if isinstance(value, (list, tuple)):
+        # Same key governs every item: a secret-looking key redacts its
+        # string items; nested structures keep their own key context.
+        items = [_redact_value(key, item) for item in value]
+        return type(value)(items) if isinstance(value, tuple) else items
+    return value
 
 
 def _utcnow() -> str:

@@ -105,6 +105,35 @@ def test_redact_args_truncates_long_values():
     assert len(out["blob"]) < 600 and "chars" in out["blob"]
 
 
+def test_redact_args_recurses_into_lists_and_tuples():
+    # A secret inside a list arg must not reach the audit log either —
+    # sequences used to pass through unredacted, leaking credentials
+    # from the receipts (core trust.py already recursed).
+    out = redact_args(
+        {
+            "headers": [{"authorization": "Bearer sk-live-123"}],
+            "tokens": ["abc", "def"],
+            "pos": ("a", "b"),
+        }
+    )
+    # Nested dicts inside a list keep their own key context.
+    assert out["headers"][0]["authorization"] == "***"
+    # A secret-looking key redacts its string items.
+    assert out["tokens"] == ["***", "***"]
+    # Non-secret sequences pass through, tuples stay tuples.
+    assert out["pos"] == ("a", "b")
+
+
+def test_audit_log_never_stores_secrets_nested_in_lists(tmp_policy):
+    # The receipts must never store credentials, even when the secret
+    # hides inside a list arg: lists used to bypass redaction.
+    audit = AuditLog()
+    audit.record("Http", {"headers": [{"authorization": "Bearer sk-live-123"}]})
+    line = audit.path.read_text(encoding="utf-8")
+    assert "sk-live-123" not in line
+    assert "***" in line
+
+
 def test_audit_log_roundtrip(tmp_policy):
     audit = AuditLog()
     entry = audit.record(
