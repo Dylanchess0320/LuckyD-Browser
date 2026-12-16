@@ -147,7 +147,12 @@ class GitPush(ToolBase):
     async def execute(self, branch: str = "") -> ToolOutput:
         args = ["push"]
         if branch:
-            args.extend(["origin", branch])
+            # `--` marks the branch as a refspec, never a git option: a
+            # model-supplied value starting with "-" ("--force", "--all",
+            # "--mirror", ...) must fail as a nonexistent refspec, not be
+            # parsed as `git push` flags that rewrite remote history.
+            # Same convention as GitAdd's ["add", "--", *files].
+            args.extend(["origin", "--", branch])
         code, out, err = await _run_git(args)
         if code != 0:
             return ToolOutput(text=err or "git error", error=True)
