@@ -165,6 +165,26 @@ class TestNormalize:
     def test_host_of(self):
         assert host_of("https://EXAMPLE.com/p") == "example.com"
 
+    def test_ipv6_literal_keeps_brackets(self):
+        """IPv6-literal origins must round-trip (brackets are part of it).
+
+        The old form dropped the brackets urlsplit had stripped
+        ("http://[::1]:9777/x" -> "http://::1:9777"), which urlsplit can
+        never parse back — host_of returned "" for the very page the
+        login was saved on, so find_for_url/autofill went dark on every
+        IPv6-literal site, and "http://2001:db8::1:8080" even degraded
+        to host "2001" so distinct IPv6 sites collided in matching.
+        permissions.origin_of established the bracket convention.
+        """
+        assert normalize_origin("http://[::1]:9777/x") == "http://[::1]:9777"
+        assert normalize_origin("https://[2001:db8::1]:8443/login") == "https://[2001:db8::1]:8443"
+        assert normalize_origin("http://[::1]:80/x") == "http://[::1]"  # default port dropped
+        assert host_of("http://[::1]:9777/x") == "::1"
+        assert host_of("https://[2001:db8::1]:8443/login") == "2001:db8::1"
+        # A stored origin re-normalizes to itself (round-trip).
+        saved = normalize_origin("http://[2001:db8::1]:8443/login")
+        assert normalize_origin(saved) == saved
+
 
 # ── PasswordManager (real SQLite; DPAPI real on Windows) ───────────────
 
