@@ -206,6 +206,76 @@ def test_cards_state_never_raises(tmp_path) -> None:
     assert state["cards"][0]["kind"] == "discord_members"
 
 
+def test_add_stages_through_a_unique_per_write_file(tmp_path, monkeypatch) -> None:
+    """Two concurrent writers must not share one staging file.
+
+    The control server is a ThreadingHTTPServer: the growth watch can
+    POST a new card while the user dismisses one, and both writes
+    staged through one fixed ``c.tmp`` — the second writer clobbered
+    the first one's staged bytes mid-flight. SettingsStore/
+    SessionStore/WorkspaceStore all stage through per-write pid+random
+    names for exactly this hazard; the card store must too.
+    """
+    import secrets as _secrets
+
+    calls = {"n": 0}
+
+    def _fake_hex(n: int) -> str:
+        calls["n"] += 1
+        return f"{calls['n']:08x}"
+
+    monkeypatch.setattr(_secrets, "token_hex", _fake_hex)
+    seen: list[str] = []
+    real_write = Path.write_text
+
+    def _rec(self, data, **kwargs):
+        if self.suffix == ".tmp":
+            seen.append(self.name)
+        return real_write(self, data, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", _rec)
+    path = tmp_path / "c.json"
+    store = hc.CardStore(path)
+    store.add("github_stars", "star one")
+    store.add("github_stars", "star two")
+    assert len(seen) == 2
+    assert seen[0] != seen[1], "both writes staged through the same tmp file"
+
+
+def test_interleaved_add_never_drops_the_first_writer(tmp_path, monkeypatch) -> None:
+    """A card that lands between staging and replace must not be lost.
+
+    Forced interleave (no timing): A stages its payload; B's whole add
+    runs before A's atomic replace. With a shared staging file B's
+    staging overwrote A's bytes and B's replace consumed them, so A's
+    replace failed — and because ``_write`` suppresses errors, A's
+    card was silently dropped from disk. With unique staging names both
+    writes land atomically and the file never tears.
+    """
+    path = tmp_path / "c.json"
+    a = hc.CardStore(path)
+    b = hc.CardStore(path)
+    a.add("github_stars", "star one")
+    b.add("github_stars", "star two")
+
+    fired: list[str] = []
+    real_replace = Path.replace
+
+    def _interleaved(self, target):
+        if self.suffix == ".tmp" and self.parent == path.parent and not fired:
+            fired.append(self.name)
+            b.add("github_stars", "concurrent star")
+        return real_replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", _interleaved)
+    a.add("github_stars", "star three")
+    monkeypatch.undo()
+    cards = json.loads(path.read_text(encoding="utf-8"))  # never torn
+    titles = [c["title"] for c in cards]
+    assert "star three" in titles, "the interleaved writer's card was silently dropped"
+    assert "star one" in titles  # earlier cards survived the interleave
+
+
 # ── watch-change mapping ───────────────────────────────────────────────
 # Fixtures use the REAL check.py change shapes (verified 2026-11-10:
 # {"type": "github_stars", "from": 4, "to": 5, "new_stargazers": [...]}

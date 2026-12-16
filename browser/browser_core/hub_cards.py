@@ -18,6 +18,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import secrets
 import sys
 import time
 import uuid
@@ -58,7 +59,16 @@ class CardStore:
     def _write(self, entries: list) -> None:
         with contextlib.suppress(Exception):
             self._path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self._path.with_suffix(".tmp")
+            # Unique tmp name per write: the control server is a
+            # ThreadingHTTPServer, so the growth watch can POST a new
+            # card while the user dismisses one. A shared <name>.tmp
+            # let the second writer clobber the first one's staged bytes
+            # mid-flight; the first replace then failed and — writes are
+            # suppressed here — the mutation was silently dropped. Same
+            # pattern as SettingsStore/SessionStore/WorkspaceStore saves.
+            tmp = self._path.with_name(
+                f"{self._path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
+            )
             tmp.write_text(json.dumps(entries, indent=1), encoding="utf-8")
             tmp.replace(self._path)
 

@@ -19,6 +19,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import secrets
 import sys
 import time
 from pathlib import Path
@@ -54,7 +55,18 @@ class HandoffStore:
     def _write(self, entries: list) -> None:
         with contextlib.suppress(Exception):
             self._path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self._path.with_suffix(".tmp")
+            # Unique tmp name per write: the control server is a
+            # ThreadingHTTPServer, so a user's chat note and an
+            # automatically posted Claw receipt can append at the same
+            # moment (LuckyD Code also posts its session receipt from a
+            # separate process). One shared <name>.tmp let the second
+            # writer clobber the first one's staged bytes mid-flight; the
+            # first replace then failed and — writes are suppressed
+            # here — the mutation was silently dropped. Same pattern as
+            # SettingsStore/SessionStore/WorkspaceStore saves.
+            tmp = self._path.with_name(
+                f"{self._path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
+            )
             tmp.write_text(json.dumps(entries, indent=1), encoding="utf-8")
             tmp.replace(self._path)
 
