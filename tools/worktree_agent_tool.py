@@ -73,7 +73,9 @@ class WorktreeAgentTool(ToolBase):
     )
     aliases = ["WorktreeSubAgent"]
     timeout_sec = 1200.0
-    permission_level = "NORMAL"
+    # REQUIRES_APPROVAL (matches the approval table): the child agent runs
+    # unattended with bypassPermissions, so spawning it must prompt.
+    permission_level = "REQUIRES_APPROVAL"
     parameters = {
         "task": {"type": "string", "description": "The task for the child agent"},
         "branch": {

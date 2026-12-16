@@ -180,6 +180,10 @@ _TOOL_PERMISSIONS: dict[str, ToolPermissionLevel] = {
     # truth and this entry was missing: unlisted -> NORMAL -> "system"
     # scope (default allow) -> auto-approved with no prompt.
     "jules_dispatch": ToolPermissionLevel.REQUIRES_APPROVAL,
+    # WorktreeAgent: the child runs with bypassPermissions (unattended), so
+    # spawning it needs approval here — it was unlisted (NORMAL + default-
+    # allow "system" scope) and auto-approved with no prompt.
+    "WorktreeAgent": ToolPermissionLevel.REQUIRES_APPROVAL,
 }
 
 #: Public view of tool -> permission-level mapping (used by tests and UI).
