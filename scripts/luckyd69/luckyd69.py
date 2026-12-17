@@ -23,8 +23,8 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent          # scripts/luckyd69
-REPO = HERE.parents[1]                          # repo root
+HERE = Path(__file__).resolve().parent  # scripts/luckyd69
+REPO = HERE.parents[1]  # repo root
 BASELINE = HERE / "baseline.json"
 STATE = HERE / "state.json"
 HISTORY = HERE / "history.jsonl"
@@ -32,9 +32,9 @@ PROMPT = HERE / "cycle-prompt.md"
 REPORT = HERE / "selftest-report.txt"
 
 # Budget gates (count-based; see README.md for the dollar mapping).
-MAX_PER_DAY = 4          # ~1 USD/day at ~0.25 USD per cycle
-MAX_PER_MONTH = 60       # ~15 USD/month hard ceiling
-PLATEAU_AFTER = 3        # consecutive no-merge cycles before a hard stop
+MAX_PER_DAY = 4  # ~1 USD/day at ~0.25 USD per cycle
+MAX_PER_MONTH = 60  # ~15 USD/month hard ceiling
+PLATEAU_AFTER = 3  # consecutive no-merge cycles before a hard stop
 
 
 def utcnow():
@@ -90,8 +90,13 @@ def git_sha():
     try:
         p = subprocess.run(
             ["git", "rev-parse", "--short", "HEAD"],
-            cwd=str(REPO), capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=30)
+            cwd=str(REPO),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+        )
         return (p.stdout or "").strip()
     except Exception:
         return ""
@@ -102,8 +107,13 @@ def run_pytest(cwd, timeout=900):
     try:
         p = subprocess.run(
             [sys.executable, "-m", "pytest", "-q"],
-            cwd=str(cwd), capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=timeout)
+            cwd=str(cwd),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
         out = (p.stdout or "") + "\n" + (p.stderr or "")
     except subprocess.TimeoutExpired:
         return None, None, None, f"TIMEOUT after {timeout}s"
@@ -174,8 +184,12 @@ The verify loop is the only credit that counts. No vibes.
 - never touch: .env, schedules.db, providers.json, anything under AppData
 - never edit scripts/luckyd69/*.json by hand - the ledger is append-only
 - if verify is flaky twice in a row, record none and stop
-""".format(n=n, score=base.get("score", "?"),
-            failed=base.get("failed", "?"), errors=base.get("errors", "?"))
+""".format(
+        n=n,
+        score=base.get("score", "?"),
+        failed=base.get("failed", "?"),
+        errors=base.get("errors", "?"),
+    )
 
 
 def cmd_baseline(args):
@@ -200,8 +214,15 @@ def cmd_baseline(args):
         "summary": tail[:200],
     }
     save_json(BASELINE, data)
-    log_event({"action": "baseline", "sha": sha, "score": data["score"],
-               "passed": data["passed"], "failed": data["failed"]})
+    log_event(
+        {
+            "action": "baseline",
+            "sha": sha,
+            "score": data["score"],
+            "passed": data["passed"],
+            "failed": data["failed"],
+        }
+    )
     print("baseline.json written:")
     print(json.dumps(data, indent=2))
     return 0
@@ -226,8 +247,7 @@ def cmd_begin(args):
     daily_override = False
     if st["cycles_today"] >= MAX_PER_DAY:
         if "--override-daily" not in args:
-            print(f"DAILY CEILING reached "
-                  f"({st['cycles_today']}/{MAX_PER_DAY} cycles today).")
+            print(f"DAILY CEILING reached ({st['cycles_today']}/{MAX_PER_DAY} cycles today).")
             print("Budget gate closed until tomorrow. Nothing was spent.")
             print("Owner may override on Dylan's explicit instruction:")
             print("  python scripts/luckyd69/luckyd69.py begin --override-daily")
@@ -236,21 +256,26 @@ def cmd_begin(args):
         # gate may be overridden explicitly; monthly + plateau stay hard.
         # Every override is written to the append-only ledger.
         daily_override = True
-        print(f"DAILY OVERRIDE: {st['cycles_today']}/{MAX_PER_DAY} today; "
-              "continuing on Dylan's absolute-best instruction.")
+        print(
+            f"DAILY OVERRIDE: {st['cycles_today']}/{MAX_PER_DAY} today; "
+            "continuing on Dylan's absolute-best instruction."
+        )
     monthly_override = False
     if st["cycles_month"] >= MAX_PER_MONTH:
         if "--override-monthly" not in args:
-            print(f"MONTHLY CEILING reached "
-                  f"({st['cycles_month']}/{MAX_PER_MONTH} cycles this month).")
+            print(
+                f"MONTHLY CEILING reached ({st['cycles_month']}/{MAX_PER_MONTH} cycles this month)."
+            )
             print("Owner may override on Dylan's explicit instruction:")
             print("  python scripts/luckyd69/luckyd69.py begin --override-daily --override-monthly")
             return 2
         # Dylan 2026-12-16: override monthly gate too, keep cycling
         # until 3-no-merge plateau. Ledger-logged like daily override.
         monthly_override = True
-        print(f"MONTHLY OVERRIDE: {st['cycles_month']}/{MAX_PER_MONTH} this month; "
-              "continuing on Dylan's plateau instruction.")
+        print(
+            f"MONTHLY OVERRIDE: {st['cycles_month']}/{MAX_PER_MONTH} this month; "
+            "continuing on Dylan's plateau instruction."
+        )
     st["cycles_today"] += 1
     st["cycles_month"] += 1
     st["cycles_total"] += 1
@@ -270,9 +295,11 @@ def cmd_begin(args):
         evt["monthly_override"] = True
         evt["cycles_month"] = st["cycles_month"]
     log_event(evt)
-    print(f"Cycle {n} opened. Gates: "
-          f"{st['cycles_today']}/{MAX_PER_DAY} today, "
-          f"{st['cycles_month']}/{MAX_PER_MONTH} this month.")
+    print(
+        f"Cycle {n} opened. Gates: "
+        f"{st['cycles_today']}/{MAX_PER_DAY} today, "
+        f"{st['cycles_month']}/{MAX_PER_MONTH} this month."
+    )
     print("Standing order written to:")
     print(f"  {PROMPT}")
     print("Next: point a LuckyD Code session at that file and let it work.")
@@ -331,8 +358,7 @@ def cmd_record(args):
     if note:
         print(f"  note: {note[:300]}")
     if st.get("plateau_stop"):
-        print(f"PLATEAU REACHED: {st['consecutive_no_merge']} "
-              f"consecutive no-merge cycles.")
+        print(f"PLATEAU REACHED: {st['consecutive_no_merge']} consecutive no-merge cycles.")
         print("begin will refuse new cycles until --reset-plateau is passed.")
     return 0
 
@@ -341,24 +367,26 @@ def cmd_status(args):
     st = load_state()
     base = load_json(BASELINE, {})
     print("LuckyD 69 status")
-    print(f"  cycles: {st['cycles_total']} total | "
-          f"{st['cycles_today']}/{MAX_PER_DAY} today | "
-          f"{st['cycles_month']}/{MAX_PER_MONTH} this month")
-    print(f"  consecutive no-merge: {st['consecutive_no_merge']} "
-          f"(plateau stop at {PLATEAU_AFTER})")
+    print(
+        f"  cycles: {st['cycles_total']} total | "
+        f"{st['cycles_today']}/{MAX_PER_DAY} today | "
+        f"{st['cycles_month']}/{MAX_PER_MONTH} this month"
+    )
+    print(f"  consecutive no-merge: {st['consecutive_no_merge']} (plateau stop at {PLATEAU_AFTER})")
     if st.get("plateau_stop"):
         print("  PLATEAU STOP IS ACTIVE.")
     if base:
-        print(f"  baseline: sha {base.get('sha')} score {base.get('score')} "
-              f"({base.get('passed', 0)} passed / {base.get('failed', 0)} failed / "
-              f"{base.get('errors', 0)} errors)")
+        print(
+            f"  baseline: sha {base.get('sha')} score {base.get('score')} "
+            f"({base.get('passed', 0)} passed / {base.get('failed', 0)} failed / "
+            f"{base.get('errors', 0)} errors)"
+        )
     else:
         print("  baseline: NOT CAPTURED")
         print("    run: python scripts/luckyd69/luckyd69.py baseline")
     if HISTORY.exists():
         try:
-            lines = HISTORY.read_text(
-                encoding="utf-8", errors="replace").strip().splitlines()
+            lines = HISTORY.read_text(encoding="utf-8", errors="replace").strip().splitlines()
             print("  last events:")
             for ln in lines[-5:]:
                 print("    " + ln[:160])
@@ -397,8 +425,10 @@ def cmd_selftest(args):
             assert load_json(tmp / "j.json", {})["a"] == 1
 
         def t_rollover():
-            save_json(STATE, {"today": "2000-01-01", "month": "2000-01",
-                              "cycles_today": 9, "cycles_month": 99})
+            save_json(
+                STATE,
+                {"today": "2000-01-01", "month": "2000-01", "cycles_today": 9, "cycles_month": 99},
+            )
             st = load_state()
             assert st["cycles_today"] == 0 and st["cycles_month"] == 0
 
@@ -424,8 +454,7 @@ def cmd_selftest(args):
             assert rc == 2, "begin must refuse without baseline.json"
 
         def t_begin_ok():
-            save_json(BASELINE, {"sha": "test", "score": 0.5,
-                                 "failed": 0, "errors": 0})
+            save_json(BASELINE, {"sha": "test", "score": 0.5, "failed": 0, "errors": 0})
             rc = cmd_begin([])
             assert rc == 0 and PROMPT.exists(), "begin failed with baseline"
 
@@ -439,8 +468,9 @@ def cmd_selftest(args):
             assert cmd_begin(["--reset-plateau"]) == 0, "reset-plateau failed"
 
         def t_record_merged():
-            rc = cmd_record(["merged", "--sha", "abc1234", "--score", "0.91",
-                             "--note", "selftest merge"])
+            rc = cmd_record(
+                ["merged", "--sha", "abc1234", "--score", "0.91", "--note", "selftest merge"]
+            )
             assert rc == 0
             st = load_state()
             assert st["consecutive_no_merge"] == 0

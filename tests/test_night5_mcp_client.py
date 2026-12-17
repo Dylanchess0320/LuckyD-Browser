@@ -377,9 +377,7 @@ async def test_transport_server_death_mid_request_raises_catchable_error(fake_sp
     await t.start()
     task = asyncio.ensure_future(t.call_tool("ping"))
     await asyncio.sleep(0.01)  # let the request line get written
-    assert (
-        json.loads(fake_spawn.procs[0].stdin.written[-1].decode())["method"] == "tools/call"
-    )
+    assert json.loads(fake_spawn.procs[0].stdin.written[-1].decode())["method"] == "tools/call"
     fake_spawn.procs[0].stdout.eof()  # server closes stdout: reader loop exits
     with pytest.raises(RuntimeError, match="closed the connection"):
         await task

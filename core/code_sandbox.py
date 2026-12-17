@@ -552,8 +552,7 @@ class CodeExecutionSandbox:
                         call.startswith(f"{mod}.") for call in FORBIDDEN_CALLS
                     ):
                         return (
-                            f"star import from '{mod}' shadows blocked calls "
-                            f"(line {node.lineno})"
+                            f"star import from '{mod}' shadows blocked calls (line {node.lineno})"
                         )
 
             # Forbidden calls: dotted (os.system) or bare builtin (eval/getattr)

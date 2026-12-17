@@ -110,6 +110,7 @@ def shared_download_owner(active: Any, windows: Any) -> Any:
     downloads never route through here — and routing one here would
     leak it into the persistent dock's history.
     """
+
     # Duck-typed so this stays Qt-free and unit-testable: only
     # MainWindow has downloads_handle (dialogs don't), and only a
     # non-incognito window owns a persisting dock.

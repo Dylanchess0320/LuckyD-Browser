@@ -76,10 +76,8 @@ def _download(did=7, url="https://example.com/file.zip", name="file.zip"):
     # Qt contract: downloadFileName() returns the last value handed to
     # setDownloadFileName() — echo it so uniquified names flow into
     # _paths exactly like the real engine.
-    dl.downloadFileName.side_effect = (
-        lambda: dl.setDownloadFileName.call_args.args[0]
-        if dl.setDownloadFileName.call_args
-        else name
+    dl.downloadFileName.side_effect = lambda: (
+        dl.setDownloadFileName.call_args.args[0] if dl.setDownloadFileName.call_args else name
     )
     dl.url.return_value.toString.return_value = url
     dl.interruptReasonString.return_value = "network failed"

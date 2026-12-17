@@ -80,8 +80,12 @@ def test_approval_engine_case_insensitive_site_rules(tmp_policy):
     # ignored per-site deny rules.
     engine = ApprovalEngine()
     engine.policy.set_site_policy("evil.test", "deny")
-    assert engine.decide("BrowserClick", {"selector": "#x"}, site_host="evil.test").decision == "deny"
-    assert engine.decide("browserclick", {"selector": "#x"}, site_host="evil.test").decision == "deny"
+    assert (
+        engine.decide("BrowserClick", {"selector": "#x"}, site_host="evil.test").decision == "deny"
+    )
+    assert (
+        engine.decide("browserclick", {"selector": "#x"}, site_host="evil.test").decision == "deny"
+    )
 
 
 def test_risk_levels():

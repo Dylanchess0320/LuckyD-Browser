@@ -98,7 +98,12 @@ def _openai_usage_stream_lines():
     return [
         sse({"choices": [{"delta": {"role": "assistant", "content": "he"}}]}),
         sse({"choices": [{"delta": {"content": "llo"}, "finish_reason": "stop"}]}),
-        sse({"choices": [], "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5}}),
+        sse(
+            {
+                "choices": [],
+                "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5},
+            }
+        ),
         "data: [DONE]",
     ]
 
@@ -193,7 +198,9 @@ class TestStreamingToolCalls:
         from llm import LLMConfig
         from llm.openai_client import OpenAIClient
 
-        monkeypatch.setattr(oc.httpx, "AsyncClient", lambda *a, **k: _FakeAsyncClient(_openai_usage_stream_lines()))
+        monkeypatch.setattr(
+            oc.httpx, "AsyncClient", lambda *a, **k: _FakeAsyncClient(_openai_usage_stream_lines())
+        )
         client = OpenAIClient(LLMConfig(provider="openai", api_key="k", model="gpt-x"))
         result = await client.chat_stream([{"role": "user", "content": "hi"}])
         assert result.content == "hello"
@@ -208,7 +215,9 @@ class TestStreamingToolCalls:
         from llm import LLMConfig
         from llm.deepseek_client import DeepSeekClient
 
-        monkeypatch.setattr(dc.httpx, "AsyncClient", lambda *a, **k: _FakeAsyncClient(_openai_usage_stream_lines()))
+        monkeypatch.setattr(
+            dc.httpx, "AsyncClient", lambda *a, **k: _FakeAsyncClient(_openai_usage_stream_lines())
+        )
         client = DeepSeekClient(LLMConfig(provider="deepseek", api_key="k", model="deepseek-chat"))
         result = await client.chat_stream([{"role": "user", "content": "hi"}])
         assert result.content == "hello"
