@@ -45,7 +45,7 @@ _ACTION_SHORTCUTS = {
     "Bookmarks": "Ctrl+Shift+O",
     "History": "Ctrl+H",
     "Settings": "Ctrl+,",
-    "Coding Agent": "Ctrl+Shift+H",
+    "Multi Agent Terminal": "Ctrl+Alt+M",
     "Agent Terminal": "Ctrl+`",
     "PowerShell Terminal": "Ctrl+Shift+`",
 }

@@ -5,7 +5,7 @@
 <p class="tagline">The AI browser that runs <em>your</em> models — local, unlimited, offline — plus a full coding agent and real terminals in one window.</p>
 
 <div class="cta-row" markdown>
-[⬇ Download v11.2.4](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.2.4/LuckyDBrowserSetup-11.2.4.exe){ .luckyd-btn }
+[⬇ Download v11.2.5](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.2.5/LuckyDBrowserSetup-11.2.5.exe){ .luckyd-btn }
 [Getting started](getting-started.md){ .luckyd-btn-ghost }
 [What's new](release-notes.md){ .luckyd-btn-ghost }
 </div>
@@ -76,12 +76,12 @@
 
 ## Install in 10 seconds
 
-1. Get [**LuckyDBrowserSetup-11.2.4.exe**](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.2.4/LuckyDBrowserSetup-11.2.4.exe)
+1. Get [**LuckyDBrowserSetup-11.2.5.exe**](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.2.5/LuckyDBrowserSetup-11.2.5.exe)
 2. Run it — per-user, **no admin**, installs to `%LOCALAPPDATA%\Programs\LuckyDBrowser`
 3. Optional: run `ollama_setup.ps1` from the install folder → Ollama + `llama3.2:3b` (~2 GB, one time)
 4. `Ctrl+Shift+A` → chat offline. Or bring your own keys (Gemini, Groq, DeepSeek, OpenAI, Anthropic, Z.ai, OpenRouter, Cline, OpenCode)
 
-Windows 10/11 x64 only. Silent install: `LuckyDBrowserSetup-11.2.4.exe /VERYSILENT /NORESTART`
+Windows 10/11 x64 only. Silent install: `LuckyDBrowserSetup-11.2.5.exe /VERYSILENT /NORESTART`
 
 ## Why LuckyD
 
@@ -98,7 +98,7 @@ Most "AI browsers" rent you a chatbot behind an account. LuckyD is a **real Chro
 
 > The others rent you their AI. **LuckyD runs yours.**
 
-## New in 11.2.4 - 64 gated improvement cycles
+## New in 11.2.5 - review fixes + dependency security
 
 LuckyD 11.2.4 ships 64 gated improvement cycles across Browser and Code: approval bypasses closed, sandbox evasions blocked, downloads made collision-safe, adblock rules fixed, and dozens of correctness and data-loss fixes. Test suite grew from 4,884 to 5,056.
 
@@ -263,6 +263,6 @@ A hardened foundation: every local service now authenticates with HttpOnly sessi
 
 <p align="center">
   <b>MIT © LuckyD</b> · Chromium · Ollama · Qt · xterm.js · pywinpty · PyInstaller · Inno Setup<br>
-  <a href="https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.2.4/LuckyDBrowserSetup-11.2.4.exe">Download v11.2.4</a>
+  <a href="https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.2.5/LuckyDBrowserSetup-11.2.5.exe">Download v11.2.5</a>
   · <a href="https://www.youtube.com/@LuckyDYoutube">YouTube</a>
 </p>

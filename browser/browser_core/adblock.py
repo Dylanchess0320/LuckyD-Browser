@@ -7,6 +7,7 @@ exception list so blocking can be turned off for one site at a time.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import time
@@ -14,6 +15,7 @@ from pathlib import Path
 
 from browser_core.easylist import load_filter_dir
 from browser_core.filter_lists import LISTS_DIR
+from browser_core.loopback_auth import LoopbackAuthRegistry
 from PySide6.QtWebEngineCore import QWebEngineUrlRequestInterceptor
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets"
@@ -208,7 +210,11 @@ class AdBlockInterceptor(QWebEngineUrlRequestInterceptor):
     """
 
     def __init__(
-        self, enabled: bool = True, list_path: Path = LIST_PATH, filter_dir: Path | None = None
+        self,
+        enabled: bool = True,
+        list_path: Path = LIST_PATH,
+        filter_dir: Path | None = None,
+        loopback_auth: LoopbackAuthRegistry | None = None,
     ):
         super().__init__()
         self._enabled = enabled
@@ -222,7 +228,14 @@ class AdBlockInterceptor(QWebEngineUrlRequestInterceptor):
         # Per-site exceptions (hosts where blocking is off for that
         # site's pages). Bare hosts; subdomains inherit.
         self._site_exceptions: set[str] = set()
+        # Origin-scoped loopback credentials (control API bearer). Applied
+        # before every blocking layer/main-frame early return, so it works
+        # even with the ad blocker toggled off.
+        self._loopback_auth = loopback_auth
         self.blocked_count = 0
+
+    def set_loopback_auth(self, registry: LoopbackAuthRegistry | None) -> None:
+        self._loopback_auth = registry
 
     # ── helpers ────────────────────────────────────────────────────────
 
@@ -306,12 +319,47 @@ class AdBlockInterceptor(QWebEngineUrlRequestInterceptor):
 
     # ── Qt interceptor ────────────────────────────────────────────────
 
+    def _apply_loopback_auth(self, info, url_str: str) -> None:
+        """Attach the bearer header for exact registered loopback origins."""
+        registry = self._loopback_auth
+        if registry is None:
+            return
+        setter = getattr(info, "setHttpHeader", None)
+        if not callable(setter):
+            return
+        first_party = ""
+        fp = getattr(info, "firstPartyUrl", None)
+        if callable(fp):
+            try:
+                fp = fp()
+            except Exception:
+                fp = ""
+        if fp is not None:
+            to_string = getattr(fp, "toString", None)
+            try:
+                first_party = str(to_string() if callable(to_string) else fp) or ""
+            except Exception:
+                first_party = ""
+        try:
+            header = registry.authorization_for(url_str, first_party)
+        except Exception:
+            header = None
+        if not header:
+            return
+        with contextlib.suppress(Exception):
+            setter(b"Authorization", header.encode("latin-1"))
+
     def interceptRequest(self, info) -> None:  # noqa: N802 (Qt API name)
         url = info.requestUrl()
         host = url.host()
         url_str = url.toString()
         if not host or not url_str:
             return
+
+        # Origin-scoped loopback auth (replaces port-unscoped cookies). Runs
+        # first, before main-frame early-returns and the enabled check, so
+        # the dashboard/terminal tabs stay authenticated with adblock off.
+        self._apply_loopback_auth(info, url_str)
 
         # Optional blocked-URL trace (LDK_ADBLOCK_TRACE=1): appends every
         # blocked request to <data dir>/adblock-trace.log for QA runs.

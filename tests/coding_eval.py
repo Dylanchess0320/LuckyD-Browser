@@ -501,7 +501,22 @@ class CodingEvalDriver:
         runner = _TaskAwareRunner(
             driver=self, agent_fn=self.agent_fn, output_dir=str(self.output_dir)
         )
-        return await runner.run_suite("coding")
+        report = await runner.run_suite("coding")
+        # Be explicit about what this measures: the deterministic harness
+        # scripts the LLM's tool calls, so tokens/cost are zero and the
+        # pass rate proves loop/tool plumbing, not model quality.
+        report.metadata = {
+            "mode": "deterministic-scripted",
+            "live_llm": False,
+            "llm": "ScriptedLLM (tests/coding_eval.py)",
+            "permission_mode": "bypassPermissions",
+            "note": (
+                "Reproducible smoke baseline of the real CodingAgent loop with a "
+                "scripted LLM. Zero tokens/cost by design; success_rate measures "
+                "tool/loop wiring, not model or answer quality."
+            ),
+        }
+        return report
 
 
 class _TaskAwareRunner(BenchmarkRunner):

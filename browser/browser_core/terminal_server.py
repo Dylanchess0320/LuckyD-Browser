@@ -20,6 +20,7 @@ from __future__ import annotations
 import collections
 import contextlib
 import hmac
+import inspect
 import json
 import os
 import subprocess
@@ -49,11 +50,13 @@ _AGENT_SHELLS = ("agent", "agent2")
 # default port (browser_core/control_server.py DEFAULT_PORT).
 DEFAULT_HUB_URL = "http://127.0.0.1:9777"
 
-# Name of the HttpOnly session cookie the browser sets on its own profile.
-# The terminal credential travels in this cookie (sent automatically on the
-# WebSocket handshake) — never in the URL, where it would leak into logs,
-# history, and Referer headers. (4.0)
+# Legacy HttpOnly cookie name from 4.0. The browser no longer seeds it
+# (cookies ignore ports); the WebSocket server still accepts it for older
+# pages/tests. Current auth: the terminal page fetches its token from the
+# authenticated control server and offers it as the WebSocket subprotocol
+# ``luckyd-term.<token>`` (never in the URL).
 TERM_COOKIE = "luckyd_term"
+TERM_SUBPROTOCOL_PREFIX = "luckyd-term."
 
 # Repo root: browser/browser_core/terminal_server.py → ../../..
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -979,18 +982,57 @@ def _client_options(ws) -> tuple[int, int, str]:
     return max(20, min(cols, 500)), max(5, min(rows, 200)), shell
 
 
+def _select_subprotocol(connection, subprotocols):
+    """Echo the terminal auth subprotocol so browsers accept the handshake."""
+    for proto in subprotocols or ():
+        if isinstance(proto, str) and proto.startswith(TERM_SUBPROTOCOL_PREFIX):
+            return proto
+    return None
+
+
 def _client_token(ws) -> str:
     """Extract the browser-only WebSocket credential without logging it.
 
-    4.0: the credential arrives as the HttpOnly ``luckyd_term`` session
-    cookie, which the browser sends automatically on the WS handshake. The
-    old ``?token=`` query-param transport is gone — tokens in URLs leak into
-    logs, history, and Referer headers.
+    Current transport: the terminal page fetches the per-profile token from
+    the authenticated control server (same-origin) and offers it in the
+    WebSocket handshake as subprotocol ``luckyd-term.<token>``. Browsers cannot
+    set custom headers on WebSockets and cookies ignore ports, so a
+    subprotocol keeps the credential scoped to this handshake. Never in the
+    URL query (leaks into logs/history/Referer).
+
+    Legacy compatibility: the 4.0 HttpOnly ``luckyd_term`` cookie is still
+    accepted.
     """
     try:
         headers = getattr(getattr(ws, "request", None), "headers", None) or {}
         get = getattr(headers, "get", None)
-        cookie_header = get("Cookie", "") if callable(get) else ""
+
+        def _header(name: str) -> str:
+            if not callable(get):
+                return ""
+            value = get(name)
+            if value:
+                return str(value)
+            items: list[tuple[object, object]]
+            try:
+                items = list(getattr(headers, "items", lambda: [])())
+            except Exception:
+                items = []
+            for key, val in items:
+                if str(key).lower() == name.lower():
+                    return str(val)
+            return ""
+
+        proto_header = _header("Sec-WebSocket-Protocol")
+        if isinstance(proto_header, (list, tuple)):
+            entries = [str(p).strip() for p in proto_header]
+        else:
+            entries = [p.strip() for p in proto_header.split(",") if p.strip()]
+        for entry in entries:
+            if entry.startswith(TERM_SUBPROTOCOL_PREFIX):
+                return entry[len(TERM_SUBPROTOCOL_PREFIX) :].strip()
+
+        cookie_header = _header("Cookie")
         for part in str(cookie_header).split(";"):
             name, _, value = part.partition("=")
             if name.strip() == TERM_COOKIE:
@@ -1055,7 +1097,7 @@ def _spawn_pty(
     if shell == "agent":
         env["LUCKYD_AGENT_SLOT"] = "1"
         env["LUCKYD_AGENT_NAME"] = "Agent 1"
-        env["LUCKYD_AGENT_VERSION"] = "v11.2.4"
+        env["LUCKYD_AGENT_VERSION"] = "v11.2.5"
         # Hub slice 9: where this CLI reads/writes the shared handoff
         # note (core/hub_handoff.py). Only the LuckyD Code CLIs get it —
         # mesh shells are third-party CLIs that would ignore it.
@@ -1063,7 +1105,7 @@ def _spawn_pty(
     elif shell == "agent2":
         env["LUCKYD_AGENT_SLOT"] = "2"
         env["LUCKYD_AGENT_NAME"] = "Agent 2"
-        env["LUCKYD_AGENT_VERSION"] = "v11.2.4"
+        env["LUCKYD_AGENT_VERSION"] = "v11.2.5"
         env["LUCKYD_HUB_URL"] = (hub_url or "").strip() or DEFAULT_HUB_URL
     # Slice 8: drop any override inherited from the browser process env
     # first, then pin the shared pick — agent shells only.
@@ -1321,7 +1363,13 @@ class TerminalServer:
             return False
         try:
             # Limit WS frame size — unbounded messages can OOM via pty.write.
-            server = serve(self._handle, self.host, self.port, max_size=1 << 20)
+            kwargs: dict = {"max_size": 1 << 20}
+            try:
+                if "select_subprotocol" in inspect.signature(serve).parameters:
+                    kwargs["select_subprotocol"] = _select_subprotocol
+            except (TypeError, ValueError):
+                pass
+            server = serve(self._handle, self.host, self.port, **kwargs)
             self._server = server
         except OSError:
             return False

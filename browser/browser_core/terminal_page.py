@@ -17,7 +17,7 @@ try:  # same dual-import situation as page_head above
 
     _APP_VERSION = browser.__version__
 except ImportError:  # pragma: no cover - last-resort fallback
-    _APP_VERSION = "11.2.4"
+    _APP_VERSION = "11.2.5"
 
 # Displayed on the Agent 1/2 buttons and tab labels. Prefers the agent CLI's
 # own version when set (lucky-code --agent N exports LUCKYD_AGENT_VERSION),
@@ -393,26 +393,42 @@ function refit(){
     ws.send(JSON.stringify({type:'resize', cols:term.cols, rows:term.rows}));
 }
 window.addEventListener('resize', refit);
-let ws = null, retry = 0;
+let ws = null, retry = 0, termToken = '', connectSeq = 0;
 function setState(cls, msg){ dot.className = 'dot ' + cls; statusEl.textContent = msg; }
+async function fetchTermToken(){
+  // Same-origin request to the control server: the browser's auth
+  // interceptor attaches the credential; no token is embedded in this page.
+  if (termToken) return termToken;
+  try {
+    const r = await fetch('/terminal-token', {credentials: 'same-origin'});
+    if (!r.ok) return '';
+    const j = await r.json();
+    termToken = String((j && j.token) || '');
+  } catch (e) { termToken = ''; }
+  return termToken;
+}
 function connect(){
   setState('', 'connecting…');
-  // Advertise our real dimensions so the bridge spawns the PTY at the right
-  // size — a birth-size mismatch makes fullscreen CLIs wrap off-screen.
-  // Auth rides the HttpOnly session cookie (4.0) — the browser sends it
-  // automatically on the WebSocket handshake, so no token in the URL.
-  ws = new WebSocket(WS_URL + '?cols=' + term.cols + '&rows=' + term.rows + '&shell=' + SHELL);
-  ws.onopen = () => { retry = 0; setState('on', 'connected'); refit(); term.focus(); };
-  ws.onmessage = (ev) => {
-    if (typeof ev.data === 'string') term.write(ev.data);
-    else ev.data.arrayBuffer().then(b => term.write(new Uint8Array(b)));
-  };
-  ws.onclose = () => {
-    setState('off', 'disconnected — retrying…');
-    retry = Math.min(retry + 1, 8);
-    setTimeout(connect, 400 * retry);
-  };
-  ws.onerror = () => { try { ws.close(); } catch(e) {} };
+  const seq = ++connectSeq;
+  fetchTermToken().then(token => {
+    if (seq !== connectSeq) return;
+    // Advertise real dimensions so the bridge spawns the PTY at the right
+    // size. Auth rides a WebSocket subprotocol entry (browsers cannot set
+    // custom WS headers, and cookies ignore ports) — never the URL.
+    const base = WS_URL + '?cols=' + term.cols + '&rows=' + term.rows + '&shell=' + SHELL;
+    ws = token ? new WebSocket(base, ['luckyd-term.' + token]) : new WebSocket(base);
+    ws.onopen = () => { retry = 0; setState('on', 'connected'); refit(); term.focus(); };
+    ws.onmessage = (ev) => {
+      if (typeof ev.data === 'string') term.write(ev.data);
+      else ev.data.arrayBuffer().then(b => term.write(new Uint8Array(b)));
+    };
+    ws.onclose = () => {
+      setState('off', 'disconnected — retrying…');
+      retry = Math.min(retry + 1, 8);
+      setTimeout(() => { if (seq === connectSeq) connect(); }, 400 * retry);
+    };
+    ws.onerror = () => { try { ws.close(); } catch(e) {} };
+  });
 }
 term.onData(d => { if (ws && ws.readyState === 1) ws.send(d); });
 term.onBinary(d => {

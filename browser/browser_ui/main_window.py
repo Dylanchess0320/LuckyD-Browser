@@ -423,7 +423,7 @@ class MainWindow(QMainWindow):
         # Legacy toolbar buttons (star/AI/coding-agent/mesh/summarize/read)
         # were removed in 7.0: the new-tab dashboard's Apps grid covers them
         # with one click and the shortcuts still work (Ctrl+D, Ctrl+Shift+A,
-        # Ctrl+Shift+H, Ctrl+Alt+M, Ctrl+Shift+U, Ctrl+Shift+L). The actions
+        # Ctrl+Alt+M, Ctrl+Shift+U, Ctrl+Shift+L). The actions
         # still exist SOLELY because other code references them (e.g.
         # _update_star → star_act, docks → ai_act); they are just never added
         # to the navigation bar.

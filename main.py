@@ -1860,7 +1860,7 @@ async def handle_command(agent: CodingAgent, cmd: str) -> bool:
             ui.warn("MCP not configured or no servers connected")
 
     elif cmd == "version":
-        agent_version = os.environ.get("LUCKYD_AGENT_VERSION", "v11.2.4")
+        agent_version = os.environ.get("LUCKYD_AGENT_VERSION", "v11.2.5")
         agent_name = os.environ.get("LUCKYD_AGENT_NAME", "Agent 1")
         ui.info(f"LuckyD Code {agent_version} ({agent_name})")
 
@@ -1981,34 +1981,31 @@ async def run_one_shot(agent: CodingAgent, message: str):
     ui.play_done_sound()
 
 
+def _emit_agent_event(payload: dict) -> None:
+    """Write one JSON-line event and flush so editor clients stream live."""
+    sys.stdout.write(json.dumps(payload) + "\n")
+    sys.stdout.flush()
+
+
 async def run_one_shot_json(agent: CodingAgent, message: str):
     """Single query mode -- clean JSON-line output for editor extensions."""
     _ensure_all_heavy()
     await _connect_mcp(agent, verbose=False)
-    agent.stream_callback = lambda token: sys.stdout.write(
-        json.dumps({"type": "token", "text": token}) + chr(10)
-    )
-    agent.think_callback = lambda token: sys.stdout.write(
-        json.dumps({"type": "thinking", "text": token}) + chr(10)
-    )
+    agent.stream_callback = lambda token: _emit_agent_event({"type": "token", "text": token})
+    agent.think_callback = lambda token: _emit_agent_event({"type": "thinking", "text": token})
     result = ""
     try:
         # Shared run lock (see run_one_shot): serialize with scheduled runs.
         async with run_exclusive():
             result = await agent.run(message)
     except Exception as e:
-        json.dump({"type": "error", "text": str(e)}, sys.stdout)
-        sys.stdout.write(chr(10))
-        sys.stdout.flush()
+        _emit_agent_event({"type": "error", "text": str(e)})
         return
     finally:
         sys.stdout.flush()
     if result:
-        json.dump({"type": "result", "text": result[:100000]}, sys.stdout)
-        sys.stdout.write(chr(10))
-    json.dump({"type": "done"}, sys.stdout)
-    sys.stdout.write(chr(10))
-    sys.stdout.flush()
+        _emit_agent_event({"type": "result", "text": result[:100000]})
+    _emit_agent_event({"type": "done"})
 
 
 def _post_handoff_receipt(agent: CodingAgent) -> None:
@@ -3004,7 +3001,7 @@ def _dispatch_early_subcommands(args: list[str]) -> bool:
 
 def _print_version() -> None:
     """Print the LuckyD Code version line (fast path: no config needed)."""
-    agent_version = os.environ.get("LUCKYD_AGENT_VERSION", "v11.2.4")
+    agent_version = os.environ.get("LUCKYD_AGENT_VERSION", "v11.2.5")
     agent_name = os.environ.get("LUCKYD_AGENT_NAME", "")
     label = f"LuckyD Code {agent_version}" + (f" ({agent_name})" if agent_name else "")
     print(label)
@@ -3017,8 +3014,8 @@ def _print_help() -> None:
 LuckyD Code — AI Coding Agent
 
 Usage:
-  lucky-code                       Interactive REPL (Agent 1 · v11.2.4)
-  lucky-code --agent 2             Interactive REPL (Agent 2 · v11.2.4)
+  lucky-code                       Interactive REPL (Agent 1 · v11.2.5)
+  lucky-code --agent 2             Interactive REPL (Agent 2 · v11.2.5)
   lucky-code providers           List AI providers — status, cost tier, current
   lucky-code doctor [--json]     Check provider & Multi Agent Terminal backend health + tiers
   lucky-code model <name>        Switch model (fuzzy Cline-style picker)
@@ -3031,7 +3028,7 @@ Usage:
   lucky-code --resume <id>         Resume specific session
 
 Options:
-  --agent 1|2        Select agent slot (1 = v11.2.4 Nuitka, 2 = v11.2.4)
+  --agent 1|2        Select agent slot (1 = v11.2.5 Nuitka, 2 = v11.2.5)
   --model NAME       Model: auto (default), flash, pro, or specific name
   --provider NAME    Set provider (see: lucky-code providers): ollama, clinepass,
                      cline-usage, openrouter, groq, deepseek,
@@ -3141,11 +3138,11 @@ def _parse_agent_args(args: list[str], cfg: dict) -> tuple[dict, str, float, str
             if slot == "2":
                 os.environ["LUCKYD_AGENT_SLOT"] = "2"
                 os.environ["LUCKYD_AGENT_NAME"] = "Agent 2"
-                os.environ["LUCKYD_AGENT_VERSION"] = "v11.2.4"
+                os.environ["LUCKYD_AGENT_VERSION"] = "v11.2.5"
             else:
                 os.environ["LUCKYD_AGENT_SLOT"] = "1"
                 os.environ["LUCKYD_AGENT_NAME"] = "Agent 1"
-                os.environ["LUCKYD_AGENT_VERSION"] = "v11.2.4"
+                os.environ["LUCKYD_AGENT_VERSION"] = "v11.2.5"
             i += 2
         elif args[i] in ("-v", "--version"):
             _print_version()
@@ -3161,6 +3158,24 @@ def _parse_agent_args(args: list[str], cfg: dict) -> tuple[dict, str, float, str
             break
 
     return cfg, model, temperature, one_shot, resume_session_id, permission_mode, json_mode
+
+
+def _resolve_json_stdin_prompt(one_shot: str, json_mode: bool) -> str:
+    """JSON-line mode: read the prompt from stdin when none was given on argv.
+
+    Editor extensions spawn ``main.py --json`` and pipe the prompt on stdin.
+    Previously that fell through to the interactive REPL (rich-text output)
+    because ``one_shot`` was empty, so the extension's JSON parser never saw a
+    single event. Only active when stdin is a non-TTY pipe with content.
+    """
+    if one_shot or not json_mode:
+        return one_shot
+    try:
+        if sys.stdin is None or sys.stdin.isatty():
+            return one_shot
+        return (sys.stdin.read() or "").strip() or one_shot
+    except Exception:
+        return one_shot
 
 
 def _validate_api_key(cfg: dict, one_shot: str, model: str = "") -> tuple[dict, str]:
@@ -3284,7 +3299,8 @@ def _run_agent(
         if sess:
             agent.restore_session(sess)
             cid = sess.get("conversation_id", resume_session_id)
-            print(f"  [Session] Resumed [{cid}]: {(sess.get('preview') or '')[:60]}")
+            if not json_mode:
+                print(f"  [Session] Resumed [{cid}]: {(sess.get('preview') or '')[:60]}")
         elif candidates and not json_mode:
             print(f"  [Session] Multiple sessions match '{resume_session_id}':")
             for c in candidates[:5]:
@@ -3364,6 +3380,7 @@ def main():
     cfg, model, temperature, one_shot, resume_session_id, permission_mode, json_mode = (
         _parse_agent_args(args, cfg)
     )
+    one_shot = _resolve_json_stdin_prompt(one_shot, json_mode)
 
     # Validate API key interactively if missing; pass the CLI-parsed model so
     # an explicit --model selection survives validation.

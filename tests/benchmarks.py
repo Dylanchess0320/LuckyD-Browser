@@ -82,6 +82,9 @@ class BenchmarkReport:
     avg_quality_score: float
     results: list[TaskResult] = field(default_factory=list)
     timestamp: str = ""
+    # Provenance/context for the run (e.g. deterministic scripted smoke vs
+    # live model eval). Optional so older saved reports still load.
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     def compare_to(self, baseline: BenchmarkReport) -> dict[str, Any]:
         """Compare this report to a baseline, identifying regressions."""

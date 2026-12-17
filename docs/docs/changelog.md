@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [11.2.5] - 2026-12-16
+
+Review-fix release: loopback auth hardening, Reader Mode sanitizer, tool approval gates, native Anthropic transport, and dependency security updates (Dependabot alerts 32 to 0).
+
+# LuckyD 11.2.5
+
+- Origin-scoped loopback bearer auth replaces port-unscoped cookies; in-browser terminal uses an authenticated token route and WebSocket subprotocol; harness prompts reference a token file instead of embedding the token.
+- Reader Mode HTML is sanitized (active content and dangerous URLs stripped) with single-pass template substitution.
+- BashTool absolute Windows paths are allowlisted correctly without bypass-coaching messages; ProcessTool now requires approval and shares the allowlist gate.
+- LLMClient gains a native Anthropic /v1/messages transport with streaming and fallback.
+- main.py --json reads the prompt from stdin and flushes JSON events; VS Code extension parsing updated.
+- pyproject.toml runtime dependencies mirror requirements.txt; coding-eval baseline is labeled as a deterministic scripted smoke test.
+- UI dependencies patched (vite, tar, cross-spawn, glob, minimatch, semver): GitHub Dependabot alerts went from 32 open to 0.
+
+**Platform:** Windows only. This release does not include an auto-updater.
+
 ## [11.2.4] - 2026-12-16
 
 64 gated improvement cycles: trust approvals, sandbox, downloads, adblock and reliability fixes; 5,056 tests.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import html
 import json
 import random
 import time
@@ -492,7 +493,7 @@ def _crash_html(p: dict, url: str) -> str:
     navigates, which spawns a fresh renderer, so no custom scheme or JS
     bridge is needed to recover the tab.
     """
-    safe = url or "about:blank"
+    safe = html.escape(url or "about:blank", quote=True)
     return _CRASH_TEMPLATE.substitute(
         window=p["window"],
         text=p["text"],

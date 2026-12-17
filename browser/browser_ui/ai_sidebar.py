@@ -148,34 +148,6 @@ _HARNESS_DEAD_ENDS = (
     "Coding-agent backend not found",
 )
 
-# Appended to harness-mode tasks when the Browser Control API is live, so the
-# exe's agent (Bash + WebFetch tools) can drive the REAL open tabs - the
-# "exe brain, browser hands" loop. Keep it copy-paste runnable on Windows.
-_CONTROL_API_HINT = """
-
----
-ENVIRONMENT: The user's LIVE desktop browser (the tabs they are looking at
-right now) is controllable through the `BrowserControl` (`LuckyDBrowser`) tool
-or directly via the local Browser Control API at {base}
-(localhost only). Prefer `BrowserControl` when available, or use WebFetch for
-GET routes and Bash with curl for POST routes:
-  GET  {base}/status       browser state
-  GET  {base}/tabs         open tabs
-  POST {base}/navigate     {{"url": "https://example.com", "new_tab": false}}
-  POST {base}/tab/action   {{"action": "pin|mute|duplicate|move|close_duplicates|reopen_closed|undo", "index": N, "to_index": M}}
-  POST {base}/tabs/undo    revert the most recent tab-bar operation
-  POST {base}/snapshot     URL, title, numbered interactive elements, text
-  POST {base}/act          {{"action": "click|type|press|select|scroll|navigate|back|undo|wait", "index": N, "text": "...", "url": "..."}}
-  POST {base}/undo         revert the most recent page interaction
-  GET  {base}/screenshot   base64 JPEG of the visible tab
-  POST {base}/eval         {{"js": "..."}} - run JS in the active tab
-  POST {base}/ask          {{"question": "..."}} - AI answer grounded in the page
-Windows curl example:
-  curl -s -X POST {base}/snapshot -H "Content-Type: application/json" -d "{{}}"
-Workflow: /snapshot to see the page, /act by element index, /snapshot again
-to verify. When this task involves an open web page, drive it with these
-calls instead of asking the user to do it.{auth}"""
-
 
 class _ChatWorker(QThread):
     token = Signal(str)
@@ -1515,19 +1487,32 @@ class AiSidebar(QDockWidget):
         return self.harness_bridge
 
     def _control_api_hint(self) -> str:
-        """Instructions letting the harness agent drive THIS live browser."""
+        """Instructions letting the harness agent drive THIS live browser.
+
+        The raw bearer token is never embedded in the task prompt (prompts go
+        to LLM providers, logs, and saved transcripts). The token is written
+        to a user-private file and the prompt only references its path.
+        """
         server = getattr(self._mw._app, "control_server", None)
         if server is None or not server.running:
             return ""
-        auth = ""
-        token = str(self._mw.settings.get("browser_api_token", "") or "")
-        if token:
-            auth = (
-                f"\nAUTH: every request needs header "
-                f"`Authorization: Bearer {token}` "
-                f'(curl: -H "Authorization: Bearer {token}").'
-            )
-        return _CONTROL_API_HINT.format(base=server.base_url, auth=auth)
+        from pathlib import Path
+
+        from browser_core.loopback_auth import build_control_api_hint
+
+        settings = self._mw.settings
+        data_dir = None
+        settings_path = getattr(settings, "_path", None)
+        if settings_path is not None:
+            try:
+                data_dir = Path(settings_path).parent
+            except Exception:
+                data_dir = None
+        return build_control_api_hint(
+            str(server.base_url),
+            str(settings.get("browser_api_token", "") or ""),
+            data_dir=data_dir,
+        )
 
     def _start_harness_agent(self, task: str) -> None:
         self._append(f"<b style='color:{_tok('accent2')}'>Task:</b> {html.escape(task)}")

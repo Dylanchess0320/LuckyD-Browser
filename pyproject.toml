@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "luckyd-code"
-version = "11.2.4"
+version = "11.2.5"
 description = "LuckyD Browser's local-first AI backend and coding agent — agent tools, memory graph, multi-LLM support, and the skills/WebMCP infrastructure"
 readme = "README.md"
 license = {text = "MIT"}
@@ -29,6 +29,8 @@ classifiers = [
     "Topic :: Software Development :: Code Generators",
 ]
 dependencies = [
+    # Runtime core — mirrors requirements.txt (which pins the exact verified
+    # versions). Keep the two in sync when adding a runtime dependency.
     "httpx>=0.27,<1.0",
     "rich>=13.7,<16.0",
     "pydantic>=2.5,<3.0",
@@ -36,6 +38,23 @@ dependencies = [
     "typing-extensions>=4.9,<5.0",
     "fastapi>=0.110,<1.0",
     "uvicorn>=0.30,<1.0",
+    "psutil>=5.9,<8.0",
+    "nest-asyncio>=1.6,<2.0",
+    # Deep Research swarm (langgraph), Gemini grounding/media (google-genai),
+    # Drive backup (google-api-python-client + google-auth-oauthlib).
+    "langgraph>=1.0,<2.0",
+    "google-genai>=2.17,<3.0",
+    "google-api-python-client>=2.0,<3.0",
+    "google-auth-oauthlib>=1.2,<2.0",
+    # Search / full-page read stack.
+    "ddgs>=9.0,<10.0",
+    "trafilatura>=2.0,<3.0",
+    "beautifulsoup4>=4.12,<5.0",
+    "lxml>=5.0,<7.0",
+    "tldextract>=5.0,<6.0",
+    "tenacity>=8.0,<10.0",
+    "pyyaml>=6.0,<7.0",
+    "click>=8.1,<9.0",
 ]
 
 [project.urls]

@@ -291,13 +291,17 @@ _ROUTES = (
     ("POST /network/start", '{"url": "…" (optional — defaults to the active tab)}'),
     ("POST /network/stop", "stop capturing"),
     ("POST /network/clear", "clear captured rows"),
+    (
+        "GET  /terminal-token",
+        "terminal WebSocket token for the in-browser terminal (same-origin, authenticated)",
+    ),
 )
 
 
-# Name of the HttpOnly session cookie the browser sets on its own profile.
-# In-browser tabs authenticate with this cookie; the bearer token is never
-# injected into served HTML, so unauthenticated local processes (curl, other
-# apps) can no longer scrape a credential out of a nav page. (4.0)
+# Legacy HttpOnly cookie name from 4.0. The browser no longer seeds it
+# (cookies are port-unscoped); the server still accepts it for older tabs and
+# API compatibility. Current auth: origin-scoped Authorization header injected
+# by the profile interceptor (see browser_core.loopback_auth).
 CTL_COOKIE = "luckyd_ctl"
 
 
@@ -739,6 +743,17 @@ def make_handler(
                 if path == "/tabs/undo":
                     stack = backend.tab_undo_stack() if hasattr(backend, "tab_undo_stack") else []
                     return self._ok(stack=stack)
+                if path == "/terminal-token":
+                    # Per-session terminal WS credential handed to the
+                    # in-browser terminal page. _authorized() already ran, so
+                    # only the intercepted same-origin page / bearer clients
+                    # get here; external sites and other localhost origins do
+                    # not. The token is never embedded in served HTML.
+                    term_token = ""
+                    if settings is not None:
+                        with contextlib.suppress(Exception):
+                            term_token = str(settings.get("terminal_token", "") or "")
+                    return self._ok(token=term_token)
                 if path == "/terminal":
                     shell = (query.get("shell") or ["agent"])[0]
                     # B604 false positive: `shell` is an allowlisted terminal profile name.

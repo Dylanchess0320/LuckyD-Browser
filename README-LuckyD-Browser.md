@@ -10,7 +10,7 @@ No accounts. No API keys. No subscriptions. The installer sets everything up for
 
 LuckyD Browser is more than a browser — it's a **one-window AI platform**:
 
-> **Web browser + AI assistant + coding agent HQ + full developer terminal — all in a single window, all able to drive your real tabs.**
+> **Web browser + AI assistant + coding-agent backend + full developer terminal — all in a single window, all able to drive your real tabs.**
 
 <p align="center">
   <img src="docs/screenshots/dashboard-v2.png" alt="LuckyD Browser — the Neon Night dashboard: AI status, tabs, and your tools in one window" width="920"><br>
@@ -55,13 +55,13 @@ see [AI Providers](#ai-providers). Your own keys, your choice.
 
 ## 📦 Download & install
 
-**[⬇ Download Latest Release](https://github.com/Dylanchess0320/LuckyD-Browser/releases/latest)** (`LuckyDBrowserSetup-11.2.4.exe`)
+**[⬇ Download Latest Release](https://github.com/Dylanchess0320/LuckyD-Browser/releases/latest)** (`LuckyDBrowserSetup-11.2.5.exe`)
 
 - Windows 10/11 x64 · per-user install · **no admin rights needed**
 - Installs to `%LOCALAPPDATA%\Programs\LuckyDBrowser`
 - Start Menu shortcut, optional desktop icon, **Settings > Apps** uninstall entry
 - Everything is bundled (Chromium runtime + coding-agent backend) — nothing else required
-- Silent install for scripting: `LuckyDBrowserSetup-11.2.4.exe /VERYSILENT /NORESTART`
+- Silent install for scripting: `LuckyDBrowserSetup-11.2.5.exe /VERYSILENT /NORESTART`
 
 ---
 
@@ -70,9 +70,8 @@ see [AI Providers](#ai-providers). Your own keys, your choice.
 | Surface | What it is | Open it |
 |---|---|---|
 | **AI Sidebar** | Chat (Markdown bubbles), per-provider model picker, page-aware Q&A, 📷 visual Q&A, and an **autonomous agent that drives your real tab** — orange highlight ring, step narration, Stop button | `Ctrl+Shift+A` |
-| **Coding Agent HQ** | The full `luckyd-code` workspace as a browser tab: 70+ tools, memory graph, sessions, orchestration, background tasks — auto-starts with the browser | ⚡ button or `Ctrl+Shift+H` |
+| **Multi Agent Terminal** | Four live terminal sessions side by side (agent CLI + PowerShell/CMD) for parallel work — each session stays independent | `Ctrl+Alt+M` |
 | **In-browser Terminal** | Real terminals on Windows ConPTY via xterm.js — the `luckyd-code` agent CLI **and** plain PowerShell/CMD, each tab its own independent session | `` Ctrl+` `` / `Ctrl+Shift+`` ` |
-| **Workflows** | Record Control-API actions into named automations and replay them with self-healing element matching | Tools → Workflows… |
 | **Live Dashboard** | New-tab hub: status pills, **Ask LuckyD** box, one-tap tiles, speed dial, time-aware greetings | New tab |
 
 **Harness mode (default ON):** sidebar agent tasks run on the coding-agent backend, which can drive
@@ -82,11 +81,6 @@ your **live, visible tabs** through the Control API — exe brain, browser hands
 > an approval queue, and an append-only audit log; **WebMCP** for site-exposed agent tools;
 > **scheduled background agents** with a morning digest; Lucky apprentice personality; and an open **Skills marketplace**
 > (install/update/remove/publish). See [Changelog](changelog.md).
-
-<p align="center">
-  <img src="docs/screenshots/hq.png" alt="LuckyD Code HQ — the full coding-agent workspace running as a browser tab" width="920"><br>
-  <em>The coding-agent HQ lives in a browser tab — 70+ tools, mirroring the sidebar's provider.</em>
-</p>
 
 ---
 
@@ -99,7 +93,7 @@ Chrome/Edge HTML) with a **toggleable bookmarks bar** (`Ctrl+Shift+B`) · search
 downloads dock with cancel · **incognito (🕶 badge, nothing touches disk)** · in-page find ·
 built-in **ad/tracker blocker** · **per-site zoom memory** with Ctrl+scroll zoom · **one-key
 page screenshots** (`Ctrl+Shift+S`) · **multi-terminal tabs** (agent CLI + PowerShell/CMD,
-`Ctrl+`` / `Ctrl+Shift+``) · **workflow record & replay** with self-healing element matching ·
+`Ctrl+`` / `Ctrl+Shift+``) ·
 **AI data extraction to JSON** · print / save-page · view-source + DevTools · HTTPS lock icon ·
 auto-retry on network errors · 4 futuristic themes with glass toasts · command palette (`Ctrl+K`) ·
 AI right-click actions (**Explain / Summarize / Translate**) · **Copy as Markdown** ·
@@ -127,7 +121,7 @@ The assistant auto-detects providers at launch, in this priority order:
 - The **model picker** lists whatever your providers actually have installed/available.
 - **Vision is automatic**: screenshots stream to the model when it supports images
   (gemma3, gpt-4o, Gemini, Claude…) and are skipped for text-only models.
-- HQ and the terminal **mirror the sidebar's provider** — switch once, everywhere follows.
+- The chat page and the in-browser terminal **mirror the sidebar's provider** — switch once, everywhere follows.
 
 ---
 
@@ -136,7 +130,7 @@ The assistant auto-detects providers at launch, in this priority order:
 ```
 ┌──────────────────────────── LuckyD Browser (PySide6 / Qt WebEngine) ───────────────────────────┐
 │                                                                                                │
-│   Tabs (Chromium)      AI Sidebar ──────────┐      Dashboard / HQ shell / Terminal tab         │
+│   Tabs (Chromium)      AI Sidebar ──────────┐      Dashboard / Chat / Terminal tab              │
 │        │                                  │              (served by Control API)               │
 │        │ CDP                              │                                                    │
 │        ▼                                  ▼                                                    │
@@ -151,8 +145,8 @@ The assistant auto-detects providers at launch, in this priority order:
 
 ### Browser Control API
 
-Localhost HTTP control of the real browser — used by the HQ agent, the terminal agent, and your
-own scripts. **Binds to `127.0.0.1` only**; optional `Authorization: Bearer` token; toggle in
+Localhost HTTP control of the real browser — used by the AI sidebar's harness agent, the in-browser terminal agent, and your
+own scripts. **Binds to `127.0.0.1` only**; `Authorization: Bearer` token required; toggle in
 **Tools → Browser Control API**.
 
 ```
@@ -209,7 +203,7 @@ The installer script (`browser\installer\LuckyDBrowser.iss`) and the AI bootstra
 
 - **Local-first AI**: with Ollama, prompts and page content never leave your machine.
 - **No accounts, no telemetry accounts, no sign-in** to use the assistant.
-- All control surfaces (Control API `9777`, HQ `8000`, terminal `9881`, CDP `9222`)
+- All control surfaces (Control API `9777`, coding-agent backend `8000`, terminal `9881`, CDP `9222`)
   bind to **loopback only**.
 - Browsing data stays in `%LOCALAPPDATA%\LuckyDBrowser`; incognito writes nothing to disk.
 - The shipped bundle contains **no API keys** — cloud providers activate only with *your* keys.

@@ -81,7 +81,7 @@ _TOOL_PERMISSIONS: dict[str, ToolPermissionLevel] = {
     "GitStatus": ToolPermissionLevel.ALWAYS_ALLOW,
     "GitBranch": ToolPermissionLevel.ALWAYS_ALLOW,
     "Notify": ToolPermissionLevel.ALWAYS_ALLOW,
-    "Process": ToolPermissionLevel.ALWAYS_ALLOW,
+    "Process": ToolPermissionLevel.REQUIRES_APPROVAL,
     "ListAgents": ToolPermissionLevel.ALWAYS_ALLOW,
     "MCPList": ToolPermissionLevel.ALWAYS_ALLOW,
     "SkillList": ToolPermissionLevel.ALWAYS_ALLOW,

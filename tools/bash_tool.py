@@ -36,6 +36,8 @@ ALLOWED_PREFIXES = [
     "dir",
     "cat",
     "echo",
+    "true",
+    "sleep",
     "pwd",
     "cd",
     "mkdir",
@@ -132,6 +134,71 @@ ALLOWED_PREFIXES = [
 IS_WINDOWS = platform.system() == "Windows"
 
 
+def check_command_safe(cmd: str) -> tuple[bool, str]:
+    """Shared command gate for every shell-spawning tool.
+
+    Checks the single-source sandbox blocklist first, then validates that
+    EVERY segment of a chained/piped command starts with an allowlisted
+    prefix (or is an absolute executable path). Used by BashTool and by
+    ProcessTool's `start` op, so a background process gets the same gate as
+    a foreground command.
+    """
+    # 9.5: a null/non-string command (e.g. the agent emitting
+    # `"command": null`) used to blow up in sandbox.is_safe with
+    # AttributeError and take down the whole terminal session. Reject it
+    # here so execute() returns an error result instead of raising.
+    if not isinstance(cmd, str) or not cmd.strip():
+        return False, "no command provided (expected a non-empty string)"
+    # Single-source blocklist + path-escape checks live in sandbox.py.
+    if _sandbox_is_safe is not None:
+        safe, reason = _sandbox_is_safe(cmd)
+        if not safe:
+            return False, reason
+    else:  # fallback when sandbox is unavailable: local pattern scan
+        for pattern in BLOCKED_PATTERNS:
+            if re.search(pattern, cmd, re.IGNORECASE):
+                return False, f"Blocked dangerous pattern: {pattern}"
+
+    # Check allowlist — the first-word check alone only validated the
+    # FIRST command in a chain. `<allowed> && rm -rf /` passed because
+    # only "rm" (not the whole chain) is checked against the allowlist;
+    # the blocklist regex above still scans the full string so the most
+    # obvious bypasses were already caught, but any chained command
+    # whose second half wasn't itself in BLOCKED_PATTERNS sailed through
+    # unchecked. Split on chain/pipe operators and validate every segment.
+    # A bare `&` chains unconditionally in cmd.exe (the Windows spawn
+    # path) and backgrounds-then-continues in bash, and a newline ends
+    # a command in both shells — split on those too, or a disallowed
+    # second command rides through on the first segment's first word.
+    segments = re.split(r"&&|\|\||;|\|(?!\|)|&|\r?\n", cmd)
+    for segment in segments:
+        segment = segment.strip()
+        if not segment:
+            continue
+        first_word = segment.split()[0] if segment.split() else ""
+        first_word = first_word.strip("\"'")
+        first_word_lower = first_word.lower()
+        if first_word_lower in [p.lower() for p in ALLOWED_PREFIXES]:
+            continue
+        # Absolute path to an executable. On Windows a drive-qualified path
+        # is `C:\...` or `C:/...` — check the drive letter AND the separator
+        # at index 2 (the old `[1:2] == ":\\"` could never match a 2-char
+        # slice, so every absolute Windows command was wrongly rejected).
+        if first_word.startswith("/") or (
+            IS_WINDOWS
+            and len(first_word) >= 3
+            and first_word[1] == ":"
+            and first_word[2] in ("\\", "/")
+        ):
+            continue
+        return (
+            False,
+            f"Command prefix '{first_word}' is not in the allowlist. "
+            "Use an allowlisted command or ask the user to run it.",
+        )
+    return True, ""
+
+
 async def _kill_process_tree(proc: asyncio.subprocess.Process) -> None:
     """Best-effort kill of a subprocess and all of its descendants.
 
@@ -184,49 +251,7 @@ class BashTool(ToolBase):
     }
 
     def _is_safe(self, cmd: str) -> tuple[bool, str]:
-        # 9.5: a null/non-string command (e.g. the agent emitting
-        # `"command": null`) used to blow up in sandbox.is_safe with
-        # AttributeError and take down the whole terminal session. Reject it
-        # here so execute() returns an error result instead of raising.
-        if not isinstance(cmd, str) or not cmd.strip():
-            return False, "no command provided (expected a non-empty string)"
-        # Single-source blocklist + path-escape checks live in sandbox.py.
-        if _sandbox_is_safe is not None:
-            safe, reason = _sandbox_is_safe(cmd)
-            if not safe:
-                return False, reason
-        else:  # fallback when sandbox is unavailable: local pattern scan
-            for pattern in BLOCKED_PATTERNS:
-                if re.search(pattern, cmd, re.IGNORECASE):
-                    return False, f"Blocked dangerous pattern: {pattern}"
-
-        # Check allowlist — the first-word check alone only validated the
-        # FIRST command in a chain. `<allowed> && rm -rf /` passed because
-        # only "rm" (not the whole chain) is checked against the allowlist;
-        # the blocklist regex above still scans the full string so the most
-        # obvious bypasses were already caught, but any chained command
-        # whose second half wasn't itself in BLOCKED_PATTERNS sailed through
-        # unchecked. Split on chain/pipe operators and validate every segment.
-        # A bare `&` chains unconditionally in cmd.exe (the Windows spawn
-        # path) and backgrounds-then-continues in bash, and a newline ends
-        # a command in both shells — split on those too, or a disallowed
-        # second command rides through on the first segment's first word.
-        segments = re.split(r"&&|\|\||;|\|(?!\|)|&|\r?\n", cmd)
-        for segment in segments:
-            segment = segment.strip()
-            if not segment:
-                continue
-            first_word = segment.split()[0] if segment.split() else ""
-            first_word_lower = first_word.lower()
-            if first_word_lower in [p.lower() for p in ALLOWED_PREFIXES]:
-                continue
-            if first_word.startswith("/") or (IS_WINDOWS and first_word[1:2] == ":\\"):
-                continue
-            return (
-                False,
-                f"Command prefix '{first_word}' not in allowlist. Wrap unsafe commands in a script file.",
-            )
-        return True, ""
+        return check_command_safe(cmd)
 
     async def execute(
         self, command: str, description: str = "", timeout: int = 120000, cwd: str = ""
@@ -234,7 +259,7 @@ class BashTool(ToolBase):
         safe, reason = self._is_safe(command)
         if not safe:
             return ToolOutput(
-                text=f"SAFETY BLOCK: {reason}\n\nTo bypass, write the command to a .sh/.bat file and run that instead.",
+                text=f"SAFETY BLOCK: {reason}",
                 error=True,
             )
 

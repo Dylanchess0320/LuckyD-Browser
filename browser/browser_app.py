@@ -9,6 +9,7 @@ from pathlib import Path
 from browser_core.adblock import AdBlockInterceptor
 from browser_core.autofill import install as autofill_install
 from browser_core.harness_bridge import HarnessSupervisor
+from browser_core.loopback_auth import LoopbackAuthRegistry
 from browser_core.notes import NotesStore
 from browser_core.password_manager import PasswordManager
 from browser_core.permissions import PermissionStore
@@ -59,7 +60,11 @@ class BrowserApp:
         self._session_timer.setSingleShot(True)
         self._session_timer.setInterval(1200)
         self._session_timer.timeout.connect(self.save_session)
-        self.adblock = AdBlockInterceptor(enabled=bool(self.settings.get("adblock_enabled", True)))
+        self.loopback_auth = LoopbackAuthRegistry()
+        self.adblock = AdBlockInterceptor(
+            enabled=bool(self.settings.get("adblock_enabled", True)),
+            loopback_auth=self.loopback_auth,
+        )
         self.adblock.set_site_exceptions(
             list(self.settings.get("adblock_site_exceptions", []) or [])
         )
@@ -110,8 +115,8 @@ class BrowserApp:
         # Started with the Control API; the /terminal tab connects to it.
         self.terminal_server = None
         self.start_terminal_server()
-        # Session cookies so our own tabs authenticate to the loopback
-        # servers without JS-visible tokens (4.0).
+        # Origin-scoped loopback auth (bearer header injection for the exact
+        # control-server origin), replacing port-unscoped session cookies.
         self.install_local_auth_cookies(self.profile)
         # Engine codec capability (H.264/AAC) — detected once, offscreen;
         # powers the one-time "some videos won't play" notice and /status.
@@ -454,6 +459,7 @@ class BrowserApp:
             self.control_server = None
             return False
         self.control_server = server
+        self._sync_loopback_auth()
         print(f"[browser] Control API listening on {server.base_url}")
         return True
 
@@ -461,6 +467,16 @@ class BrowserApp:
         if self.control_server is not None:
             self.control_server.stop()
             self.control_server = None
+        self._sync_loopback_auth()
+
+    def _sync_loopback_auth(self) -> None:
+        """Register the live control server's exact origin + bearer token."""
+        registry = getattr(self, "loopback_auth", None)
+        if registry is None:
+            return
+        from browser_core.loopback_auth import sync_control_server_auth
+
+        sync_control_server_auth(registry, getattr(self, "control_server", None))
 
     # ── In-browser terminal (WebSocket↔PTY bridge) ──────────────────────
 
@@ -524,44 +540,28 @@ class BrowserApp:
             self.terminal_server = None
 
     def install_local_auth_cookies(self, profile) -> None:
-        """Seed the HttpOnly session cookies for our own loopback servers (4.0).
+        """Install origin-scoped loopback auth on a WebEngine profile.
+
+        Method name kept for compatibility (4.0 seeded HttpOnly domain cookies
+        here). Cookies ignore ports, so ``luckyd_ctl``/``luckyd_term`` were
+        sent to every local port and readable by arbitrary local web servers.
+        Now the adapter registry syncs the control server's exact origin into
+        the profile's request interceptor, which injects
+        ``Authorization: Bearer`` only for that origin (and only for our own
+        pages). Any legacy loopback cookies are removed from the profile.
 
         Called for every WebEngine profile (the default window and each
-        incognito window). The in-browser dashboard/terminal/mesh/chat
-        tabs authenticate to the local servers with these cookies, so no
-        bearer token is ever injected into served HTML or the WebSocket URL.
-        Safe to call when a server isn't running yet — that cookie is simply
-        skipped.
+        incognito window); safe when the control server is not running.
         """
-        try:
+        self._sync_loopback_auth()
+        with contextlib.suppress(Exception):
+            profile.setUrlRequestInterceptor(self.adblock)
+        # Remove legacy port-unscoped cookies left by older versions.
+        with contextlib.suppress(Exception):
+            from browser_core.loopback_auth import clear_legacy_loopback_cookies
             from PySide6.QtNetwork import QNetworkCookie
-        except Exception:
-            return
-        store = profile.cookieStore()
 
-        def _set(name: str, value: str) -> None:
-            if not value:
-                return
-            cookie = QNetworkCookie(name.encode("utf-8"), value.encode("utf-8"))
-            cookie.setDomain("127.0.0.1")
-            cookie.setPath("/")
-            cookie.setHttpOnly(True)
-            # Plain-HTTP loopback: Secure would stop the cookie from sending.
-            cookie.setSecure(False)
-            store.setCookie(cookie)
-
-        try:
-            from browser_core.control_server import CTL_COOKIE
-
-            _set(CTL_COOKIE, getattr(self.control_server, "token", "") or "")
-        except Exception:
-            pass
-        try:
-            from browser_core.terminal_server import TERM_COOKIE
-
-            _set(TERM_COOKIE, str(self.settings.get("terminal_token", "") or ""))
-        except Exception:
-            pass
+            clear_legacy_loopback_cookies(profile, QNetworkCookie)
 
     def set_browser_api_enabled(self, enabled: bool) -> None:
         """Tools-menu toggle: persist + start/stop the Control API."""

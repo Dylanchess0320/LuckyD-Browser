@@ -247,6 +247,15 @@ class LLMClient:
     def _is_google(self) -> bool:
         return "generativelanguage.googleapis.com" in (self.base_url or "")
 
+    def _is_anthropic(self) -> bool:
+        """True for Anthropic's native Messages API (``/v1/messages``).
+
+        Anthropic does not accept OpenAI-style ``/chat/completions`` or a
+        ``Bearer`` header, so requests to it must use the native transport
+        below instead of the generic OpenAI-compatible path.
+        """
+        return self._provider_id == "anthropic" or "api.anthropic.com" in (self.base_url or "")
+
     @classmethod
     def _clean_schema(cls, schema):
         """Strip JSON-schema keys Gemini doesn't accept."""
@@ -556,6 +565,381 @@ class LLMClient:
                     scb(t)
         return (text_chunks, think_chunks, calls, usage, finish)
 
+    # ── Native Anthropic transport ─────────────────────────────────────
+    # Anthropic speaks /v1/messages with x-api-key auth, content blocks, and
+    # a named SSE event stream -- not OpenAI /chat/completions + Bearer.
+    # Without this branch the CodingAgent loop (which talks to LLMClient
+    # directly, not the ProviderRouter) could never complete an Anthropic
+    # turn. Mirrors the assembled-message shape returned by _read_stream.
+
+    @staticmethod
+    def _anthropic_text(content) -> str:
+        """Flatten an OpenAI-style message content value to plain text."""
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            parts: list[str] = []
+            for p in content:
+                if isinstance(p, str):
+                    parts.append(p)
+                elif isinstance(p, dict):
+                    if p.get("type") == "text" or "text" in p:
+                        parts.append(str(p.get("text") or ""))
+                    elif isinstance(p.get("content"), str):
+                        parts.append(p["content"])
+            return "\n".join(x for x in parts if x)
+        return "" if content is None else str(content)
+
+    @classmethod
+    def _to_anthropic_messages(cls, messages: list[dict]) -> tuple[str, list[dict]]:
+        """Convert OpenAI-format history to Anthropic system + messages."""
+        system_parts: list[str] = []
+        claude_msgs: list[dict] = []
+
+        def append(role: str, blocks: list[dict]) -> None:
+            if not blocks:
+                return
+            if claude_msgs and claude_msgs[-1]["role"] == role:
+                claude_msgs[-1]["content"].extend(blocks)
+            else:
+                claude_msgs.append({"role": role, "content": list(blocks)})
+
+        for m in messages:
+            if not isinstance(m, dict):
+                continue
+            role = m.get("role", "")
+            content = m.get("content", "")
+            if role == "system":
+                text = cls._anthropic_text(content).strip()
+                if text:
+                    system_parts.append(text)
+            elif role == "tool":
+                append(
+                    "user",
+                    [
+                        {
+                            "type": "tool_result",
+                            "tool_use_id": m.get("tool_call_id", ""),
+                            "content": cls._anthropic_text(content) or "ok",
+                        }
+                    ],
+                )
+            elif role == "assistant":
+                blocks: list[dict] = []
+                text = cls._anthropic_text(content)
+                if text:
+                    blocks.append({"type": "text", "text": text})
+                for tc in m.get("tool_calls") or []:
+                    if not isinstance(tc, dict):
+                        continue
+                    fn = tc.get("function") or {}
+                    raw_args = fn.get("arguments", "{}")
+                    try:
+                        args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
+                        if not isinstance(args, dict):
+                            args = {"value": args}
+                    except (ValueError, TypeError):
+                        args = {}
+                    blocks.append(
+                        {
+                            "type": "tool_use",
+                            "id": tc.get("id") or f"toolu_{len(blocks)}",
+                            "name": fn.get("name", ""),
+                            "input": args,
+                        }
+                    )
+                append("assistant", blocks)
+            else:
+                text = cls._anthropic_text(content)
+                if text:
+                    append("user", [{"type": "text", "text": text}])
+        return "\n\n".join(system_parts), claude_msgs
+
+    @staticmethod
+    def _to_anthropic_tools(tools: list[dict] | None) -> list[dict]:
+        out: list[dict] = []
+        for t in tools or []:
+            if not isinstance(t, dict):
+                continue
+            fn = t.get("function", t)
+            if not isinstance(fn, dict) or not fn.get("name"):
+                continue
+            out.append(
+                {
+                    "name": fn.get("name", ""),
+                    "description": fn.get("description", ""),
+                    "input_schema": fn.get("parameters") or {"type": "object", "properties": {}},
+                }
+            )
+        return out
+
+    @staticmethod
+    def _anthropic_finish_reason(stop_reason: str) -> str:
+        return {
+            "end_turn": "stop",
+            "stop_sequence": "stop",
+            "tool_use": "tool_calls",
+            "max_tokens": "length",
+        }.get(stop_reason or "", stop_reason or "")
+
+    def _anthropic_headers(self) -> dict[str, str]:
+        return {
+            "x-api-key": self._auth_token(),
+            "anthropic-version": "2023-06-01",
+            "Content-Type": "application/json",
+        }
+
+    async def _read_anthropic_stream(self, resp, stream_callback, think_callback) -> dict:
+        """Assemble an assistant message from Anthropic SSE events."""
+        text_chunks: list[str] = []
+        think_chunks: list[str] = []
+        calls: list[dict] = []
+        usage_in = 0
+        usage_out = 0
+        finish = ""
+        stream_error = None
+        async for line in resp.aiter_lines():
+            if not line or not line.startswith("data: "):
+                continue
+            payload = line[6:].strip()
+            if not payload or payload == "[DONE]":
+                continue
+            try:
+                ev = json.loads(payload)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(ev, dict):
+                continue
+            et = ev.get("type", "")
+            if et == "message_start":
+                u = (ev.get("message") or {}).get("usage") or {}
+                usage_in = int(u.get("input_tokens") or 0)
+                usage_out = int(u.get("output_tokens") or 0)
+            elif et == "content_block_start":
+                idx = ev.get("index", len(calls))
+                block = ev.get("content_block") or {}
+                bt = block.get("type")
+                if bt == "tool_use":
+                    calls.append(
+                        {
+                            "index": idx,
+                            "id": block.get("id", ""),
+                            "name": block.get("name", ""),
+                            "args": "",
+                            "input": block.get("input") or {},
+                        }
+                    )
+                elif bt == "text":
+                    t = block.get("text") or ""
+                    if t:
+                        text_chunks.append(t)
+                        if stream_callback:
+                            stream_callback(t)
+                elif bt == "thinking":
+                    t = block.get("thinking") or ""
+                    if t:
+                        think_chunks.append(t)
+                        if think_callback:
+                            think_callback(t)
+            elif et == "content_block_delta":
+                delta = ev.get("delta") or {}
+                dt = delta.get("type")
+                if dt == "text_delta":
+                    t = delta.get("text") or ""
+                    if t:
+                        text_chunks.append(t)
+                        if stream_callback:
+                            stream_callback(t)
+                elif dt == "thinking_delta":
+                    t = delta.get("thinking") or ""
+                    if t:
+                        think_chunks.append(t)
+                        if think_callback:
+                            think_callback(t)
+                elif dt == "input_json_delta":
+                    partial = delta.get("partial_json") or ""
+                    idx = ev.get("index")
+                    target = next((c for c in calls if c["index"] == idx), None)
+                    if target is None and calls:
+                        target = calls[-1]
+                    if target is not None:
+                        target["args"] += partial
+            elif et == "message_delta":
+                d = ev.get("delta") or {}
+                if d.get("stop_reason"):
+                    finish = d["stop_reason"]
+                u = ev.get("usage") or {}
+                if u.get("output_tokens") is not None:
+                    usage_out = int(u.get("output_tokens") or 0)
+                if u.get("input_tokens") is not None:
+                    usage_in = int(u.get("input_tokens") or usage_in)
+            elif et == "message_stop":
+                break
+            elif et == "error":
+                stream_error = ev.get("error") or ev
+        if stream_error is not None and not text_chunks and not think_chunks and not calls:
+            return {"role": "assistant", "content": _gateway_error_text(stream_error)}
+        msg: dict = {"role": "assistant", "content": "".join(text_chunks)}
+        if think_chunks:
+            msg["reasoning_content"] = "".join(think_chunks)
+        if calls:
+            msg["tool_calls"] = []
+            for c in calls:
+                args = c["args"] or (json.dumps(c["input"]) if c["input"] else "{}")
+                msg["tool_calls"].append(
+                    {
+                        "id": c["id"] or f"toolu_{c['index']}",
+                        "type": "function",
+                        "function": {"name": c["name"], "arguments": args},
+                    }
+                )
+        if usage_in or usage_out:
+            msg["_usage"] = {
+                "prompt_tokens": usage_in,
+                "completion_tokens": usage_out,
+                "total_tokens": usage_in + usage_out,
+            }
+        if finish:
+            msg["_finish_reason"] = self._anthropic_finish_reason(finish)
+        return msg
+
+    def _parse_anthropic_response(self, data: dict, stream_callback, think_callback) -> dict:
+        """Assemble an assistant message from a non-streaming response."""
+        texts: list[str] = []
+        thinks: list[str] = []
+        tool_calls: list[dict] = []
+        for block in data.get("content", []) or []:
+            if not isinstance(block, dict):
+                continue
+            bt = block.get("type")
+            if bt == "text":
+                t = block.get("text", "")
+                if t:
+                    texts.append(t)
+                    if stream_callback:
+                        stream_callback(t)
+            elif bt == "thinking":
+                t = block.get("thinking", "")
+                if t:
+                    thinks.append(t)
+                    if think_callback:
+                        think_callback(t)
+            elif bt == "tool_use":
+                tool_calls.append(
+                    {
+                        "id": block.get("id", ""),
+                        "type": "function",
+                        "function": {
+                            "name": block.get("name", ""),
+                            "arguments": json.dumps(block.get("input") or {}),
+                        },
+                    }
+                )
+        msg: dict = {"role": "assistant", "content": "".join(texts)}
+        if thinks:
+            msg["reasoning_content"] = "".join(thinks)
+        if tool_calls:
+            msg["tool_calls"] = tool_calls
+        u = data.get("usage") or {}
+        if u:
+            usage_in = int(u.get("input_tokens") or 0)
+            usage_out = int(u.get("output_tokens") or 0)
+            msg["_usage"] = {
+                "prompt_tokens": usage_in,
+                "completion_tokens": usage_out,
+                "total_tokens": usage_in + usage_out,
+            }
+        stop_reason = data.get("stop_reason") or ""
+        if stop_reason:
+            msg["_finish_reason"] = self._anthropic_finish_reason(stop_reason)
+        return msg
+
+    async def _anthropic_chat(
+        self,
+        messages: list[dict],
+        tools: list[dict] | None,
+        stream_callback=None,
+        think_callback=None,
+        stream: bool = True,
+    ) -> dict | None:
+        """Native Anthropic /messages call with streaming + retry."""
+        headers = self._anthropic_headers()
+        base = (self.base_url or "https://api.anthropic.com/v1").rstrip("/")
+        url = f"{base}/messages"
+        system, claude_msgs = self._to_anthropic_messages(messages)
+        body: dict = {
+            "model": self.model,
+            "messages": claude_msgs,
+            "max_tokens": self.max_tokens or 8192,
+            "temperature": self.temperature,
+            "stream": bool(stream),
+        }
+        if system:
+            body["system"] = system
+        anthropic_tools = self._to_anthropic_tools(tools)
+        if anthropic_tools:
+            body["tools"] = anthropic_tools
+
+        started_at = time.monotonic()
+        for attempt in range(self.max_retries + 1):
+            try:
+                timeout = httpx.Timeout(connect=30.0, read=self.timeout_sec, write=30.0, pool=30.0)
+                async with httpx.AsyncClient(timeout=timeout) as client:
+                    if stream:
+                        async with client.stream("POST", url, headers=headers, json=body) as resp:
+                            if resp.status_code >= 400:
+                                await resp.aread()
+                            resp.raise_for_status()
+                            msg = await self._read_anthropic_stream(
+                                resp, stream_callback, think_callback
+                            )
+                    else:
+                        resp = await client.post(url, headers=headers, json=body)
+                        resp.raise_for_status()
+                        msg = self._parse_anthropic_response(
+                            resp.json(), stream_callback, think_callback
+                        )
+                if not str((msg or {}).get("content", "")).startswith("[API Error:"):
+                    self._note_success()
+                    self._record_success()
+                return msg
+            except httpx.HTTPStatusError as e:
+                code = e.response.status_code
+                detail = self._extract_error_detail(e.response)
+                if code in self.retryable_codes and self._retry_allowed(attempt, started_at):
+                    delay = self._retry_delay(e.response, attempt)
+                    print(
+                        f"\n  [RETRY] HTTP {code} in {delay:.1f}s "
+                        f"({attempt + 2}/{self.max_retries + 1})"
+                    )
+                    await asyncio.sleep(delay)
+                    continue
+                print(f"\n  [ERR] API Error ({code}): {detail}")
+                return {
+                    "role": "assistant",
+                    "content": f"[API Error: {code}] {detail}",
+                }
+            except (
+                httpx.ReadError,
+                httpx.RemoteProtocolError,
+                httpx.ConnectError,
+                httpx.ReadTimeout,
+                httpx.ConnectTimeout,
+            ) as e:
+                if self._retry_allowed(attempt, started_at):
+                    delay = self._retry_delay(None, attempt)
+                    print(f"\n  [RETRY] {type(e).__name__}: {e} in {delay:.1f}s")
+                    await asyncio.sleep(delay)
+                    continue
+                if stream:
+                    print("\n  [WARN] Anthropic streaming failed — falling back to non-streaming")
+                    return await self._anthropic_chat(
+                        messages, tools, None, think_callback, stream=False
+                    )
+                print(f"\n  [ERR] Non-streaming fallback also failed: {e}")
+                return None
+        return None
+
     async def chat_stream(
         self,
         messages: list[dict],
@@ -566,6 +950,8 @@ class LLMClient:
         """Streaming LLM call. Returns the assembled assistant message."""
         if self._is_google():
             return await self._google_chat(messages, tools, stream_callback, think_callback)
+        if self._is_anthropic():
+            return await self._anthropic_chat(messages, tools, stream_callback, think_callback)
         url = f"{self.base_url}/chat/completions"
         headers = self._request_headers()
 

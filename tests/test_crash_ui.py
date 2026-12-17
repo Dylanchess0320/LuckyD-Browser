@@ -98,6 +98,13 @@ class TestCrashOverlay:
         html = _crash_html(_theme_palette(None), "")
         assert 'href="about:blank"' in html
 
+    def test_crashed_url_is_html_escaped(self):
+        evil = 'https://example.com/"><script>alert(1)</script>'
+        html = _crash_html(_theme_palette(None), evil)
+        assert "<script>" not in html
+        assert "&lt;script&gt;" in html
+        assert "&quot;&gt;" in html
+
 
 class TestCrashHandler:
     def test_termination_schedules_overlay_and_toast(self):

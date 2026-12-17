@@ -59,20 +59,26 @@ function openChat() {
     chatPanel.webview.html = getWebviewContent();
     chatPanel.onDidDispose(() => { chatPanel = null; killAgent(); });
 
-    // Handle messages FROM webview
+    // Handle messages FROM webview (supports the chat.html protocol + legacy names)
     chatPanel.webview.onDidReceiveMessage(async (msg) => {
         switch (msg.type) {
             case 'query':
+            case 'sendPrompt':
                 await handleUserMessage(msg.text, msg.thinking, msg.model);
                 break;
             case 'cancel':
+            case 'stop':
                 killAgent();
+                chatPanel.webview.postMessage({ type: 'setWaiting', value: false });
                 break;
             case 'set_mode':
                 thinking = msg.thinking;
                 break;
             case 'set_model':
                 currentModel = msg.model;
+                break;
+            case 'clear':
+                killAgent();
                 break;
         }
     });
@@ -94,56 +100,90 @@ async function handleUserMessage(userText, useThinking, modelOverride) {
 
     const fullPrompt = await buildPrompt(userText);
 
-    // Spawn agent
-    const args = [];
+    // Spawn the agent in JSON-line mode (--json): one event object per line.
+    const args = ['--json'];
     if (model && model !== 'auto') args.push('--model', model);
     if (useThink) args.push('--thinking');
 
     killAgent();
 
     let streamedContent = '';
+    let finalResult = '';
+    let sawError = false;
+    let finished = false;
+    const post = (m) => { if (chatPanel) chatPanel.webview.postMessage(m); };
+    const finish = () => {
+        if (finished) return;
+        finished = true;
+        post({ type: 'setWaiting', value: false });
+        post({ type: 'focus' });
+    };
 
     try {
+        post({ type: 'setWaiting', value: true });
         agentProcess = spawn(pythonCmd, ['main.py', ...args], {
             cwd: agentPath,
             env: { ...process.env, PYTHONUNBUFFERED: '1', TERM: 'dumb' },
             stdio: ['pipe', 'pipe', 'pipe']
         });
 
-        agentProcess.stdin.write(fullPrompt + '\n');
-        agentProcess.stdin.end();
+        if (agentProcess.stdin) {
+            agentProcess.stdin.on('error', () => { /* child exited before reading */ });
+            agentProcess.stdin.end(fullPrompt + '\n');
+        }
 
-        agentProcess.stdout.on('data', (data) => {
-            const text = data.toString();
-            const lines = text.split('\n');
-            for (const line of lines) {
-                if (!line.trim()) continue;
-                try {
-                    const parsed = JSON.parse(line);
-                    if (parsed.type === 'tool_call') {
-                        chatPanel.webview.postMessage({
-                            type: 'tool_call',
-                            name: parsed.name,
-                            args: parsed.args || {}
-                        });
-                        continue;
-                    }
-                    if (parsed.type === 'tool_result') {
-                        chatPanel.webview.postMessage({
-                            type: 'tool_result',
-                            text: parsed.text || ''
-                        });
-                        continue;
-                    }
-                } catch (e) {
-                    // Not JSON — stream as text
-                }
-                streamedContent += line + '\n';
-                chatPanel.webview.postMessage({
-                    type: 'stream',
-                    text: line + '\n'
-                });
+        let buffer = '';
+        const handleLine = (line) => {
+            const trimmed = line.trim();
+            if (!trimmed) return;
+            let parsed = null;
+            try { parsed = JSON.parse(trimmed); } catch (e) { parsed = null; }
+            if (!parsed || typeof parsed !== 'object') {
+                console.log('[LuckyD Agent]', trimmed);
+                return;
             }
+            switch (parsed.type) {
+                case 'token': {
+                    const text = parsed.text || '';
+                    if (text) {
+                        streamedContent += text;
+                        post({ type: 'addChunk', text });
+                    }
+                    break;
+                }
+                case 'thinking':
+                    // Reasoning traces are not shown in the panel answer.
+                    break;
+                case 'tool_call':
+                    post({ type: 'status', text: 'Running ' + (parsed.name || 'tool') + '…' });
+                    break;
+                case 'tool_result':
+                    post({ type: 'addToolResult', text: parsed.text || '' });
+                    break;
+                case 'result':
+                    finalResult = parsed.text || '';
+                    break;
+                case 'error':
+                    sawError = true;
+                    post({ type: 'error', text: parsed.text || 'Agent error' });
+                    break;
+                case 'done':
+                    break;
+                default:
+                    break;
+            }
+        };
+        agentProcess.stdout.on('data', (data) => {
+            buffer += data.toString();
+            let idx;
+            while ((idx = buffer.indexOf('\n')) >= 0) {
+                const line = buffer.slice(0, idx);
+                buffer = buffer.slice(idx + 1);
+                handleLine(line);
+            }
+        });
+        agentProcess.stdout.on('end', () => {
+            if (buffer) { handleLine(buffer); buffer = ''; }
         });
 
         agentProcess.stderr.on('data', (data) => {
@@ -151,33 +191,29 @@ async function handleUserMessage(userText, useThinking, modelOverride) {
         });
 
         agentProcess.on('close', (code) => {
-            if (streamedContent) {
-                chatPanel.webview.postMessage({
-                    type: 'thinking_end',
-                    content: streamedContent
-                });
+            if (!streamedContent && finalResult && !sawError) {
+                post({ type: 'addMessage', sender: 'agent', text: finalResult });
+            } else if (!streamedContent && !finalResult && !sawError && code) {
+                post({ type: 'error', text: 'Agent exited with code ' + code + '.' });
             }
-            chatPanel.webview.postMessage({ type: 'done' });
+            finish();
             agentProcess = null;
         });
 
         agentProcess.on('error', (err) => {
-            chatPanel.webview.postMessage({
+            post({
                 type: 'error',
                 text: 'Failed to start agent: ' + err.message +
                     '\n\nMake sure Python is installed and the agent path is set correctly.' +
                     '\nExpected path: ' + agentPath
             });
-            chatPanel.webview.postMessage({ type: 'done' });
+            finish();
             agentProcess = null;
         });
 
     } catch (err) {
-        chatPanel.webview.postMessage({
-            type: 'error',
-            text: 'Error: ' + err.message
-        });
-        chatPanel.webview.postMessage({ type: 'done' });
+        post({ type: 'error', text: 'Error: ' + err.message });
+        finish();
     }
 }
 

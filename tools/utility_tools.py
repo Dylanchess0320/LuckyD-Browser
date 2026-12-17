@@ -149,7 +149,12 @@ class ProcessTool(ToolBase):
     name = "Process"
     description = "Start a background process and read its output later. Use for dev servers, build watchers, log tailers."
     aliases = ["Background", "Daemon"]
-    permission_level = "ALWAYS_ALLOW"  # matches the approval-hook table
+    # Starting a background process is arbitrary code execution: it runs the
+    # same allowlist + blocklist gate as BashTool (below) AND requires the
+    # same human approval (approval_hook.py maps "Process" to REQUIRES_APPROVAL,
+    # matching this value). It was ALWAYS_ALLOW, which let the model spawn any
+    # non-blocklisted shell command with no approval at all.
+    permission_level = "REQUIRES_APPROVAL"
     parameters = {
         "op": {
             "type": "string",
@@ -203,6 +208,17 @@ class ProcessTool(ToolBase):
                             text=f"Refused to start background process: {reason}",
                             error=True,
                         )
+                # Same allowlist gate as BashTool: the blocklist above only
+                # catches known-destructive patterns; without this, Process
+                # could run any command with no allowlist and no approval.
+                from .bash_tool import check_command_safe
+
+                allowed, why = check_command_safe(command)
+                if not allowed:
+                    return ToolOutput(
+                        text=f"Refused to start background process: {why}",
+                        error=True,
+                    )
                 try:
                     if not command or not command.strip():
                         return ToolOutput(text="Empty command.", error=True)
