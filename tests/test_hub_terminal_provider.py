@@ -116,6 +116,8 @@ class _FakePTYFactory:
 
 def _install_fake_winpty(monkeypatch) -> None:
     _FakePTYFactory.instances.clear()
+    # Pin the Windows ConPTY backend even when CI runs this file on Linux.
+    monkeypatch.setattr(ts, "_IS_WINDOWS", True)
     monkeypatch.setitem(sys.modules, "winpty", SimpleNamespace(PTY=_FakePTYFactory))
 
 

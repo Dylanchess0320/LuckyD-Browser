@@ -30,12 +30,43 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "assets" / "terminal"
 _WS_HOST = "127.0.0.1"
 _WS_PORT = 9881  # must match browser_app's "terminal_port" default
 
+
+def _system_shell_meta() -> dict[str, tuple[str, str]]:
+    """(label, hover-title) for the two system-shell slots on this OS.
+
+    Windows ships PowerShell + cmd.exe. Linux/macOS have neither cmd.exe nor
+    PowerShell by default, so those slots run pwsh (PowerShell 7, when it is
+    installed) and bash — and are labeled accordingly instead of promising
+    shells the OS doesn't have. (The shell *names* "powershell"/"cmd" stay
+    the same everywhere: they are the bridge's allowlisted slot ids.)
+    """
+    if os.name == "nt":
+        return {
+            "powershell": ("PowerShell", "Plain PowerShell console"),
+            "cmd": ("CMD", "Plain cmd.exe console"),
+        }
+    import shutil
+
+    has_pwsh = bool(shutil.which("pwsh") or shutil.which("powershell"))
+    return {
+        "powershell": (
+            "pwsh" if has_pwsh else "Terminal",
+            "PowerShell 7 (pwsh) console"
+            if has_pwsh
+            else "Terminal (bash) — install PowerShell 7 as `pwsh` for PowerShell",
+        ),
+        "cmd": ("Bash", "Bash terminal"),
+    }
+
+
+_SYS_SHELL_META = _system_shell_meta()
+
 # Keep in sync with terminal_server.SHELLS (allowlist lives there).
 _SHELL_LABELS = {
     "agent": f"Agent 1 (LuckyD Code {_AGENT_VERSION})",
     "agent2": f"Agent 2 (LuckyD Code {_AGENT_VERSION})",
-    "powershell": "PowerShell",
-    "cmd": "CMD",
+    "powershell": _SYS_SHELL_META["powershell"][0],
+    "cmd": _SYS_SHELL_META["cmd"][0],
     "mesh-agy": "Antigravity",
     "mesh-antigravity": "Antigravity",
     "agy": "Antigravity",
@@ -183,6 +214,10 @@ def terminal_html(settings=None, shell: str = "agent") -> str:
         _HTML.replace("__WS_URL__", f"ws://{_WS_HOST}:{port}")
         .replace("__SHELL__", shell)
         .replace("__AGENT_VERSION__", _AGENT_VERSION)
+        .replace("__PS_LABEL__", _SYS_SHELL_META["powershell"][0])
+        .replace("__PS_TITLE__", _SYS_SHELL_META["powershell"][1])
+        .replace("__CMD_LABEL__", _SYS_SHELL_META["cmd"][0])
+        .replace("__CMD_TITLE__", _SYS_SHELL_META["cmd"][1])
         .replace("__MESH_CSS__", _mesh_dock_css())
         .replace("__MESH_DOCK__", _mesh_dock_html())
         .replace("__MESH_META__", json.dumps({k: v[0] for k, v in _MESH_AGENTS.items()}))
@@ -200,7 +235,9 @@ def mesh_html() -> str:
     Authentication uses the HttpOnly session cookie (4.0) — no token is
     embedded in the page.
     """
-    return _MESH_HTML
+    return _MESH_HTML.replace("__PS_LABEL__", _SYS_SHELL_META["powershell"][0]).replace(
+        "__CMD_LABEL__", _SYS_SHELL_META["cmd"][0]
+    )
 
 
 # Shortcuts the terminal page itself documents (the hint bar and the
@@ -258,8 +295,8 @@ _TERM_BODY = """<body>
 <div id="bar"><span id="dot" class="dot"></span><b id="title">&#9000; Terminal</b>
   <button class="sh" data-sh="agent" title="LuckyD Code __AGENT_VERSION__ Nuitka Agent CLI (Agent 1)">Agent 1 (__AGENT_VERSION__)</button>
   <button class="sh" data-sh="agent2" title="LuckyD Code __AGENT_VERSION__ Standalone Agent CLI (Agent 2)">Agent 2 (__AGENT_VERSION__)</button>
-  <button class="sh" data-sh="powershell" title="Plain PowerShell console">PowerShell</button>
-  <button class="sh" data-sh="cmd" title="Plain cmd.exe console">CMD</button>
+  <button class="sh" data-sh="powershell" title="__PS_TITLE__">__PS_LABEL__</button>
+  <button class="sh" data-sh="cmd" title="__CMD_TITLE__">__CMD_LABEL__</button>
   <label id="provider-label" for="provider-select" title="Which AI provider the Agent terminal (Agent 1/2) runs on. Same pick as the AI Assistant sidebar and Chat page. Changing it starts a new Agent session on that provider; resume your old conversation with /resume. PowerShell/CMD tabs are unaffected.">AI&nbsp;provider:</label>
   <select id="provider-select" aria-label="AI provider for the Agent terminal" title="Which AI provider the Agent terminal (Agent 1/2) runs on. Same pick as the AI Assistant sidebar and Chat page. Changing it starts a new Agent session on that provider; resume your old conversation with /resume. PowerShell/CMD tabs are unaffected."><option value="auto">Provider: Auto</option></select>
   <span id="status">connecting&hellip;</span>
@@ -280,7 +317,7 @@ const WS_URL = "__WS_URL__";
 let SHELL = "__SHELL__";
 const EMBED = new URLSearchParams(location.search).get('embed') === '1';
 if (EMBED) document.body.classList.add('embed');
-const S_CORE = {agent:'Agent 1 (__AGENT_VERSION__)', agent2:'Agent 2 (__AGENT_VERSION__)', powershell:'PowerShell', cmd:'CMD', cline:'Cline'};
+const S_CORE = {agent:'Agent 1 (__AGENT_VERSION__)', agent2:'Agent 2 (__AGENT_VERSION__)', powershell:'__PS_LABEL__', cmd:'__CMD_LABEL__', cline:'Cline'};
 const MESH_META = __MESH_META__;
 const SHELL_LABELS = Object.assign({}, S_CORE, MESH_META);
 const dot = document.getElementById('dot');
@@ -606,14 +643,14 @@ _MESH_HTML = (
     <button class="expand" type="button" title="Expand this pane — Esc or double-click restores the grid">⤢</button>
     <a class="open" href="/terminal?shell=agent2" target="_blank" rel="noopener">Open tab ↗</a></div>
     <iframe src="/terminal?shell=agent2&embed=1" title="Agent 2 terminal"></iframe></section>
-  <section><div class="pane-head"><i class="dot"></i>PowerShell <span class="role">system shell</span>
+  <section><div class="pane-head"><i class="dot"></i>__PS_LABEL__ <span class="role">system shell</span>
     <button class="expand" type="button" title="Expand this pane — Esc or double-click restores the grid">⤢</button>
     <a class="open" href="/terminal?shell=powershell" target="_blank" rel="noopener">Open tab ↗</a></div>
-    <iframe src="/terminal?shell=powershell&embed=1" title="PowerShell terminal"></iframe></section>
-  <section><div class="pane-head"><i class="dot"></i>CMD <span class="role">system shell</span>
+    <iframe src="/terminal?shell=powershell&embed=1" title="__PS_LABEL__ terminal"></iframe></section>
+  <section><div class="pane-head"><i class="dot"></i>__CMD_LABEL__ <span class="role">system shell</span>
     <button class="expand" type="button" title="Expand this pane — Esc or double-click restores the grid">⤢</button>
     <a class="open" href="/terminal?shell=cmd" target="_blank" rel="noopener">Open tab ↗</a></div>
-    <iframe src="/terminal?shell=cmd&embed=1" title="Command Prompt terminal"></iframe></section>
+    <iframe src="/terminal?shell=cmd&embed=1" title="__CMD_LABEL__ terminal"></iframe></section>
 </main><script>
 async function refreshMeshStatus(){
   const status = document.getElementById('mesh-status');

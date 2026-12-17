@@ -16,9 +16,9 @@ _ROOT = Path(__file__).resolve().parent.parent
 def test_terminal_prefers_internal_cli_in_frozen_branch():
     src = (_ROOT / "browser" / "browser_core" / "terminal_server.py").read_text(encoding="utf-8")
     frozen = src[src.index('if getattr(sys, "frozen", False):') :]
-    assert frozen.index('_internal" / "luckyd-cli.exe"') < frozen.index(
-        'base_dir / "luckyd-cli.exe"'
-    )
+    # The packaged browser probes _internal/ before the install root so stale
+    # pre-11.0 root exes can never shadow the shipped CLI.
+    assert 'for folder in (base_dir / "_internal", base_dir):' in frozen
 
 
 def test_harness_prefers_internal_backend_in_frozen_branch():

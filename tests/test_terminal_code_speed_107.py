@@ -58,7 +58,9 @@ def test_mesh_availability_is_cached_within_ttl(monkeypatch) -> None:
     try:
         first = ts.mesh_shells_available()
         after_first = probes["n"]
-        assert after_first == len(ts.MESH_SHELLS)
+        # Windows checks WSL via _find_wsl_exe (not counted); POSIX adds one
+        # native-muse probe for the two WSL-shell slots (mesh-muse / muse).
+        assert after_first == len(ts.MESH_SHELLS) + (0 if ts._IS_WINDOWS else 1)
         second = ts.mesh_shells_available()
         assert probes["n"] == after_first  # no re-probe within the TTL
         assert second == first

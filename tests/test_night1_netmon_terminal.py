@@ -214,7 +214,10 @@ def test_netmon_redirect_without_prior_row_is_safe() -> None:
 # ── terminal shell command construction ──────────────────────────────
 
 
-def test_shell_command_system_shells() -> None:
+def test_shell_command_system_shells(monkeypatch) -> None:
+    import browser_core.terminal_server as ts
+
+    monkeypatch.setattr(ts, "_IS_WINDOWS", True)  # Windows shells, pinned on every CI OS
     assert _shell_command("powershell") == ["powershell.exe", "-NoLogo", "-NoExit"]
     assert _shell_command("cmd") == ["cmd.exe"]
     assert _shell_command("  POWERSHELL  ") == ["powershell.exe", "-NoLogo", "-NoExit"]

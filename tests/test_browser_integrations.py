@@ -251,6 +251,9 @@ def test_muse_shell_uses_wsl_bridge_without_probing_distro(monkeypatch, tmp_path
     assert "muse" in SHELLS
     assert "mesh-muse" in _MESH_AGENTS
     assert _SHELL_LABELS.get("mesh-muse") == "Muse Code"
+    monkeypatch.setattr(
+        "browser.browser_core.terminal_server._IS_WINDOWS", True
+    )  # the WSL bridge is the Windows path
     mock_wsl = tmp_path / "wsl.exe"
     mock_wsl.touch()
     monkeypatch.setattr(
@@ -273,6 +276,9 @@ def test_muse_shell_uses_wsl_bridge_without_probing_distro(monkeypatch, tmp_path
 def test_muse_shell_missing_wsl_raises_helpful_error(monkeypatch) -> None:
     from browser.browser_core.terminal_server import _mesh_shell_command
 
+    monkeypatch.setattr(
+        "browser.browser_core.terminal_server._IS_WINDOWS", True
+    )  # the WSL bridge is the Windows path
     monkeypatch.setattr(
         "browser.browser_core.terminal_server._find_wsl_exe",
         lambda: None,

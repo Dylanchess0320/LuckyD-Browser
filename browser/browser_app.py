@@ -523,7 +523,9 @@ class BrowserApp:
                 hub_url=hub_url,
             )
             if not server.start():
-                print("[browser] terminal bridge not started (pywinpty/websockets?)")
+                print(
+                    "[browser] terminal bridge not started (PTY backend or websockets unavailable)"
+                )
                 self.terminal_server = None
                 return False
         except Exception as exc:  # port busy, etc. — browsing must go on

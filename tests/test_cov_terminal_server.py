@@ -566,6 +566,7 @@ def test_wsl_muse_command_non_file_raises(monkeypatch, tmp_path) -> None:
 
 
 def test_mesh_shell_command_wsl_shell_delegates(monkeypatch) -> None:
+    monkeypatch.setattr(ts, "_IS_WINDOWS", True)  # WSL bridge is Windows-only
     monkeypatch.setattr(ts, "_wsl_muse_command", lambda: ["wsl-cmd"])
     assert _mesh_shell_command("mesh-muse") == ["wsl-cmd"]
 
@@ -672,6 +673,8 @@ class _FakePTYFactory:
 
 def _install_fake_winpty(monkeypatch) -> None:
     _FakePTYFactory.instances.clear()
+    # Pin the Windows ConPTY backend even when CI runs this file on Linux.
+    monkeypatch.setattr(ts, "_IS_WINDOWS", True)
     monkeypatch.setitem(sys.modules, "winpty", SimpleNamespace(PTY=_FakePTYFactory))
 
 

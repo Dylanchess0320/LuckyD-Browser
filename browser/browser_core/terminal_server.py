@@ -2,13 +2,16 @@
 
 Serves a real interactive ``luckyd-cli`` terminal to a browser tab:
 
-    [ xterm.js tab ] ──ws──▶ [ this bridge ] ──ConPTY──▶ [ luckyd-cli CLI ]
+    [ xterm.js tab ] ──ws──▶ [ this bridge ] ──PTY──▶ [ luckyd-cli CLI ]
 
 The bridge runs a small ``websockets.sync.server`` in a daemon thread. Each
-connection spawns the CLI on a Windows ConPTY (via ``pywinpty``) so the
-agent's Rich prompt, ANSI colours and line editing behave exactly like a real
-console. Output flows PTY→client in one thread; keystrokes flow client→PTY in
-another. Terminal resizes are forwarded so the CLI reflows correctly.
+connection spawns the CLI on a PTY so the agent's Rich prompt, ANSI colours
+and line editing behave exactly like a real console. On Windows that is a
+ConPTY via ``pywinpty``; on Linux/macOS it is a stdlib ``pty`` via
+``_PosixPty`` — the same handle surface, so auth, the session cap, pump
+pacing and the flood guard are shared. Output flows PTY→client in one
+thread; keystrokes flow client→PTY in another. Terminal resizes are
+forwarded so the CLI reflows correctly.
 
 Security model: binds to 127.0.0.1 ONLY (same trust model as the CDP port 9222
 and the Browser Control API). The terminal has full power over the machine
@@ -32,6 +35,11 @@ from urllib.parse import parse_qs, urlparse
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 9881
+
+# Windows spawns shells on a ConPTY (pywinpty); every other platform uses the
+# stdlib pty module (see _PosixPty). A module flag so tests can exercise both
+# backends on either OS.
+_IS_WINDOWS = os.name == "nt"
 
 # Env var the agent CLI reads as its explicit provider override
 # (core/providers.py: resolve_provider_config — "an explicit
@@ -103,7 +111,10 @@ def _desktop_exe() -> Path | None:
     REPL (rich UI, /help, /tools, /model, and every registered tool
     including the multi-agent "mesh" tools in tools/agent_orchestration.py
     and tools/subagent_tool.py).
+    NOTE: the POSIX build is ``luckyd-cli`` (no .exe); ``luckyd-cli.exe`` is
+    still probed there as a harmless fallback for fixtures/old builds.
     """
+    exe_names = ("luckyd-cli.exe",) if _IS_WINDOWS else ("luckyd-cli", "luckyd-cli.exe")
     candidates: list[Path] = []
     try:  # canonical Desktop path, redirection-aware
         import ctypes
@@ -116,17 +127,18 @@ def _desktop_exe() -> Path | None:
             and windll.shell32.SHGetFolderPathW(None, 0x0010, None, 0, buf) == 0
             and buf.value
         ):
-            candidates.append(Path(buf.value) / "luckyd-cli.exe")
+            candidates.extend(Path(buf.value) / name for name in exe_names)
     except Exception:
         pass
     home = Path.home()
     one_drive = os.environ.get("ONEDRIVE", "").strip()  # Windows env names are case-insensitive
-    candidates += [
-        home / "Desktop" / "luckyd-cli.exe",
-        home / "OneDrive" / "Desktop" / "luckyd-cli.exe",
-    ]
+    for name in exe_names:
+        candidates += [
+            home / "Desktop" / name,
+            home / "OneDrive" / "Desktop" / name,
+        ]
     if one_drive:
-        candidates.append(Path(one_drive) / "Desktop" / "luckyd-cli.exe")
+        candidates.extend(Path(one_drive) / "Desktop" / name for name in exe_names)
     for cand in candidates:
         if cand.exists():
             return cand
@@ -143,7 +155,7 @@ def _python_for_scripts() -> str | None:
         return sys.executable
     import shutil
 
-    return shutil.which("python") or shutil.which("py")
+    return shutil.which("python") or shutil.which("python3") or shutil.which("py")
 
 
 def _cli_command(cli_path: str = "") -> list[str]:
@@ -152,7 +164,8 @@ def _cli_command(cli_path: str = "") -> list[str]:
     Resolution order (first existing wins):
       1. ``cli_path`` argument — the browser's ``terminal_cli`` setting.
       2. ``LUCKYD_CLI`` env var (a ``.py`` runs under a real interpreter).
-      3. The standalone ``luckyd-cli.exe`` on the user's Desktop (their build).
+      3. The standalone ``luckyd-cli.exe`` on the user's Desktop (their build;
+         extensionless ``luckyd-cli`` on Linux/macOS).
       4. ``luckyd-cli.exe`` at the repo root (dev build).
       5. ``luckyd-cli.exe`` beside the frozen browser exe / its _internal
          folder (packaged installer -- see LuckyDBrowser.spec's datas).
@@ -180,14 +193,17 @@ def _cli_command(cli_path: str = "") -> list[str]:
             raise FileNotFoundError(f"terminal_cli does not exist: {p}")
         # Pre-2.5.6 settings pointed here.  It is the HTTP harness, not a
         # REPL; silently using the sibling CLI keeps existing installs usable.
-        if p.name.casefold() == "luckyd-code.exe":
-            interactive = p.with_name("luckyd-cli.exe")
-            if interactive.is_file():
+        if p.name.casefold() in ("luckyd-code.exe", "luckyd-code"):
+            sibling_names = ("luckyd-cli.exe",) if _IS_WINDOWS else ("luckyd-cli", "luckyd-cli.exe")
+            interactive = next(
+                (p.with_name(n) for n in sibling_names if p.with_name(n).is_file()), None
+            )
+            if interactive is not None:
                 p = interactive
             else:
                 raise FileNotFoundError(
                     f"terminal_cli points to {p.name}, the headless HQ server. "
-                    "Set it to luckyd-cli.exe or main.py instead."
+                    f"Set it to {sibling_names[0]} or main.py instead."
                 )
         if p.suffix.lower() == ".py":
             interp = _python_for_scripts()
@@ -198,6 +214,7 @@ def _cli_command(cli_path: str = "") -> list[str]:
                 )
             return [interp, str(p)]
         return [str(p)]
+    cli_names = ("luckyd-cli.exe",) if _IS_WINDOWS else ("luckyd-cli", "luckyd-cli.exe")
     if getattr(sys, "frozen", False):
         # The packaged browser must use the CLI shipped in ITS OWN build, not
         # a stale luckyd-cli.exe left on the Desktop by an older release.
@@ -205,12 +222,11 @@ def _cli_command(cli_path: str = "") -> list[str]:
         # _internal first: stale root exes from pre-_internal layouts
         # shadowed the shipped CLI on upgrade (11.0 browser spawned the
         # old root luckyd-cli.exe, 2026-12-09).
-        for cand in (
-            base_dir / "_internal" / "luckyd-cli.exe",
-            base_dir / "luckyd-cli.exe",
-        ):
-            if cand.exists():
-                return [str(cand)]
+        for folder in (base_dir / "_internal", base_dir):
+            for name in cli_names:
+                cand = folder / name
+                if cand.exists():
+                    return [str(cand)]
     else:
         # Live checkout: current source beats every old exe (the repo-root
         # luckyd-cli.exe was routinely months behind main.py).
@@ -222,23 +238,22 @@ def _cli_command(cli_path: str = "") -> list[str]:
     desktop = _desktop_exe()
     if desktop is not None:
         return [str(desktop)]
-    for n_cand in (
-        _REPO_ROOT / "luckyd-cli.exe",
-        _REPO_ROOT / "dist" / "luckyd-cli.exe",
-        _REPO_ROOT / "build" / "luckyd-code.dist" / "luckyd-cli.exe",
-    ):
-        if n_cand.exists():
-            return [str(n_cand)]
+    for folder in (_REPO_ROOT, _REPO_ROOT / "dist", _REPO_ROOT / "build" / "luckyd-code.dist"):
+        for name in cli_names:
+            n_cand = folder / name
+            if n_cand.exists():
+                return [str(n_cand)]
     # Last resort in a source checkout without main.py resolution.
     live = _REPO_ROOT / "main.py"
     if live.exists():
         interp = _python_for_scripts()
         if interp is not None:
             return [interp, str(live)]
+    cli_name = cli_names[0]
     raise FileNotFoundError(
         "no LuckyD Code CLI found - set the browser's terminal_cli setting "
-        "(or the LUCKYD_CLI env var) to luckyd-cli.exe or main.py, "
-        "or put luckyd-cli.exe back on the Desktop"
+        f"(or the LUCKYD_CLI env var) to {cli_name} or main.py, "
+        f"or put {cli_name} back on the Desktop"
     )
 
 
@@ -487,6 +502,20 @@ def _find_mesh_exe(exe_name: str) -> str | None:
     found = shutil.which(exe_name)
     if found:
         return found
+    if not _IS_WINDOWS:
+        # npm -g, pip --user/pipx and the curl installers drop CLIs in
+        # per-user bin dirs a GUI-launched browser's PATH often lacks.
+        # (The Windows probes below are harmless stat-misses on POSIX.)
+        for folder in (
+            Path.home() / ".local" / "bin",
+            Path.home() / ".npm-global" / "bin",
+        ):
+            cand = folder / exe_name
+            try:
+                if cand.is_file() and os.access(cand, os.X_OK):
+                    return str(cand)
+            except OSError:
+                pass
     if exe_name in ("agy", "antigravity"):
         # Antigravity (agy) installs to %LOCALAPPDATA%\agy\bin. (It used to also
         # be discoverable via the Gemini CLI extension layout under
@@ -587,9 +616,16 @@ def mesh_shells_available() -> dict[str, bool]:
         if _avail_cache is not None and time.monotonic() - _avail_cache_at < _AVAIL_TTL_SEC:
             return dict(_avail_cache)
     avail = {name: bool(_find_mesh_exe(exe)) for name, exe in MESH_SHELLS.items()}
-    wsl_ok = bool(_find_wsl_exe())
-    for shell in MESH_WSL_SHELLS:
-        avail[shell] = wsl_ok
+    if _IS_WINDOWS:
+        wsl_ok = bool(_find_wsl_exe())
+        for shell in MESH_WSL_SHELLS:
+            avail[shell] = wsl_ok
+    else:
+        # No WSL on Linux/macOS — the WSL-shell CLIs (Muse Code) are native
+        # here, so probe for `muse` on PATH like any other mesh backend.
+        native_ok = bool(_find_mesh_exe("muse"))
+        for shell in MESH_WSL_SHELLS:
+            avail[shell] = native_ok
     with _avail_lock:
         _avail_cache = dict(avail)
         _avail_cache_at = time.monotonic()
@@ -752,6 +788,11 @@ def mesh_doctor() -> list[dict[str, object]]:
         install_hint = str(spec.get("install_hint") or "")
 
         exe_path = _find_wsl_exe() if shell in MESH_WSL_SHELLS else _find_mesh_exe(exe)
+        if shell in MESH_WSL_SHELLS and not _IS_WINDOWS:
+            # Native Muse Code on Linux/macOS: no WSL bridge, no wsl.exe.
+            exe = "muse"
+            exe_path = _find_mesh_exe(exe)
+            install_hint = "curl -fsSL https://dev.meta.ai/install.sh | bash"
         installed = bool(exe_path)
         present_keys = [k for k in env_keys if (os.environ.get(k, "") or "").strip()]
 
@@ -780,10 +821,15 @@ def mesh_doctor() -> list[dict[str, object]]:
                 status = "ready"
                 detail = f"ready ({present_keys[0]})"
             elif shell == "mesh-muse":
-                # Muse Code inside WSL can also authenticate via `muse login`.
+                # Muse Code inside WSL (Windows) or native (Linux/macOS) can
+                # also authenticate via `muse login`.
                 auth_ok = True
                 status = "ready"
-                detail = "WSL bridge ready (uses META_API_KEY or `muse login`)"
+                detail = (
+                    "WSL bridge ready (uses META_API_KEY or `muse login`)"
+                    if _IS_WINDOWS
+                    else "ready (META_API_KEY or `muse login`)"
+                )
             elif shell == "mesh-mcode":
                 # MiniMax Code authenticates with its own login flow
                 # (`mcode login`), not only an env key — an installed
@@ -895,7 +941,11 @@ class _RateWindow:
 
 
 def _wsl_muse_command() -> list[str]:
-    """Spawn command for native Muse Code inside WSL Ubuntu."""
+    """Spawn command for native Muse Code inside WSL Ubuntu (Windows only).
+
+    Linux/macOS have no WSL — ``_mesh_shell_command`` resolves the native
+    ``muse`` binary there instead of calling this helper.
+    """
     raw = _find_wsl_exe()
     if not raw:
         raise FileNotFoundError(
@@ -924,11 +974,15 @@ def _mesh_shell_command(shell: str) -> list[str]:
     Returns [absolute exe, *default args]. Most agents are interactive CLIs
     that need no args; entries in MESH_SHELL_ARGS append fixed launcher args
     (e.g. dsh requires `--profile <name>` and dies without it). WSL-backed
-    Muse shells resolve via _wsl_muse_command().
+    Muse shells resolve via _wsl_muse_command() on Windows; on Linux/macOS
+    "mesh-muse"/"muse" resolve the native ``muse`` CLI instead.
     """
     if shell in MESH_WSL_SHELLS:
-        return _wsl_muse_command()
-    exe_name = MESH_SHELLS[shell]
+        if _IS_WINDOWS:
+            return _wsl_muse_command()
+        exe_name = "muse"
+    else:
+        exe_name = MESH_SHELLS[shell]
     raw = _find_mesh_exe(exe_name)
     if not raw:
         raise FileNotFoundError(
@@ -945,13 +999,34 @@ def _mesh_shell_command(shell: str) -> list[str]:
     return [exe, *args]
 
 
+def _posix_shell_command(shell: str) -> list[str]:
+    """POSIX system shells: pwsh for PowerShell (when installed), else bash.
+
+    ``cmd`` has no POSIX counterpart; both slots fall back to bash so the
+    pane is a working shell instead of a dead terminal. PowerShell 7 ships
+    as ``pwsh`` on Linux/macOS and slots straight in when present.
+    """
+    import shutil
+
+    if shell == "powershell":
+        pwsh = shutil.which("pwsh") or shutil.which("powershell")
+        if pwsh:
+            return [pwsh, "-NoLogo", "-NoExit"]
+    bash = shutil.which("bash") or "/bin/sh"
+    return [bash]
+
+
 def _shell_command(shell: str, cli_path: str = "", cli2_path: str = "") -> list[str]:
     """Resolve a shell name to its spawn command (allowlisted — never raw input)."""
     shell = (shell or "agent").strip().lower()
     if shell == "powershell":
-        return ["powershell.exe", "-NoLogo", "-NoExit"]
+        if _IS_WINDOWS:
+            return ["powershell.exe", "-NoLogo", "-NoExit"]
+        return _posix_shell_command(shell)
     if shell == "cmd":
-        return ["cmd.exe"]
+        if _IS_WINDOWS:
+            return ["cmd.exe"]
+        return _posix_shell_command(shell)
     if shell == "agent2":
         return _agent2_command(cli2_path)
     if shell in MESH_SHELLS or shell in MESH_WSL_SHELLS:
@@ -1042,6 +1117,196 @@ def _client_token(ws) -> str:
     return ""
 
 
+class _PosixPty:
+    """POSIX pty handle exposing the same surface as ``winpty.PTY``.
+
+    ``TerminalServer._handle`` only relies on ``isalive()``,
+    ``read(blocking=False)``, ``write(str)``, ``set_size(cols, rows)`` and
+    ``cancel_io()``, so a thin wrapper over the stdlib ``pty``/``os``
+    primitives keeps the whole bridge (auth, session cap, pump pacing, flood
+    guard, resize routing) identical on Linux/macOS.
+    """
+
+    def __init__(self, cols: int = _COLS, rows: int = _ROWS):
+        import codecs
+
+        self._cols = int(cols)
+        self._rows = int(rows)
+        self._master_fd = -1
+        self._proc: subprocess.Popen | None = None
+        self._eof = False
+        # Incremental decode: a UTF-8 sequence split across two reads must
+        # not turn into replacement characters mid-stream.
+        self._decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+
+    def spawn(
+        self,
+        argv: list[str],
+        cwd: str | None = None,
+        env: dict[str, str] | None = None,
+    ):
+        import fcntl
+        import pty
+        import struct
+        import termios
+
+        master, slave = pty.openpty()
+        # Size the pty BEFORE exec so full-screen TUIs and prompts are born
+        # at the dimensions the client advertised (pywinpty's PTY(cols, rows)
+        # does the same for ConPTY).
+        with contextlib.suppress(OSError):
+            fcntl.ioctl(
+                slave,
+                termios.TIOCSWINSZ,
+                struct.pack("HHHH", self._rows, self._cols, 0, 0),
+            )
+
+        def _new_session() -> None:
+            os.setsid()  # own session + process group: job control, clean teardown
+            with contextlib.suppress(OSError):
+                fcntl.ioctl(0, termios.TIOCSCTTY, 0)  # controlling tty for Ctrl+C
+
+        try:
+            self._proc = subprocess.Popen(
+                argv,
+                stdin=slave,
+                stdout=slave,
+                stderr=slave,
+                cwd=cwd,
+                env=env,
+                close_fds=True,
+                preexec_fn=_new_session,
+            )
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.close(slave)
+            with contextlib.suppress(OSError):
+                os.close(master)
+            raise
+        with contextlib.suppress(OSError):
+            os.close(slave)
+        self._master_fd = master
+        flags = fcntl.fcntl(master, fcntl.F_GETFL)
+        fcntl.fcntl(master, fcntl.F_SETFL, flags | os.O_NONBLOCK)
+        return self
+
+    def isalive(self) -> bool:
+        proc = self._proc
+        if proc is None or self._eof:
+            return False
+        if proc.poll() is None:
+            return True
+        # The child exited — report alive while output it wrote is still
+        # buffered in the pty so the pump drains it before the pane closes
+        # (fast commands like `echo hi` exit before the pump's next read).
+        if self._master_fd >= 0:
+            import select
+
+            try:
+                ready, _, _ = select.select([self._master_fd], [], [], 0)
+            except (OSError, ValueError):
+                ready = []
+            if ready:
+                return True
+        self._eof = True
+        return False
+
+    def read(self, blocking: bool = False) -> str:
+        """Return available output as str ("" when idle or closed)."""
+        import select
+
+        if self._eof or self._master_fd < 0:
+            return ""
+        try:
+            ready, _, _ = select.select([self._master_fd], [], [], 0.05 if blocking else 0)
+        except (OSError, ValueError):
+            self._eof = True
+            return ""
+        if not ready:
+            return ""
+        try:
+            data = os.read(self._master_fd, 65536)
+        except BlockingIOError:
+            return ""
+        except OSError:
+            # EIO on Linux once the child closed its side of the pty.
+            self._eof = True
+            return ""
+        if not data:
+            self._eof = True
+            return ""
+        return self._decoder.decode(data)
+
+    def write(self, text: str) -> None:
+        import select
+
+        if self._master_fd < 0 or self._eof:
+            return
+        data = text.encode("utf-8", errors="replace")
+        view = memoryview(data)
+        deadline = time.monotonic() + 10.0
+        while view:
+            try:
+                written = os.write(self._master_fd, view)
+                view = view[written:]
+                continue
+            except BlockingIOError:
+                pass
+            except OSError as exc:
+                raise OSError("pty closed") from exc
+            # Child's input queue is full: wait for it to drain (the pump
+            # must not spin), but give up on a wedged reader.
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise OSError("pty write stalled")
+            try:
+                select.select([], [self._master_fd], [], min(remaining, 0.5))
+            except (OSError, ValueError) as exc:
+                raise OSError("pty closed") from exc
+
+    def set_size(self, cols: int, rows: int) -> None:
+        import fcntl
+        import struct
+        import termios
+
+        if self._master_fd < 0:
+            return
+        # struct winsize is (rows, cols, xpixels, ypixels) — TIOCSWINSZ
+        # delivers SIGWINCH to the foreground process group for us.
+        fcntl.ioctl(
+            self._master_fd,
+            termios.TIOCSWINSZ,
+            struct.pack("HHHH", int(rows), int(cols), 0, 0),
+        )
+
+    def cancel_io(self) -> None:
+        """End the session: close the master, hang up and reap the child."""
+        import signal
+
+        fd, self._master_fd = self._master_fd, -1
+        self._eof = True
+        proc = self._proc
+        if proc is not None and proc.poll() is None:
+            with contextlib.suppress(OSError):
+                os.killpg(proc.pid, signal.SIGHUP)
+        if fd >= 0:
+            with contextlib.suppress(OSError):
+                os.close(fd)
+        if proc is not None:
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=0.2)
+            if proc.poll() is None:
+                with contextlib.suppress(OSError):
+                    os.killpg(proc.pid, signal.SIGTERM)
+                with contextlib.suppress(Exception):
+                    proc.wait(timeout=1.0)
+            if proc.poll() is None:
+                with contextlib.suppress(OSError):
+                    os.killpg(proc.pid, signal.SIGKILL)
+                with contextlib.suppress(Exception):
+                    proc.wait(timeout=1.0)
+
+
 def _spawn_pty(
     cli_path: str = "",
     shell: str = "agent",
@@ -1051,7 +1316,10 @@ def _spawn_pty(
     provider: str = "",
     hub_url: str = "",
 ):
-    """Spawn the chosen shell on a ConPTY. Returns a pywinpty PTY handle.
+    """Spawn the chosen shell on a PTY. Returns a PTY handle.
+
+    Windows uses a ConPTY via ``pywinpty``; Linux/macOS use a stdlib pty via
+    ``_PosixPty`` (same handle surface, so the pump loop is shared).
 
     ``provider`` is the shared ``ai_provider`` pick ("" = Auto). For the
     Agent shells it is pinned into the child env as the CLI's explicit
@@ -1060,26 +1328,8 @@ def _spawn_pty(
     into any PTY: Auto agent sessions and non-agent shells get none, so
     the CLI's mirror/auto logic runs clean.
     """
-    from winpty import PTY  # lazy import so the module loads without pywinpty
-
-    pty = PTY(cols, rows)
     cmd = _shell_command(shell, cli_path, cli2_path)
     appname, rest = cmd[0], cmd[1:]
-    cmdline: str | None
-    # Batch files are not spawnable executables. cmd.exe also needs the
-    # classic `""C:\path with spaces\x.cmd" args"` outer wrapper: list2cmdline
-    # alone splits the quoted path at the first space.
-    if (
-        Path(appname).name.lower() == "cmd.exe"
-        and len(rest) >= 4
-        and rest[:3] == ["/d", "/s", "/c"]
-        and Path(rest[3]).suffix.lower() in (".bat", ".cmd")
-    ):
-        batch = rest[3]
-        quoted_args = subprocess.list2cmdline(rest[4:]) if len(rest) > 4 else ""
-        cmdline = f'/d /s /c ""{batch}"{f" {quoted_args}" if quoted_args else ""}"'
-    else:
-        cmdline = subprocess.list2cmdline(rest) if rest else None
     # Agent sessions boot in their own project (their workspace); system
     # shells open in the user's home directory like a fresh console would.
     if shell == "agent":
@@ -1114,6 +1364,36 @@ def _spawn_pty(
         pin = (provider or "").strip()
         if pin and pin != "auto":
             env[TERMINAL_PROVIDER_ENV] = pin
+
+    if not _IS_WINDOWS:
+        # POSIX: hand Popen the argv list + env dict directly. xterm.js
+        # speaks xterm-256color; keep an inherited TERM if the user set one.
+        env.setdefault("TERM", "xterm-256color")
+        clean_env = {
+            k: str(v).replace("\0", "")
+            for k, v in env.items()
+            if k and "=" not in k and "\0" not in k
+        }
+        return _PosixPty(cols, rows).spawn(cmd, cwd=cwd, env=clean_env)
+
+    from winpty import PTY  # lazy import so the module loads without pywinpty
+
+    pty = PTY(cols, rows)
+    cmdline: str | None
+    # Batch files are not spawnable executables. cmd.exe also needs the
+    # classic `""C:\path with spaces\x.cmd" args"` outer wrapper: list2cmdline
+    # alone splits the quoted path at the first space.
+    if (
+        Path(appname).name.lower() == "cmd.exe"
+        and len(rest) >= 4
+        and rest[:3] == ["/d", "/s", "/c"]
+        and Path(rest[3]).suffix.lower() in (".bat", ".cmd")
+    ):
+        batch = rest[3]
+        quoted_args = subprocess.list2cmdline(rest[4:]) if len(rest) > 4 else ""
+        cmdline = f'/d /s /c ""{batch}"{f" {quoted_args}" if quoted_args else ""}"'
+    else:
+        cmdline = subprocess.list2cmdline(rest) if rest else None
     # pywinpty's PTY.spawn() expects the environment as a NUL-joined block
     # string ("name=value\0name=value\0…"), NOT a dict — passing a dict
     # raises cffi's "argument env: 'dict' object is not an instance of str",
@@ -1213,7 +1493,7 @@ class TerminalServer:
                 provider=terminal_provider(self._settings),
                 hub_url=self.hub_url,
             )
-        except Exception as exc:  # pywinpty missing or spawn failed
+        except Exception as exc:  # PTY backend missing or spawn failed
             with self._lock:
                 self._clients.discard(ws)  # release the reserved slot
             # Don't leak internal paths to WS client — log detail server-side.
