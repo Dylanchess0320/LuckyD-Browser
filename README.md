@@ -47,7 +47,7 @@ Most AI browsers rent you a chatbot. LuckyD runs the AI where you do — on your
 | Open source | ✅ MIT | ❌ | ❌ | ❌ | ❌ |
 | No admin rights to install | ✅ | ✅ | ✅ | ✅ | ✅ |
 
-LuckyD is Windows 10/11 x64 today. The coding-agent CLI is plain Python and runs anywhere Python 3.10–3.12 runs.
+LuckyD ships a packaged installer for Windows 10/11 x64 and can be installed from source on Linux Mint / Ubuntu / Debian with `install-linux.sh`. The coding-agent CLI is plain Python and runs anywhere Python 3.10–3.12 runs.
 
 ---
 
@@ -169,6 +169,27 @@ Element indices in `/snapshot` and `/act` are the same ones the sidebar agent us
 - Silent install: `LuckyDBrowserSetup-11.2.5.exe /VERYSILENT /NORESTART`
 - Data folder: `%LOCALAPPDATA%\LuckyDBrowser` (settings, history/bookmarks DB, userscripts)
 
+### Linux (Linux Mint / Ubuntu / Debian)
+
+From a checkout:
+
+```bash
+git clone https://github.com/Dylanchess0320/LuckyD-Browser.git
+cd LuckyD-Browser
+bash install-linux.sh
+```
+
+Or without cloning first (checks the repo out to `~/luckyd-work/repo`):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Dylanchess0320/LuckyD-Browser/main/install-linux.sh | bash
+```
+
+- Installs the Qt/XCB system libraries, a Python `.venv`, and the browser dependencies
+- Adds `~/.local/bin/luckyd-browser`, an app-menu entry and a desktop shortcut (`bash ~/start-luckyd.sh` keeps working too)
+- Safe to re-run to update; `--with-ollama` also installs Ollama and pulls `llama3.2:3b` for local AI
+- Other options: `--dir PATH`, `--no-deps`, `--no-desktop`, `--uninstall`, `--help`
+
 ---
 
 ## 🆕 What's new in 11.2.5
@@ -282,7 +303,7 @@ The installer script (`browser\installer\LuckyDBrowser.iss`) and the AI bootstra
 
 ## ⚠ Current limitations (v11.2.5)
 
-- **Windows 10/11 x64 only** for the browser. The coding-agent CLI is cross-platform Python.
+- **Packaged installer is Windows 10/11 x64 only.** On Linux Mint / Ubuntu / Debian use `install-linux.sh` (source install, POSIX terminal backend); the coding-agent CLI is cross-platform Python.
 - **No Chrome Web Store extensions.** Built-in userscripts are supported under Tools → Extensions.
 - **No H.264/AAC decoders** in the bundled Qt WebEngine build — some video and game-audio sites won't play.
 - **Installer signing is wired but needs a certificate**: `browser/installer/sign_binaries.ps1` signs and then verifies every binary (CI maps the `LUCKYD_CERT_PFX_B64` / `LUCKYD_CERT_PASSWORD` secrets onto it), but until a code-signing certificate is configured builds stay unsigned and Windows SmartScreen may warn. There is no in-app auto-updater; **Help → Check for Updates** opens the GitHub releases page, and upgrades are manual.
