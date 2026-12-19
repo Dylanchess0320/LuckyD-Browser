@@ -1,13 +1,13 @@
 # LuckyD Browser - Release Notes
 
-## [11.2.5] — review fixes + dependency security — 2026-12-16
+## [11.3.0] — review fixes + dependency security — 2026-12-16
 
-**[`LuckyDBrowserSetup-11.2.5.exe`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.2.5/LuckyDBrowserSetup-11.2.5.exe)** — Windows 10/11 x64 · per-user install · no admin needed.
-**[`LuckyDBrowser-Portable-11.2.5.zip`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.2.5/LuckyDBrowser-Portable-11.2.5.zip)** — unzip and run, for locked-down PCs.
+**[`LuckyDBrowserSetup-11.3.0.exe`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.3.0/LuckyDBrowserSetup-11.3.0.exe)** — Windows 10/11 x64 · per-user install · no admin needed.
+**[`LuckyDBrowser-Portable-11.3.0.zip`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.3.0/LuckyDBrowser-Portable-11.3.0.zip)** — unzip and run, for locked-down PCs.
 
 Review-fix release: loopback auth hardening, Reader Mode sanitizer, tool approval gates, native Anthropic transport, and dependency security updates (Dependabot alerts 32 to 0).
 
-# LuckyD 11.2.5
+# LuckyD 11.3.0
 
 - Origin-scoped loopback bearer auth replaces port-unscoped cookies; in-browser terminal uses an authenticated token route and WebSocket subprotocol; harness prompts reference a token file instead of embedding the token.
 - Reader Mode HTML is sanitized (active content and dangerous URLs stripped) with single-pass template substitution.

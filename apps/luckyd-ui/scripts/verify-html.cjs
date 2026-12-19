@@ -25,8 +25,14 @@ app.whenReady().then(async () => {
   win.webContents.on('did-fail-load', (e, code, desc, url) => {
     errors.push(`${desc} (${code}) ${url}`);
   });
-  win.webContents.on('console-message', (e) => {
-    if (e.level >= 2) errors.push(`console: ${e.message}`);
+  // Electron 35+: level arrives on the event details as a string
+  // ('info' | 'warning' | 'error' | 'debug'); the old integer level
+  // positional arg is deprecated and removed in 47.
+  win.webContents.on('console-message', (details) => {
+    if (details.level !== 'warning' && details.level !== 'error') return;
+    // Known unpackaged-only warning (no CSP meta; suppressed once packaged).
+    if (details.message.startsWith('Electron Security Warning (Insecure Content-Security-Policy)')) return;
+    errors.push(`console: ${details.message}`);
   });
 
   try {

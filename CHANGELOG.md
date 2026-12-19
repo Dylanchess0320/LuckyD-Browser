@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [11.3.0] - 2026-12-18
+
+Electron 45 release: the UI shell moves from Electron 41.10.7 to 45.8.2
+(Chromium 156, Node 24), closing the last npm audit advisory (0
+vulnerabilities). Linux setup is one command via `install-linux.sh` with a
+POSIX terminal backend, and a macOS source-setup tutorial is included for
+cross-platform use.
+
+# LuckyD 11.3.0
+
+- Electron 41.10.7 -> 45.8.2 in `apps/luckyd-ui`; removed the stale
+  duplicate Electron entry and the dead postinstall script approval
+  (Electron 42+ downloads its binary on first run).
+- Fixed the HTML verifier for Electron 45's `console-message` API, where
+  `details.level` is now a string.
+- Linux: one-command installer with launcher and desktop shortcuts
+  (`install-linux.sh`), POSIX PTY terminal backend.
+- Cross-platform guide: `docs/CROSS-PLATFORM.md` (Linux setup ease +
+  macOS tutorial). Packaged installer remains Windows 10/11 x64.
+- npm audit: 0 vulnerabilities.
+
 ## [11.2.5] - 2026-12-16
 
 Review-fix release: loopback auth hardening, Reader Mode sanitizer, tool approval gates, native Anthropic transport, and dependency security updates (Dependabot alerts 32 to 0).

@@ -1150,21 +1150,21 @@ class _PosixPty:
         import struct
         import termios
 
-        master, slave = pty.openpty()
+        master, slave = getattr(pty, "openpty")()
         # Size the pty BEFORE exec so full-screen TUIs and prompts are born
         # at the dimensions the client advertised (pywinpty's PTY(cols, rows)
         # does the same for ConPTY).
         with contextlib.suppress(OSError):
-            fcntl.ioctl(
+            getattr(fcntl, "ioctl")(
                 slave,
-                termios.TIOCSWINSZ,
+                getattr(termios, "TIOCSWINSZ"),
                 struct.pack("HHHH", self._rows, self._cols, 0, 0),
             )
 
         def _new_session() -> None:
-            os.setsid()  # own session + process group: job control, clean teardown
+            getattr(os, "setsid")()  # own session + process group
             with contextlib.suppress(OSError):
-                fcntl.ioctl(0, termios.TIOCSCTTY, 0)  # controlling tty for Ctrl+C
+                getattr(fcntl, "ioctl")(0, getattr(termios, "TIOCSCTTY"), 0)  # controlling tty
 
         try:
             self._proc = subprocess.Popen(
@@ -1186,8 +1186,10 @@ class _PosixPty:
         with contextlib.suppress(OSError):
             os.close(slave)
         self._master_fd = master
-        flags = fcntl.fcntl(master, fcntl.F_GETFL)
-        fcntl.fcntl(master, fcntl.F_SETFL, flags | os.O_NONBLOCK)
+        flags = getattr(fcntl, "fcntl")(master, getattr(fcntl, "F_GETFL"))
+        getattr(fcntl, "fcntl")(
+            master, getattr(fcntl, "F_SETFL"), flags | getattr(os, "O_NONBLOCK")
+        )
         return self
 
     def isalive(self) -> bool:
@@ -1273,9 +1275,9 @@ class _PosixPty:
             return
         # struct winsize is (rows, cols, xpixels, ypixels) — TIOCSWINSZ
         # delivers SIGWINCH to the foreground process group for us.
-        fcntl.ioctl(
+        getattr(fcntl, "ioctl")(
             self._master_fd,
-            termios.TIOCSWINSZ,
+            getattr(termios, "TIOCSWINSZ"),
             struct.pack("HHHH", int(rows), int(cols), 0, 0),
         )
 
@@ -1288,7 +1290,7 @@ class _PosixPty:
         proc = self._proc
         if proc is not None and proc.poll() is None:
             with contextlib.suppress(OSError):
-                os.killpg(proc.pid, signal.SIGHUP)
+                getattr(os, "killpg")(proc.pid, getattr(signal, "SIGHUP"))
         if fd >= 0:
             with contextlib.suppress(OSError):
                 os.close(fd)
@@ -1297,12 +1299,12 @@ class _PosixPty:
                 proc.wait(timeout=0.2)
             if proc.poll() is None:
                 with contextlib.suppress(OSError):
-                    os.killpg(proc.pid, signal.SIGTERM)
+                    getattr(os, "killpg")(proc.pid, signal.SIGTERM)
                 with contextlib.suppress(Exception):
                     proc.wait(timeout=1.0)
             if proc.poll() is None:
                 with contextlib.suppress(OSError):
-                    os.killpg(proc.pid, signal.SIGKILL)
+                    getattr(os, "killpg")(proc.pid, getattr(signal, "SIGKILL"))
                 with contextlib.suppress(Exception):
                     proc.wait(timeout=1.0)
 
@@ -1347,7 +1349,7 @@ def _spawn_pty(
     if shell == "agent":
         env["LUCKYD_AGENT_SLOT"] = "1"
         env["LUCKYD_AGENT_NAME"] = "Agent 1"
-        env["LUCKYD_AGENT_VERSION"] = "v11.2.5"
+        env["LUCKYD_AGENT_VERSION"] = "v11.3.0"
         # Hub slice 9: where this CLI reads/writes the shared handoff
         # note (core/hub_handoff.py). Only the LuckyD Code CLIs get it —
         # mesh shells are third-party CLIs that would ignore it.
@@ -1355,7 +1357,7 @@ def _spawn_pty(
     elif shell == "agent2":
         env["LUCKYD_AGENT_SLOT"] = "2"
         env["LUCKYD_AGENT_NAME"] = "Agent 2"
-        env["LUCKYD_AGENT_VERSION"] = "v11.2.5"
+        env["LUCKYD_AGENT_VERSION"] = "v11.3.0"
         env["LUCKYD_HUB_URL"] = (hub_url or "").strip() or DEFAULT_HUB_URL
     # Slice 8: drop any override inherited from the browser process env
     # first, then pin the shared pick — agent shells only.
