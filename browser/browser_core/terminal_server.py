@@ -1150,21 +1150,21 @@ class _PosixPty:
         import struct
         import termios
 
-        master, slave = getattr(pty, "openpty")()
+        master, slave = getattr(pty, "openpty")()  # noqa: B009
         # Size the pty BEFORE exec so full-screen TUIs and prompts are born
         # at the dimensions the client advertised (pywinpty's PTY(cols, rows)
         # does the same for ConPTY).
         with contextlib.suppress(OSError):
-            getattr(fcntl, "ioctl")(
+            getattr(fcntl, "ioctl")(  # noqa: B009
                 slave,
-                getattr(termios, "TIOCSWINSZ"),
+                getattr(termios, "TIOCSWINSZ"),  # noqa: B009
                 struct.pack("HHHH", self._rows, self._cols, 0, 0),
             )
 
         def _new_session() -> None:
-            getattr(os, "setsid")()  # own session + process group
+            getattr(os, "setsid")()  # noqa: B009  # own session + process group
             with contextlib.suppress(OSError):
-                getattr(fcntl, "ioctl")(0, getattr(termios, "TIOCSCTTY"), 0)  # controlling tty
+                getattr(fcntl, "ioctl")(0, getattr(termios, "TIOCSCTTY"), 0)  # noqa: B009  # controlling tty
 
         try:
             self._proc = subprocess.Popen(
@@ -1186,9 +1186,11 @@ class _PosixPty:
         with contextlib.suppress(OSError):
             os.close(slave)
         self._master_fd = master
-        flags = getattr(fcntl, "fcntl")(master, getattr(fcntl, "F_GETFL"))
-        getattr(fcntl, "fcntl")(
-            master, getattr(fcntl, "F_SETFL"), flags | getattr(os, "O_NONBLOCK")
+        flags = getattr(fcntl, "fcntl")(master, getattr(fcntl, "F_GETFL"))  # noqa: B009
+        getattr(fcntl, "fcntl")(  # noqa: B009
+            master,
+            getattr(fcntl, "F_SETFL"),  # noqa: B009
+            flags | getattr(os, "O_NONBLOCK"),  # noqa: B009
         )
         return self
 
@@ -1275,9 +1277,9 @@ class _PosixPty:
             return
         # struct winsize is (rows, cols, xpixels, ypixels) — TIOCSWINSZ
         # delivers SIGWINCH to the foreground process group for us.
-        getattr(fcntl, "ioctl")(
+        getattr(fcntl, "ioctl")(  # noqa: B009
             self._master_fd,
-            getattr(termios, "TIOCSWINSZ"),
+            getattr(termios, "TIOCSWINSZ"),  # noqa: B009
             struct.pack("HHHH", int(rows), int(cols), 0, 0),
         )
 
@@ -1290,7 +1292,7 @@ class _PosixPty:
         proc = self._proc
         if proc is not None and proc.poll() is None:
             with contextlib.suppress(OSError):
-                getattr(os, "killpg")(proc.pid, getattr(signal, "SIGHUP"))
+                getattr(os, "killpg")(proc.pid, getattr(signal, "SIGHUP"))  # noqa: B009
         if fd >= 0:
             with contextlib.suppress(OSError):
                 os.close(fd)
@@ -1299,12 +1301,12 @@ class _PosixPty:
                 proc.wait(timeout=0.2)
             if proc.poll() is None:
                 with contextlib.suppress(OSError):
-                    getattr(os, "killpg")(proc.pid, signal.SIGTERM)
+                    getattr(os, "killpg")(proc.pid, signal.SIGTERM)  # noqa: B009
                 with contextlib.suppress(Exception):
                     proc.wait(timeout=1.0)
             if proc.poll() is None:
                 with contextlib.suppress(OSError):
-                    getattr(os, "killpg")(proc.pid, getattr(signal, "SIGKILL"))
+                    getattr(os, "killpg")(proc.pid, getattr(signal, "SIGKILL"))  # noqa: B009
                 with contextlib.suppress(Exception):
                     proc.wait(timeout=1.0)
 
