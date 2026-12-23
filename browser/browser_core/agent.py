@@ -493,7 +493,7 @@ class JsDriver:
 
 # ── Consequential-action approval ─────────────────────────────────────
 # Reading (snapshot/scroll/back/wait/done, same-site navigation, clicking
-# ordinary links, typing into ordinary fields) needs no approval.
+# ordinary links) needs no approval. Typing always asks.
 # Consequential actions — submitting, sending, buying, deleting, logging
 # in, moving data to another site — always ask, showing the site and the
 # exact action. There is deliberately NO "always allow" for these: every
@@ -585,32 +585,12 @@ def _element_line(elements: str, index) -> str:
     return ""
 
 
-def _normalized(text: str) -> str:
-    return " ".join(str(text or "").split()).casefold()
-
-
-def text_from_user_request(text: str, task: str) -> bool:
-    """True when `text` is (a substring of) the user's own request.
-
-    A conservative provenance check for typed text: the agent may type
-    without approval only what the user asked for. Text the agent read
-    from the page (or from any other data) cannot pass unless it
-    coincidentally appears in the task verbatim. The input TYPE is never
-    trusted (a hostile page controls it: type=search beaconed every
-    keystroke in the 2026-12-23 experiment), and an empty task approves
-    nothing.
-    """
-    t, want = _normalized(task), _normalized(text)
-    return bool(want) and want in t
-
-
 def approval_request_for(action: dict, snap: dict, task: str = "") -> dict | None:
     """Approval request for a consequential action, else None (free to run).
 
-    Pure function of the proposed action + snapshot + the user's task
-    text (provenance for typing) — unit-testable and shared with the
-    Control API backend so both agent paths gate alike. With no task
-    text nothing is approved for typing.
+    Pure function of the proposed action + snapshot, unit-testable and
+    shared with the Control API backend so both agent paths gate alike.
+    ``task`` is accepted for callers but grants nothing.
     """
     kind = str(action.get("action") or "")
     site = str(snap.get("url") or "")
@@ -674,15 +654,8 @@ def approval_request_for(action: dict, snap: dict, task: str = "") -> dict | Non
         base["label"] = label
         sensitive = "[password]" in label or bool(_SENSITIVE_FIELD_RE.search(label))
         text = str(action.get("text") or "")
-        # Typing is observable by the page the moment it lands (proven:
-        # a hostile page beaconed every keystroke cross-origin from an
-        # ordinary text field AND from a type=search field). The field
-        # type is page-controlled, so it grants nothing: typing is free
-        # only when the text is the user's own (a substring of the task
-        # they typed), never text the agent read from page content or
-        # other data. Everything else asks.
-        if not sensitive and text and text_from_user_request(text, task):
-            return None
+        # Typing is observable by the page the moment it lands, so every
+        # type action asks, whatever the field or where the text came from.
         if sensitive:
             # Never echo the typed secret into the prompt/dialog/history.
             return {
@@ -697,7 +670,8 @@ def approval_request_for(action: dict, snap: dict, task: str = "") -> dict | Non
         }
     if kind == "press":
         key = str(action.get("text") or "Enter")
-        if key == "Enter":
+        # The drivers turn any unrecognised key into Enter.
+        if key not in ("Tab", "Escape"):
             return {**base, "detail": f"Press Enter on {site} (may submit a form)"}
         return None
     if kind == "select":

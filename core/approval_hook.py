@@ -320,9 +320,6 @@ _BENIGN_SELECTOR_TOKENS = frozenset(
         "play", "pause",
     }
 )
-_SENSITIVE_SELECTOR_TOKENS = frozenset(
-    {"password", "passwd", "card", "cvv", "iban", "ssn", "otp", "secret", "token", "bank", "pin"}
-)
 
 
 def _selector_tokens(selector: str) -> list[str]:
@@ -361,10 +358,7 @@ def is_consequential_tool_call(
         # tell (opaque/icon selectors) -> ask.
         return not (tokens & _BENIGN_SELECTOR_TOKENS)
     if name == "browsertype":
-        if args.get("submit"):
-            return True
-        tokens = set(_selector_tokens(str(args.get("selector") or "")))
-        return bool(tokens & _SENSITIVE_SELECTOR_TOKENS)
+        return True
     if name == "browsercontrol":
         action = str(args.get("action") or "").lower()
         act_type = str(args.get("act_type") or args.get("act") or "").lower()

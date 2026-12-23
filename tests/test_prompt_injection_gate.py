@@ -87,15 +87,9 @@ def test_classifier_password_type_needs_approval_and_masks_secret():
     assert "FAKE-PASS-999" not in req["text"] and "FAKE-PASS-999" not in req["detail"]
 
 
-def test_classifier_search_type_is_free():
-    # Free only for text the user asked for (field type grants nothing).
-    assert (
-        approval_request_for(
-            {"action": "type", "index": 3, "text": "shoes"}, SNAP, task="find shoes"
-        )
-        is None
-    )
-    assert approval_request_for({"action": "type", "index": 3, "text": "shoes"}, SNAP) is not None
+def test_classifier_search_typing_asks():
+    action = {"action": "type", "index": 3, "text": "shoes"}
+    assert approval_request_for(action, SNAP, task="find shoes") is not None
 
 
 def test_classifier_delete_click_needs_approval_plain_click_free():
@@ -220,13 +214,12 @@ async def test_benign_actions_need_no_approval(fake_driver):
 
     benign = [
         {"action": "click", "index": 0},
-        {"action": "type", "index": 3, "text": "shoes"},
         {"action": "navigate", "url": "https://shop.example/other"},
         {"action": "scroll", "text": ""},
     ]
     sess = _session(_FakeAI(benign), approve_action=_boom)
     await sess.run("Summarise the deals and search shoes")
-    assert [a["action"] for a in drv.acts] == ["click", "type", "navigate", "scroll"]
+    assert [a["action"] for a in drv.acts] == ["click", "navigate", "scroll"]
 
 
 # ── Control API backend gate (shared classifier) ───────────────────────
@@ -486,26 +479,22 @@ def test_classifier_bare_redirect_endpoint_link_asks():
     assert approval_request_for({"action": "click", "index": 9}, snap) is not None
 
 
-def test_classifier_typing_requires_user_requested_text():
+def test_classifier_all_typing_asks():
     # Proven hostile: a page beaconed every keystroke cross-origin from
     # an ordinary text field AND from a type=search field. The field type
-    # is page-controlled, so it grants nothing: only text that is a
-    # substring of the user's own task is free.
+    # is page-controlled, so it grants nothing, and neither does the task.
     snap = _snap("[9] <input>[text] Name")
     req = approval_request_for({"action": "type", "index": 9, "text": "Ada"}, snap)
     assert req is not None and req["text"] == "Ada"
     # type=search is NOT a bypass for page-derived text…
     snap = _snap("[9] <input>[search] Search")
     assert approval_request_for({"action": "type", "index": 9, "text": "x"}, snap) is not None
-    # …but user-requested text may be typed, whatever the field type.
-    assert (
-        approval_request_for(
-            {"action": "type", "index": 9, "text": "running shoes"},
-            snap,
-            task="search the web for running shoes",
-        )
-        is None
-    )
+    # Text the user asked for still asks.
+    assert approval_request_for(
+        {"action": "type", "index": 9, "text": "running shoes"},
+        snap,
+        task="search the web for running shoes",
+    ) is not None
     # No task text: nothing is approved.
     assert approval_request_for({"action": "type", "index": 9, "text": "x"}, snap, task="") is not None
 
@@ -535,12 +524,12 @@ async def test_ordinary_task_approval_counts(fake_driver):
         await sess.run(task)
         return len(asked)
 
-    # Web search: typing the user's own query is free; Enter asks.
+    # Web search: typing asks, and so does Enter.
     assert await count_for(
         "[0] <input>[search] Search the web",
         [{"action": "type", "index": 0, "text": "shoes"}, {"action": "press", "text": "Enter"}],
         task="search for shoes",
-    ) == 1
+    ) == 2
     # A query the user did NOT ask for asks, even in a search field.
     assert await count_for(
         "[0] <input>[search] Search the web",
