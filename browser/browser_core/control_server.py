@@ -59,6 +59,7 @@ from browser_core.agent import (
     _SNAPSHOT_JS,
     _TYPE_JS,
     ActionUndoStack,
+    approval_request_for,
 )
 from browser_core.chat_page import chat_html
 from browser_core.dashboard import dashboard_html, netmon_html
@@ -1438,7 +1439,7 @@ class QtBrowserBackend:
     would deadlock).
     """
 
-    def __init__(self, app):
+    def __init__(self, app, approve_action=None):
         if not _HAVE_QT:
             raise RuntimeError("PySide6 is required for QtBrowserBackend")
         self._app = app
@@ -1446,6 +1447,12 @@ class QtBrowserBackend:
         self._ai = None  # lazy AIBridge for /ask and /extract
         self._netmon: NetMonitor | None = None  # lazy network capture
         self._undo_stack = ActionUndoStack()
+        # Consequential-action approver (Task 2): shared classifier with
+        # the built-in agent. None = no approver wired -> consequential
+        # /act actions are denied (fail closed). Wired by BrowserApp to
+        # the active window's sidebar approval dialog.
+        self._approve_action = approve_action
+        self._last_snapshot: dict = {}
 
     # ── GUI-thread helpers ────────────────────────────────────────────
     def _window(self):
@@ -2026,15 +2033,42 @@ class QtBrowserBackend:
         if not raw:
             raise RuntimeError("snapshot failed — no readable page in the active tab")
         try:
-            return json.loads(raw)
+            data = json.loads(raw)
         except (json.JSONDecodeError, TypeError) as exc:
             raise RuntimeError(f"snapshot parse failed: {exc}") from exc
+        if isinstance(data, dict):
+            self._last_snapshot = data  # labels for the /act approval gate
+        return data
 
     # Results that mean "the action didn't happen" — never recorded.
     _FAILED_PREFIXES = ("element not found", "refused", "unknown action", "no target")
 
+    def _approval_gate(self, action: dict) -> dict | None:
+        """Approval request for a consequential /act action, else None.
+
+        Uses the last snapshot's element labels (the pinned snapshot the
+        caller acted on); falls back to the live URL for site identity.
+        """
+        snap = dict(self._last_snapshot)
+        if not snap.get("url"):
+            with contextlib.suppress(Exception):
+                snap["url"] = str(self.run_js("location.href") or "")
+        req = approval_request_for(action, snap)
+        if req is None:
+            return None
+        approved = False
+        if self._approve_action is not None:
+            try:
+                approved = bool(self._approve_action(req))
+            except Exception:
+                approved = False
+        return None if approved else req
+
     def act(self, action: dict) -> str:
-        """Execute one agent-style action."""
+        """Execute one agent-style action (consequential ones gated)."""
+        denied = self._approval_gate(action)
+        if denied is not None:
+            return f"approval denied: {denied['detail']}"
         return self._perform_act(action)
 
     def _perform_act(self, action: dict) -> str:

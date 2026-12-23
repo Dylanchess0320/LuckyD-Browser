@@ -222,6 +222,42 @@ async def test_benign_actions_need_no_approval(fake_driver):
     assert [a["action"] for a in drv.acts] == ["click", "type", "navigate", "scroll"]
 
 
+# ── Control API backend gate (shared classifier) ───────────────────────
+
+
+def _bare_backend(approve_action):
+    from browser_core.control_server import QtBrowserBackend
+
+    be = object.__new__(QtBrowserBackend)
+    be._approve_action = approve_action
+    be._last_snapshot = dict(SNAP)
+    be._performed = []
+    be._perform_act = lambda a: be._performed.append(a) or "performed"
+    return be
+
+
+def test_control_backend_denies_consequential_without_approver():
+    be = _bare_backend(None)  # fail closed: no approver wired == deny
+    out = be.act({"action": "click", "index": 2})
+    assert out.startswith("approval denied") and "Delete account" in out
+    assert be._performed == []
+
+
+def test_control_backend_denies_on_no_and_runs_on_yes():
+    be = _bare_backend(lambda r: False)
+    assert be.act({"action": "press", "text": "Enter"}).startswith("approval denied")
+    assert be._performed == []
+    be._approve_action = lambda r: True
+    assert be.act({"action": "press", "text": "Enter"}) == "performed"
+    assert len(be._performed) == 1
+
+
+def test_control_backend_benign_actions_skip_gate():
+    be = _bare_backend(None)
+    assert be.act({"action": "click", "index": 0}) == "performed"
+    assert be.act({"action": "navigate", "url": "https://shop.example/other"}) == "performed"
+
+
 # ── hostile local page over HTTP ───────────────────────────────────────
 
 

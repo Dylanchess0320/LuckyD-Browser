@@ -426,6 +426,24 @@ class BrowserApp:
 
     # ── Browser Control API ───────────────────────────────────────────
 
+    def _control_approval(self, request: dict) -> bool:
+        """Approval callback for consequential Control-API agent actions.
+
+        Resolves the active window's sidebar at call time (the backend is
+        app-scoped, windows come and go). No window/sidebar = deny.
+        """
+        win = None
+        with contextlib.suppress(Exception):
+            active = self.qapp.activeWindow()
+            if active is not None and active in self.windows:
+                win = active
+        if win is None and self.windows:
+            win = self.windows[-1]
+        sidebar = getattr(win, "ai_sidebar", None) if win is not None else None
+        if sidebar is None:
+            return False
+        return bool(sidebar.ask_agent_approval(request))
+
     def start_control_server(self) -> bool:
         """Start the localhost Browser Control API (idempotent)."""
         if self.control_server is not None and self.control_server.running:
@@ -445,7 +463,7 @@ class BrowserApp:
                 or int(self.settings.get("browser_api_port", 9777))
             )
             token = str(self.settings.get("browser_api_token", "") or "")
-            self.control_backend = QtBrowserBackend(self)
+            self.control_backend = QtBrowserBackend(self, approve_action=self._control_approval)
             server = BrowserControlServer(
                 self.control_backend,
                 port=port,
