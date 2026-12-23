@@ -322,8 +322,8 @@ class TestVersionUnification:
         assert "11.2.3.0" not in version_info
         # FFI numeric tuples must match the release (regression: 6.0.0 shipped
         # with stale 3.9.0.0 filevers/prodvers while the strings said 6.0.0.0).
-        assert "filevers=(11, 2, 4, 0)" in version_info
-        assert "prodvers=(11, 2, 4, 0)" in version_info
+        assert "filevers=(11, 3, 1, 0)" in version_info
+        assert "prodvers=(11, 3, 1, 0)" in version_info
 
         iss = (_BROWSER_DIR / "installer" / "LuckyDBrowser.iss").read_text(encoding="utf-8")
         assert '#define AppVersion   "11.3.1"' in iss
