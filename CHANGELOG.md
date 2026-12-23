@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- One-shot and `--json` runs now exit 1 when the run fails without raising
+  (provider unreachable, API error, empty reply, stuck tool loop, budget or
+  turn limit, oversized input). `--json` reports these as `error` events.
+- `-p` / `--print` are no longer sent to the model as part of the prompt.
+- Test IDs are stable again, so the suite can run in parallel (`pytest -n`).
+
 ## [11.3.2] - 2026-12-23
 
 Print-mode fix: LuckyD Code -p/--print now exits nonzero on agent

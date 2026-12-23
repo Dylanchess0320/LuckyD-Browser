@@ -1798,10 +1798,14 @@ class CodingAgent:
         Conversation history persists across calls so multi-turn conversations work.
         Use reset() (or /clear) to start a fresh conversation.
         """
+        # run() reports failures as reply text rather than raising, so
+        # one-shot callers read this flag to choose the process exit code.
+        self.last_run_failed = False
         # Reliability: reject oversized input with a clear error instead of
         # letting it silently corrupt the loop (same bug class as the 10.6.3
         # terminal paste fix).
         if len(user_message or "") > MAX_USER_MESSAGE_CHARS:
+            self.last_run_failed = True
             return (
                 f"[ERR] Input too large ({len(user_message):,} chars > "
                 f"{MAX_USER_MESSAGE_CHARS:,} char limit). Split it into smaller "
@@ -1854,6 +1858,7 @@ class CodingAgent:
             _goal = self.goals.goal
             _budget = budget_state(_goal)
             if _budget == "exhausted" and _goal is not None:
+                self.last_run_failed = True
                 final_text = budget_stop_text(_goal)
                 print(f"\n{final_text}")
                 self._emit_event(
@@ -1948,12 +1953,14 @@ class CodingAgent:
                 print(f"\n  [ERR] LLM call failed ({type(e).__name__}): {e}")
                 if consecutive_errors >= 3:
                     self._emit_event(AgentEventType.ERROR, {"error": str(e)})
+                    self.last_run_failed = True
                     return final_text or self._api_unreachable_message(e)
                 continue
             if assistant_msg is None:
                 consecutive_errors += 1
                 if consecutive_errors >= 3:
                     self._emit_event(AgentEventType.ERROR, {"error": "API failed after 3 retries"})
+                    self.last_run_failed = True
                     return final_text or self._api_unreachable_message()
                 continue
 
@@ -2025,6 +2032,7 @@ class CodingAgent:
                             ),
                         }
                     )
+                self.last_run_failed = True
                 final_text = budget_stop_text(_goal)
                 print(f"\n{final_text}")
                 self._emit_event(
@@ -2061,7 +2069,10 @@ class CodingAgent:
                 self._no_tool_call_turns = 0
                 self._consecutive_failed_tool_turns = 0
                 final_text = await self._verify_final_answer(user_message, content)
+                if (final_text or "").startswith("[API Error:"):
+                    self.last_run_failed = True
                 if not (final_text or "").strip():
+                    self.last_run_failed = True
                     final_text = (
                         f"[ERR] The {self.provider_name} model ({self.model}) "
                         "returned an empty reply. Try again, or use /model to "
@@ -2116,6 +2127,7 @@ class CodingAgent:
             if turn_all_failed:
                 self._consecutive_failed_tool_turns += 1
                 if self._consecutive_failed_tool_turns >= self._max_consecutive_failed_tool_turns:
+                    self.last_run_failed = True
                     last_err = (tool_results[0].get("content") or "")[:300]
                     final_text = (
                         f"[ERR] Stopped after {self._consecutive_failed_tool_turns} "
@@ -2147,6 +2159,8 @@ class CodingAgent:
                 summary = await self.llm_client.chat_stream(self.messages)
                 if summary:
                     final_text = str(summary.get("content") or "").strip()
+                if not final_text or final_text.startswith("[API Error:"):
+                    self.last_run_failed = True
                 if not final_text:
                     final_text = (
                         f"[ERR] The {self.provider_name} model ({self.model}) reached "

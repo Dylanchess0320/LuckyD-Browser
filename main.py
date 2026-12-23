@@ -1981,6 +1981,8 @@ async def run_one_shot(agent: CodingAgent, message: str) -> int:
     if result and not ui.streamed_chars:
         ui.finish_response(result)
     ui.play_done_sound()
+    if getattr(agent, "last_run_failed", False) is True:
+        exit_code = 1
     return exit_code
 
 
@@ -1993,7 +1995,7 @@ def _emit_agent_event(payload: dict) -> None:
 async def run_one_shot_json(agent: CodingAgent, message: str) -> int:
     """Single query mode -- clean JSON-line output for editor extensions.
 
-    Returns the process exit code (1 when the agent run raised).
+    Returns the process exit code (1 when the agent run failed).
     """
     _ensure_all_heavy()
     await _connect_mcp(agent, verbose=False)
@@ -2009,10 +2011,12 @@ async def run_one_shot_json(agent: CodingAgent, message: str) -> int:
         return 1
     finally:
         sys.stdout.flush()
+    failed = getattr(agent, "last_run_failed", False) is True
     if result:
-        _emit_agent_event({"type": "result", "text": result[:100000]})
+        kind = "error" if failed else "result"
+        _emit_agent_event({"type": kind, "text": result[:100000]})
     _emit_agent_event({"type": "done"})
-    return 0
+    return 1 if failed else 0
 
 
 def _post_handoff_receipt(agent: CodingAgent) -> None:
@@ -3031,6 +3035,7 @@ Usage:
   lucky-code custom-provider list      List user-defined providers
   lucky-code --acp               ACP stdio server (for editor extensions)
   lucky-code "your query"          One-shot mode
+  lucky-code -p "your query"       Same (--print); exits 1 if the run fails
   lucky-code -c                    Continue last session
   lucky-code --resume <id>         Resume specific session
 
@@ -3159,6 +3164,10 @@ def _parse_agent_args(args: list[str], cfg: dict) -> tuple[dict, str, float, str
             sys.exit(0)
         elif args[i] == "--json":
             json_mode = True
+            i += 1
+        elif args[i] in ("-p", "--print"):
+            # One-shot is implied by a prompt; consume the flag so it is not
+            # sent to the model as part of that prompt.
             i += 1
         else:
             one_shot = " ".join(args[i:])

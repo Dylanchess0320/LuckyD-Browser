@@ -1191,6 +1191,8 @@ def test_cline_state_path_override_and_home_default(
         ("{}", False),  # missing exhausted_at
         ("not json", False),
     ],
+    # Fixed IDs: the payloads embed time.time(), which differs per xdist worker.
+    ids=["fresh", "expired", "not-a-dict", "no-timestamp", "not-json"],
 )
 def test_cline_credit_exhausted_fallback_variants(credit_fallback, content, expected) -> None:
     credit_fallback.parent.mkdir(parents=True, exist_ok=True)
