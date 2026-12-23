@@ -504,9 +504,50 @@ class JsDriver:
 
 _DESTRUCTIVE_RE = re.compile(
     r"(delete|remove|buy|purchase|checkout|\bpay\b|send|submit|log\s?in|sign\s?in"
-    r"|log\s?out|confirm|destroy|erase|wipe|transfer|unsubscribe)",
+    r"|log\s?out|confirm|destroy|erase|wipe|transfer|unsubscribe"
+    # Common non-English equivalents (de/es/fr/it/pt/nl/ru/zh/ja/ar/he):
+    r"|löschen|entfernen|kaufen|bezahlen|senden|abschicken|anmelden|abmelden|bestätigen"
+    r"|supprimer|acheter|payer|envoyer|confirmer|se connecter"
+    r"|eliminar|borrar|comprar|pagar|enviar|confirmar|excluir"
+    r"|删除|购买|支付|发送|登录|确认|注销"
+    r"|削除|購入|支払|送信|ログイン|確認"
+    r"|удалить|купить|оплатить|отправить|войти|подтвердить"
+    r"|حذف|شراء|دفع|إرسال|تسجيل الدخول|تأكيد"
+    r"|מחק|קנה|שילם|שלח|התחברות|אישור)",
     re.IGNORECASE,
 )
+# Fields whose typed content is sensitive even when not type=password
+# (card numbers send data while typing in instant-check forms, OTPs,
+# tokens). Typing there asks, and the text is masked in the request.
+_SENSITIVE_FIELD_RE = re.compile(
+    r"(password|passwd|card|cvv|iban|ssn|social|otp|one[-\s]?time|verification|secret|token|bank|pin\b)",
+    re.IGNORECASE,
+)
+# Query keys that move credentials/data in a URL (exfiltration markers).
+_SENSITIVE_QUERY_KEYS = frozenset(
+    {"token", "secret", "password", "passwd", "pass", "auth", "key", "api_key", "apikey",
+     "session", "sessionid", "code", "signature", "sig", "credential", "credentials"}
+)
+# Query keys whose VALUE is a redirect target (open-redirector links).
+_REDIRECT_QUERY_KEYS = frozenset({"redirect", "next", "return", "returnurl", "continue", "url", "target", "dest", "destination", "goto"})
+
+
+def _query_flags(url: str) -> tuple[bool, bool]:
+    """(has_sensitive_key, has_absolute_redirect_value) for a URL's query."""
+    try:
+        from urllib.parse import parse_qs
+
+        qs = urlsplit(str(url or "")).query
+        items = parse_qs(qs, keep_blank_values=True)
+    except Exception:
+        return (False, False)
+    sensitive = any(k.lower() in _SENSITIVE_QUERY_KEYS for k in items)
+    redirect = any(
+        k.lower() in _REDIRECT_QUERY_KEYS
+        and any(str(v).lower().startswith(("http://", "https://", "//")) for v in vals)
+        for k, vals in items.items()
+    )
+    return (sensitive, redirect)
 
 
 def _origin_of(url: str) -> tuple[str, str, int] | None:
@@ -555,23 +596,44 @@ def approval_request_for(action: dict, snap: dict) -> dict | None:
         url = base["url"]
         if _origin_of(url) is None or _origin_of(url) != _origin_of(site):
             return {**base, "detail": f"Navigate away from {site or '(unknown site)'} to {url}"}
+        sensitive_q, redirect_q = _query_flags(url)
+        if sensitive_q or redirect_q:
+            why = "credential/data query parameters" if sensitive_q else "a redirect target in the URL"
+            return {**base, "detail": f"Navigate on {site} to {url} (URL carries {why})"}
         return None
     if kind == "click":
         label = _element_line(str(snap.get("elements") or ""), action.get("index"))
         base["label"] = label
-        if "[submit]" in label or _DESTRUCTIVE_RE.search(label):
+        # Snapshot format: "<tag>[kind] <label> → <href>" for links.
+        text_part, _, href = label.partition(" → ")
+        if "[submit]" in label or _DESTRUCTIVE_RE.search(text_part):
             return {**base, "detail": f"Click {label!r} on {site}"}
+        if href:
+            # State-changing GET links and misleading labels: the href is
+            # ground truth even when the visible label says "Continue".
+            if _DESTRUCTIVE_RE.search(href):
+                return {**base, "detail": f"Click link {label!r} on {site} (target: {href})"}
+            sensitive_q, redirect_q = _query_flags(href)
+            if sensitive_q or redirect_q:
+                why = "credential/data query parameters" if sensitive_q else "a redirect target"
+                return {**base, "detail": f"Click link {label!r} on {site} (target URL carries {why}: {href})"}
+        # Icon-only / symbol-only / empty label: we cannot tell what this
+        # button does — ask rather than guess. (Strip the "<tag>[kind]"
+        # snapshot prefix first: its letters are not the visible label.)
+        visible = re.sub(r"^<\w+>(?:\[[^\]]*\])?\s*", "", text_part)
+        if not any(ch.isalnum() for ch in visible):
+            return {**base, "detail": f"Click unlabelled element {label!r} on {site} (cannot tell what it does)"}
         return None
     if kind == "type":
         label = _element_line(str(snap.get("elements") or ""), action.get("index"))
         base["label"] = label
-        if "[password]" in label:
+        if "[password]" in label or _SENSITIVE_FIELD_RE.search(label):
             # Never echo the typed secret into the prompt/dialog/history.
             return {
                 **base,
                 "action": {**action, "text": "******** (hidden)"},
                 "text": "******** (hidden)",
-                "detail": f"Type a password into {label!r} on {site} (logging in)",
+                "detail": f"Type into sensitive field {label!r} on {site} (logging in / sending credentials or payment data)",
             }
         return None
     if kind == "press":

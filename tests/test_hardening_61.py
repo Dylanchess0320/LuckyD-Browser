@@ -104,9 +104,9 @@ class TestLegacyAutoApproveClosed:
     def test_every_policy_skip_is_audited(self, isolated_trust):
         trust.get_policy().set_mode("auto")
         hook = self._hook()
-        decision, _ = hook.evaluate_policy("Glob", {"_id": "1", "pattern": "*"}, _ctx())
+        decision, _ = hook.evaluate_policy("Bash", {"_id": "1", "command": "x"}, _ctx())
         assert decision == "approved"
-        recs = trust.get_audit_log().recent(tool="Glob", decision="auto")
+        recs = trust.get_audit_log().recent(tool="Bash", decision="auto")
         assert recs and recs[0]["summary"]
         # Per-scope allow-list skips are audited too (previously silent).
         trust.get_policy().set_mode("ask")

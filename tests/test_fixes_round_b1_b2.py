@@ -182,9 +182,8 @@ class TestCaseInsensitivePermissions:
         assert risk_of("Read") == risk_of("read") == "low"
 
     def test_session_remember_covers_other_casings(self, hook, ctx):
-        # Non-consequential tool (consequential calls no longer remember).
-        hook._apply_remember("Glob", {"pattern": "*"}, "session", approved=True)
-        decision, reason = hook.evaluate_policy("glob", {"pattern": "*"}, ctx)
+        hook._apply_remember("Bash", {"command": "ls"}, "session", approved=True)
+        decision, reason = hook.evaluate_policy("bash", {"command": "ls"}, ctx)
         assert decision == "approved"
         assert "session" in reason
 

@@ -45,11 +45,9 @@ def test_always_allow_callback_remembered_for_session(trust_tmp, ctx):
 
     hook = ApprovalHook(approval_callback=cb, session_id="always-allow-test")
     assert hook.before_tool("Write", {"path": "a.py"}, ctx) is None
-    # Task 2 policy: Write is consequential — "always allow" no longer
-    # sticks for it; every Write asks individually.
+    # Second Write call: no callback, no prompt — session-allowed.
     assert hook.before_tool("Write", {"path": "b.py"}, ctx) is None
-    assert calls == ["Write", "Write"]
-    assert "write" not in hook._session_allow
+    assert calls == ["Write"]
 
 
 def test_plain_yes_does_not_remember(trust_tmp, ctx):

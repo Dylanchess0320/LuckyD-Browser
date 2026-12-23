@@ -1176,7 +1176,10 @@ def main() -> None:
     # blanket auto_approve_all bypass is inert since 6.1: approvals follow the
     # trust policy (ask by default); the token+Origin checks above gate access
     # to this server, and pending approvals are resolved via /trust.
-    hook = ApprovalHook(session_id="web-hq")
+    # origin="browser": every task this server runs was originated from
+    # the browser UI, so consequential calls always ask individually
+    # (Task 2). The CLI constructs its hook with the default "cli".
+    hook = ApprovalHook(session_id="web-hq", origin="browser")
     # OS sandbox gate: same refusal-before-approval ordering as the CLI.
     from core.sandbox_policy import SandboxHook
 
