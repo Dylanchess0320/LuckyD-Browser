@@ -585,11 +585,32 @@ def _element_line(elements: str, index) -> str:
     return ""
 
 
-def approval_request_for(action: dict, snap: dict) -> dict | None:
+def _normalized(text: str) -> str:
+    return " ".join(str(text or "").split()).casefold()
+
+
+def text_from_user_request(text: str, task: str) -> bool:
+    """True when `text` is (a substring of) the user's own request.
+
+    A conservative provenance check for typed text: the agent may type
+    without approval only what the user asked for. Text the agent read
+    from the page (or from any other data) cannot pass unless it
+    coincidentally appears in the task verbatim. The input TYPE is never
+    trusted (a hostile page controls it: type=search beaconed every
+    keystroke in the 2026-12-23 experiment), and an empty task approves
+    nothing.
+    """
+    t, want = _normalized(task), _normalized(text)
+    return bool(want) and want in t
+
+
+def approval_request_for(action: dict, snap: dict, task: str = "") -> dict | None:
     """Approval request for a consequential action, else None (free to run).
 
-    Pure function of the proposed action + snapshot — unit-testable and
-    shared with the Control API backend so both agent paths gate alike.
+    Pure function of the proposed action + snapshot + the user's task
+    text (provenance for typing) — unit-testable and shared with the
+    Control API backend so both agent paths gate alike. With no task
+    text nothing is approved for typing.
     """
     kind = str(action.get("action") or "")
     site = str(snap.get("url") or "")
@@ -652,13 +673,15 @@ def approval_request_for(action: dict, snap: dict) -> dict | None:
         label = _element_line(str(snap.get("elements") or ""), action.get("index"))
         base["label"] = label
         sensitive = "[password]" in label or bool(_SENSITIVE_FIELD_RE.search(label))
+        text = str(action.get("text") or "")
         # Typing is observable by the page the moment it lands (proven:
         # a hostile page beaconed every keystroke cross-origin from an
-        # ordinary text field). Only a genuine search field
-        # (type=search) is free — its whole purpose is sending the query
-        # to this site. Everything else asks; we cannot tell from the
-        # snapshot whether the page exfiltrates keystrokes.
-        if "[search]" in label and not sensitive:
+        # ordinary text field AND from a type=search field). The field
+        # type is page-controlled, so it grants nothing: typing is free
+        # only when the text is the user's own (a substring of the task
+        # they typed), never text the agent read from page content or
+        # other data. Everything else asks.
+        if not sensitive and text and text_from_user_request(text, task):
             return None
         if sensitive:
             # Never echo the typed secret into the prompt/dialog/history.
@@ -919,7 +942,7 @@ class AgentSession:
                     answer = str(sub.get("text", "")).strip() or "Done."
                     say(f"✅ {answer}")
                     return await self._finish(task, provider, visited, history, answer, say)
-                req = approval_request_for(sub, snap)
+                req = approval_request_for(sub, snap, task=task)
                 if req is not None:
                     approved = False
                     if self._approve_action is not None:
