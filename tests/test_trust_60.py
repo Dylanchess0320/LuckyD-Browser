@@ -181,7 +181,7 @@ class TestPolicy:
 class TestApprovalHook:
     def _hook(self, **kw) -> ApprovalHook:
         kw.setdefault("timeout_ms", 2000)
-        return ApprovalHook(session_id="test", **kw)
+        return ApprovalHook(origin="cli", session_id="test", **kw)
 
     def test_allow_scope_skips_approval(self, isolated_trust):
         trust.get_policy().set_scope_policy("read", "allow")
@@ -293,7 +293,7 @@ class TestApprovalHook:
     def test_approval_callback_still_works(self, isolated_trust):
         from core.types import ToolApprovalResult
 
-        hook = ApprovalHook(
+        hook = ApprovalHook(origin="cli", 
             session_id="test",
             approval_callback=lambda req: ToolApprovalResult(approved=True),
         )

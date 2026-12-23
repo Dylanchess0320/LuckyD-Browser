@@ -356,8 +356,13 @@ class HQHandler(BaseHTTPRequestHandler):
         if hook is None:
             self._send_json({"error": "approval hook not wired"}, code=503)
             return False
+        # origin="cli": the caller here is the authenticated user clicking
+        # in their own HQ dashboard — a direct user action, equivalent to
+        # typing in the CLI. (Model-emitted ScheduleCreate during a
+        # browser-originated agent task still goes through before_tool
+        # with the hook's browser origin and asks individually.)
         decision, reason = hook.evaluate_policy(
-            tool_name, tool_args, HookContext(turn=0, messages=[], config={})
+            tool_name, tool_args, HookContext(turn=0, messages=[], config={}), origin="cli"
         )
         if decision == "approved":
             return True

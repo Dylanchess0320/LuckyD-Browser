@@ -316,9 +316,8 @@ _CONSEQUENTIAL_ALWAYS = frozenset(
 # nth-child chains) is "can't tell" -> ask (browser-origin clicks).
 _BENIGN_SELECTOR_TOKENS = frozenset(
     {
-        "next", "prev", "previous", "back", "more", "show", "open", "view",
-        "link", "tab", "item", "card", "page", "article", "read", "details",
-        "expand", "collapse", "menu", "home", "close", "dismiss",
+        "next", "prev", "previous", "more", "show", "expand", "collapse",
+        "play", "pause",
     }
 )
 _SENSITIVE_SELECTOR_TOKENS = frozenset(
@@ -390,19 +389,21 @@ class ApprovalHook(AgentPlugin):
         approval_dir: str | None = None,
         session_id: str = "default",
         timeout_ms: int = 300000,
-        origin: str = "cli",
+        origin: str = "browser",
     ):
         self.approval_callback = approval_callback
         self.approval_dir = approval_dir
         self.session_id = session_id
         self.timeout_ms = timeout_ms
-        # Task origin: "cli" (typed directly into the CLI — historical
-        # behavior: auto/session/scope approvals apply) or "browser"
-        # (browser-originated via web_server — consequential calls always
-        # ask individually). Set ONLY here, by the entry point that
-        # constructs the hook; never derived from task text, page
-        # content, tool args or the policy file, and subagents share this
-        # hook instance via the registry so they cannot shed the origin.
+        # Task origin: "browser" (DEFAULT — every entry point that does
+        # not explicitly say otherwise: consequential calls always ask
+        # individually) or "cli" (typed directly into the interactive
+        # CLI, which opts in explicitly — historical behavior where
+        # auto/session/scope approvals apply). Set ONLY here, by the
+        # entry point that constructs the hook; never derived from task
+        # text, page content, tool args or the policy file, and
+        # subagents share this hook instance via the registry so they
+        # cannot shed the origin.
         if origin not in ("cli", "browser"):
             raise ValueError(f"ApprovalHook origin must be 'cli' or 'browser', got {origin!r}")
         self.origin = origin
@@ -525,7 +526,9 @@ class ApprovalHook(AgentPlugin):
         """Case-insensitive so "bash" and "Bash" get the same level."""
         return lookup_permission(tool_name) or ToolPermissionLevel.NORMAL
 
-    def evaluate_policy(self, tool_name: str, tool_args: dict, ctx: HookContext) -> tuple[str, str]:
+    def evaluate_policy(
+        self, tool_name: str, tool_args: dict, ctx: HookContext, origin: str | None = None
+    ) -> tuple[str, str]:
         """Evaluate the trust policy for a tool call without asking anyone.
 
         Returns ``(decision, reason)`` where decision is one of:
@@ -559,7 +562,7 @@ class ApprovalHook(AgentPlugin):
         # Consequential calls always ask individually (Task 2 policy):
         # mode/scope/site/session auto-approvals below must not skip them.
         # Explicit denies still win over the ask.
-        if is_consequential_tool_call(tool_name, clean_args, origin=self.origin):
+        if is_consequential_tool_call(tool_name, clean_args, origin=origin or self.origin):
             if self.policy.scope_policy(scope) == "deny":
                 reason = f"Tool execution denied: scope '{scope}' is denied in trust policy."
                 self._audit_decision(tool_name, clean_args, "denied", reason)

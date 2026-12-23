@@ -38,7 +38,7 @@ def ctx():
 
 @pytest.fixture()
 def hook(trust_tmp):
-    return ApprovalHook(session_id="night3")
+    return ApprovalHook(origin="cli", session_id="night3")
 
 
 # ── decision matrix ────────────────────────────────────────────────────
@@ -170,7 +170,7 @@ def test_auto_approve_all_flag_is_inert(hook):
 
 
 def test_callback_approve_runs_tool(trust_tmp):
-    hook = ApprovalHook(
+    hook = ApprovalHook(origin="cli", 
         approval_callback=lambda req: ToolApprovalResult(approved=True), session_id="s"
     )
     ctx = HookContext(turn=0, messages=[], config=None)
@@ -183,7 +183,7 @@ def test_callback_deny_blocks_tool(trust_tmp):
         assert req.tool_args == {"command": "ls"}
         return ToolApprovalResult(approved=False, reason="nope")
 
-    hook = ApprovalHook(approval_callback=cb, session_id="s")
+    hook = ApprovalHook(origin="cli", approval_callback=cb, session_id="s")
     ctx = HookContext(turn=0, messages=[], config=None)
     res = hook.before_tool("Bash", {"command": "ls", "_id": "c1"}, ctx)
     assert res["tool_call_id"] == "c1"
@@ -191,7 +191,7 @@ def test_callback_deny_blocks_tool(trust_tmp):
 
 
 def test_callback_none_result_blocks_tool(trust_tmp):
-    hook = ApprovalHook(approval_callback=lambda req: None, session_id="s")
+    hook = ApprovalHook(origin="cli", approval_callback=lambda req: None, session_id="s")
     ctx = HookContext(turn=0, messages=[], config=None)
     res = hook.before_tool("Bash", {"command": "ls", "_id": "c1"}, ctx)
     assert "denied" in res["content"].lower()
@@ -201,13 +201,13 @@ def test_callback_not_called_for_always_allow(trust_tmp):
     def cb(req):  # pragma: no cover
         raise AssertionError("should not ask")
 
-    hook = ApprovalHook(approval_callback=cb, session_id="s")
+    hook = ApprovalHook(origin="cli", approval_callback=cb, session_id="s")
     ctx = HookContext(turn=0, messages=[], config=None)
     assert hook.before_tool("Read", {"path": "a.py", "_id": "c1"}, ctx) is None
 
 
 def test_queued_approval_timeout(trust_tmp):
-    hook = ApprovalHook(session_id="q", timeout_ms=80)
+    hook = ApprovalHook(origin="cli", session_id="q", timeout_ms=80)
     ctx = HookContext(turn=0, messages=[], config=None)
     res = hook.before_tool("Bash", {"command": "ls", "_id": "qt"}, ctx)
     assert res["tool_call_id"] == "qt"
@@ -217,7 +217,7 @@ def test_queued_approval_timeout(trust_tmp):
 
 
 def test_queued_approval_resolved_from_ui(trust_tmp):
-    hook = ApprovalHook(session_id="q", timeout_ms=5000)
+    hook = ApprovalHook(origin="cli", session_id="q", timeout_ms=5000)
     ctx = HookContext(turn=0, messages=[], config=None)
     outcome = {}
 
@@ -243,7 +243,7 @@ def test_queued_approval_resolved_from_ui(trust_tmp):
 
 
 def test_queued_approval_denied_from_ui(trust_tmp):
-    hook = ApprovalHook(session_id="q", timeout_ms=5000)
+    hook = ApprovalHook(origin="cli", session_id="q", timeout_ms=5000)
     ctx = HookContext(turn=0, messages=[], config=None)
     outcome = {}
 
@@ -262,12 +262,12 @@ def test_queued_approval_denied_from_ui(trust_tmp):
 
 
 def test_resolve_unknown_call_id(trust_tmp):
-    hook = ApprovalHook(session_id="q", timeout_ms=50)
+    hook = ApprovalHook(origin="cli", session_id="q", timeout_ms=50)
     assert hook.resolve_approval("missing", True) is False
 
 
 def test_resolve_bad_remember_falls_back_to_once(trust_tmp):
-    hook = ApprovalHook(session_id="q", timeout_ms=5000)
+    hook = ApprovalHook(origin="cli", session_id="q", timeout_ms=5000)
     ctx = HookContext(turn=0, messages=[], config=None)
     outcome = {}
 
@@ -293,7 +293,7 @@ def test_policy_decisions_are_audited(trust_tmp):
     """Terminal decisions are audit-logged; the intermediate needs_approval
     evaluation defers its audit line to the request path (the eventual
     approve/deny/timeout decision is what gets recorded)."""
-    hook = ApprovalHook(
+    hook = ApprovalHook(origin="cli", 
         approval_callback=lambda req: ToolApprovalResult(approved=True), session_id="s"
     )
     ctx = HookContext(turn=0, messages=[], config=None)

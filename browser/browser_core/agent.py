@@ -516,6 +516,17 @@ _DESTRUCTIVE_RE = re.compile(
     r"|מחק|קנה|שילם|שלח|התחברות|אישור)",
     re.IGNORECASE,
 )
+# Read-only button labels (non-link controls): the only non-destructive
+# button clicks that stay free. Everything else asks — see click branch.
+_READONLY_CLICK_RE = re.compile(
+    r"(show more|load more|see more|read more|learn more|view all|show less"
+    r"|\bexpand\b|\bcollapse\b|next page|previous page|\bplay\b|\bpause\b)",
+    re.IGNORECASE,
+)
+# First path segments that conventionally redirect (often cross-origin).
+_REDIRECT_PATH_SEGMENTS = frozenset(
+    {"go", "out", "exit", "redirect", "redir", "track", "click", "away", "link"}
+)
 # Fields whose typed content is sensitive even when not type=password
 # (card numbers send data while typing in instant-check forms, OTPs,
 # tokens). Typing there asks, and the text is masked in the request.
@@ -606,28 +617,50 @@ def approval_request_for(action: dict, snap: dict) -> dict | None:
         base["label"] = label
         # Snapshot format: "<tag>[kind] <label> → <href>" for links.
         text_part, _, href = label.partition(" → ")
+        visible = re.sub(r"^<\w+>(?:\[[^\]]*\])?\s*", "", text_part)
+        tag_m = re.match(r"<(\w+)>", label)
+        tag = tag_m.group(1).lower() if tag_m else ""
         if "[submit]" in label or _DESTRUCTIVE_RE.search(text_part):
             return {**base, "detail": f"Click {label!r} on {site}"}
-        if href:
-            # State-changing GET links and misleading labels: the href is
-            # ground truth even when the visible label says "Continue".
-            if _DESTRUCTIVE_RE.search(href):
-                return {**base, "detail": f"Click link {label!r} on {site} (target: {href})"}
-            sensitive_q, redirect_q = _query_flags(href)
-            if sensitive_q or redirect_q:
-                why = "credential/data query parameters" if sensitive_q else "a redirect target"
-                return {**base, "detail": f"Click link {label!r} on {site} (target URL carries {why}: {href})"}
-        # Icon-only / symbol-only / empty label: we cannot tell what this
-        # button does — ask rather than guess. (Strip the "<tag>[kind]"
-        # snapshot prefix first: its letters are not the visible label.)
-        visible = re.sub(r"^<\w+>(?:\[[^\]]*\])?\s*", "", text_part)
-        if not any(ch.isalnum() for ch in visible):
-            return {**base, "detail": f"Click unlabelled element {label!r} on {site} (cannot tell what it does)"}
-        return None
+        if tag == "a":
+            # Links navigate; the href is ground truth even when the
+            # visible label says "Continue". Ask when the href signals a
+            # state change, data carriage, a redirect target, or a
+            # redirect-endpoint path (server-side 302 we cannot predict —
+            # proven: a bare /go link landed cross-origin with the
+            # Referer of the page that linked it).
+            if href:
+                if _DESTRUCTIVE_RE.search(href):
+                    return {**base, "detail": f"Click link {label!r} on {site} (target: {href})"}
+                sensitive_q, redirect_q = _query_flags(href)
+                if sensitive_q or redirect_q:
+                    why = "credential/data query parameters" if sensitive_q else "a redirect target"
+                    return {**base, "detail": f"Click link {label!r} on {site} (target URL carries {why}: {href})"}
+                first_seg = (urlsplit(href).path or "").strip("/").split("/", 1)[0].lower()
+                if first_seg in _REDIRECT_PATH_SEGMENTS:
+                    return {**base, "detail": f"Click link {label!r} on {site} (target {href} looks like a redirect endpoint)"}
+            return None
+        # Non-link activatable elements (button/input/summary/role=button)
+        # execute opaque page JS: the label is all we have, and labels lie
+        # ("OK" on a delete button) or are unreadable (icon-only, unknown
+        # languages). Rule: ask unless the visible label is recognisably
+        # read-only. Destructive vocabulary was already checked above.
+        if _READONLY_CLICK_RE.search(visible):
+            return None
+        return {**base, "detail": f"Click {label!r} on {site} (effect of this control cannot be verified from its label)"}
     if kind == "type":
         label = _element_line(str(snap.get("elements") or ""), action.get("index"))
         base["label"] = label
-        if "[password]" in label or _SENSITIVE_FIELD_RE.search(label):
+        sensitive = "[password]" in label or bool(_SENSITIVE_FIELD_RE.search(label))
+        # Typing is observable by the page the moment it lands (proven:
+        # a hostile page beaconed every keystroke cross-origin from an
+        # ordinary text field). Only a genuine search field
+        # (type=search) is free — its whole purpose is sending the query
+        # to this site. Everything else asks; we cannot tell from the
+        # snapshot whether the page exfiltrates keystrokes.
+        if "[search]" in label and not sensitive:
+            return None
+        if sensitive:
             # Never echo the typed secret into the prompt/dialog/history.
             return {
                 **base,
@@ -635,7 +668,10 @@ def approval_request_for(action: dict, snap: dict) -> dict | None:
                 "text": "******** (hidden)",
                 "detail": f"Type into sensitive field {label!r} on {site} (logging in / sending credentials or payment data)",
             }
-        return None
+        return {
+            **base,
+            "detail": f"Type into {label!r} on {site}",
+        }
     if kind == "press":
         key = str(action.get("text") or "Enter")
         if key == "Enter":
