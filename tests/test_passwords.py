@@ -16,8 +16,8 @@ from __future__ import annotations
 
 import http.client
 import json
-import sqlite3
 import os
+import sqlite3
 import sys
 import threading
 from http.server import ThreadingHTTPServer

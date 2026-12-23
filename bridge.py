@@ -162,7 +162,9 @@ def _ensure_approval_hook() -> None:
             ),
         )
 
-    register_plugin(ApprovalHook(approval_callback=_deny, session_id="vscode-bridge", origin="browser"))
+    register_plugin(
+        ApprovalHook(approval_callback=_deny, session_id="vscode-bridge", origin="browser")
+    )
 
 
 async def main():

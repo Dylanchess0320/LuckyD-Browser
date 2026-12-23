@@ -88,12 +88,13 @@ if os.environ.get("LUCKYD_TEST_REAL_QT") != "1":
     sys.modules["PySide6.QtCore"].QObject = _QtObjectStub
     sys.modules["PySide6.QtCore"].Signal = lambda *types: _FakeSignal(*types)
 
+
 # Real-Qt mode: see test_cov_control_server._fake_event_loop — a real
 # QEventLoop.exec() without a QApplication never returns, and the scripted
 # pages answer synchronously, so an instant fake loop preserves the
 # timing contract the stub suites relied on.
 class _FakeEventLoop:
-    def exec(self):  # noqa: N802 - Qt API name
+    def exec(self):
         return 0
 
     def quit(self):

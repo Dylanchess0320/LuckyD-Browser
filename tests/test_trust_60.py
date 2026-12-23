@@ -293,7 +293,8 @@ class TestApprovalHook:
     def test_approval_callback_still_works(self, isolated_trust):
         from core.types import ToolApprovalResult
 
-        hook = ApprovalHook(origin="cli", 
+        hook = ApprovalHook(
+            origin="cli",
             session_id="test",
             approval_callback=lambda req: ToolApprovalResult(approved=True),
         )

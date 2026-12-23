@@ -123,15 +123,13 @@ def _dock(tmp_path, **kwargs):
             def setItemWidget(self, item, widget=None):  # noqa: N802 - Qt name
                 self.set_calls.append((item, widget))
 
-            def count(self):  # noqa: N802 - Qt name
+            def count(self):
                 if self._count_override is not None:
                     return self._count_override
                 return super().count()
 
         try:
-            dock._test_history_texts = [
-                dock.list.item(i).text() for i in range(dock.list.count())
-            ]
+            dock._test_history_texts = [dock.list.item(i).text() for i in range(dock.list.count())]
         except Exception:
             dock._test_history_texts = []
         dock.list = _RecordingList()

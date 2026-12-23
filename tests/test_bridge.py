@@ -16,7 +16,10 @@ def _restore_hooks():
     from core.hooks import get_hooks
 
     h = get_hooks()
-    saved = {name: list(getattr(h, name)) for name in ("before_tool", "after_tool", "before_model", "after_model", "on_event")}
+    saved = {
+        name: list(getattr(h, name))
+        for name in ("before_tool", "after_tool", "before_model", "after_model", "on_event")
+    }
     yield
     for name, items in saved.items():
         getattr(h, name)[:] = items
@@ -158,7 +161,8 @@ def test_main_registers_browser_origin_approval_hook_once():
         # Idempotent: a second call adds nothing.
         bridge._ensure_approval_hook()
         approval = [
-            h for h in get_hooks().before_tool
+            h
+            for h in get_hooks().before_tool
             if getattr(getattr(h, "__self__", h), "name", "") == "approval"
         ]
         assert len(approval) == 1

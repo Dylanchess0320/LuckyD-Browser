@@ -6,6 +6,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "browser"))
 
 from browser_core.agent import approval_request_for
+
 from core.approval_hook import is_consequential_tool_call
 
 SNAP = {"url": "https://shop.example/", "elements": "[1] <input>[text] Search"}

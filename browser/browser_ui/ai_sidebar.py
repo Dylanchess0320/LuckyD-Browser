@@ -1464,7 +1464,11 @@ class AiSidebar(QDockWidget):
         args = pending.get("args")
         if isinstance(args, dict) and args:
             masked = {
-                k: ("********" if any(s in k.lower() for s in ("pass", "token", "secret", "key")) else v)
+                k: (
+                    "********"
+                    if any(s in k.lower() for s in ("pass", "token", "secret", "key"))
+                    else v
+                )
                 for k, v in args.items()
             }
             text += f"\nArguments: {json.dumps(masked, default=str)[:600]}"

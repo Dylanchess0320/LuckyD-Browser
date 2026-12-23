@@ -20,6 +20,7 @@ if _project_root not in sys.path:
     sys.path.insert(0, _project_root)
 
 
+import contextlib
 import json
 import os
 import tempfile
@@ -38,6 +39,7 @@ import pytest
 # exercise the real reader set their own per-test value (monkeypatch wins
 # over this default).
 os.environ.setdefault("LUCKYD_ENV_FILE", str(Path(tempfile.gettempdir()) / "luckyd-tests-user.env"))
+
 
 # ── PySide6 stub-pollution guard ──────────────────────────────────────
 # Many browser suites install MagicMock PySide6 modules into sys.modules at
@@ -64,10 +66,8 @@ def _preload_real_pyside6() -> bool:
     except Exception:
         return False
     for _sub in ("QtWebChannel", "QtNetwork", "QtPrintSupport", "QtTest"):
-        try:
+        with contextlib.suppress(Exception):
             importlib.import_module(f"PySide6.{_sub}")
-        except Exception:
-            pass
     return True
 
 

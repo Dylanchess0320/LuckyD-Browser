@@ -131,7 +131,11 @@ if os.environ.get("LUCKYD_TEST_REAL_QT") != "1":
         sys.modules[f"PySide6.{_sub}"] = _sub_stub
     # Force a fresh import of the modules under test against the stubs above,
     # even if an earlier test module in the session imported them with real Qt.
-    for _name in ("browser_core.translate_bridge", "browser_core.pip_bridge", "browser_core.autofill"):
+    for _name in (
+        "browser_core.translate_bridge",
+        "browser_core.pip_bridge",
+        "browser_core.autofill",
+    ):
         sys.modules.pop(_name, None)
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -164,6 +168,7 @@ if os.environ.get("LUCKYD_TEST_REAL_QT") == "1":
         _desc = _SignalDescriptor(*_types)
         _desc._name = _sig
         setattr(_cls, _sig, _desc)
+
 
 def _assert_parent(obj, parent) -> None:
     # Stub mode records the parent on _stub_parent; real QObject keeps it

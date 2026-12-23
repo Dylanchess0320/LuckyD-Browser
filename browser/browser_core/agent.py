@@ -536,11 +536,40 @@ _SENSITIVE_FIELD_RE = re.compile(
 )
 # Query keys that move credentials/data in a URL (exfiltration markers).
 _SENSITIVE_QUERY_KEYS = frozenset(
-    {"token", "secret", "password", "passwd", "pass", "auth", "key", "api_key", "apikey",
-     "session", "sessionid", "code", "signature", "sig", "credential", "credentials"}
+    {
+        "token",
+        "secret",
+        "password",
+        "passwd",
+        "pass",
+        "auth",
+        "key",
+        "api_key",
+        "apikey",
+        "session",
+        "sessionid",
+        "code",
+        "signature",
+        "sig",
+        "credential",
+        "credentials",
+    }
 )
 # Query keys whose VALUE is a redirect target (open-redirector links).
-_REDIRECT_QUERY_KEYS = frozenset({"redirect", "next", "return", "returnurl", "continue", "url", "target", "dest", "destination", "goto"})
+_REDIRECT_QUERY_KEYS = frozenset(
+    {
+        "redirect",
+        "next",
+        "return",
+        "returnurl",
+        "continue",
+        "url",
+        "target",
+        "dest",
+        "destination",
+        "goto",
+    }
+)
 
 
 def _query_flags(url: str) -> tuple[bool, bool]:
@@ -605,12 +634,16 @@ def approval_request_for(action: dict, snap: dict, task: str = "") -> dict | Non
         "reason": str(action.get("reason") or ""),
     }
     if kind == "navigate":
-        url = base["url"]
+        url = str(base["url"])
         if _origin_of(url) is None or _origin_of(url) != _origin_of(site):
             return {**base, "detail": f"Navigate away from {site or '(unknown site)'} to {url}"}
         sensitive_q, redirect_q = _query_flags(url)
         if sensitive_q or redirect_q:
-            why = "credential/data query parameters" if sensitive_q else "a redirect target in the URL"
+            why = (
+                "credential/data query parameters"
+                if sensitive_q
+                else "a redirect target in the URL"
+            )
             return {**base, "detail": f"Navigate on {site} to {url} (URL carries {why})"}
         return None
     if kind == "click":
@@ -636,10 +669,16 @@ def approval_request_for(action: dict, snap: dict, task: str = "") -> dict | Non
                 sensitive_q, redirect_q = _query_flags(href)
                 if sensitive_q or redirect_q:
                     why = "credential/data query parameters" if sensitive_q else "a redirect target"
-                    return {**base, "detail": f"Click link {label!r} on {site} (target URL carries {why}: {href})"}
+                    return {
+                        **base,
+                        "detail": f"Click link {label!r} on {site} (target URL carries {why}: {href})",
+                    }
                 first_seg = (urlsplit(href).path or "").strip("/").split("/", 1)[0].lower()
                 if first_seg in _REDIRECT_PATH_SEGMENTS:
-                    return {**base, "detail": f"Click link {label!r} on {site} (target {href} looks like a redirect endpoint)"}
+                    return {
+                        **base,
+                        "detail": f"Click link {label!r} on {site} (target {href} looks like a redirect endpoint)",
+                    }
             return None
         # Non-link activatable elements (button/input/summary/role=button)
         # execute opaque page JS: the label is all we have, and labels lie
@@ -648,12 +687,14 @@ def approval_request_for(action: dict, snap: dict, task: str = "") -> dict | Non
         # read-only. Destructive vocabulary was already checked above.
         if _READONLY_CLICK_RE.search(visible):
             return None
-        return {**base, "detail": f"Click {label!r} on {site} (effect of this control cannot be verified from its label)"}
+        return {
+            **base,
+            "detail": f"Click {label!r} on {site} (effect of this control cannot be verified from its label)",
+        }
     if kind == "type":
         label = _element_line(str(snap.get("elements") or ""), action.get("index"))
         base["label"] = label
         sensitive = "[password]" in label or bool(_SENSITIVE_FIELD_RE.search(label))
-        text = str(action.get("text") or "")
         # Typing is observable by the page the moment it lands, so every
         # type action asks, whatever the field or where the text came from.
         if sensitive:
@@ -677,7 +718,7 @@ def approval_request_for(action: dict, snap: dict, task: str = "") -> dict | Non
     if kind == "select":
         label = _element_line(str(snap.get("elements") or ""), action.get("index"))
         base["label"] = label
-        if _DESTRUCTIVE_RE.search(label) or _DESTRUCTIVE_RE.search(base["text"]):
+        if _DESTRUCTIVE_RE.search(label) or _DESTRUCTIVE_RE.search(str(base["text"])):
             return {**base, "detail": f"Select {base['text']!r} in {label!r} on {site}"}
         return None
     return None

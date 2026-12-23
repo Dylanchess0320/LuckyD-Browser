@@ -1048,7 +1048,9 @@ class CodingAgent:
                 return str(getattr(target, "origin", "cli") or "cli")
         return "cli"
 
-    def _permission_mode_decision(self, tool, tool_name: str, tool_args: dict | None = None) -> tuple[str, str]:
+    def _permission_mode_decision(
+        self, tool, tool_name: str, tool_args: dict | None = None
+    ) -> tuple[str, str]:
         """Permission-mode gate for _execute_tool; evaluated BEFORE the approval hook.
 
         The tool's permission level comes from the approval hook's table

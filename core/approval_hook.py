@@ -316,8 +316,15 @@ _CONSEQUENTIAL_ALWAYS = frozenset(
 # nth-child chains) is "can't tell" -> ask (browser-origin clicks).
 _BENIGN_SELECTOR_TOKENS = frozenset(
     {
-        "next", "prev", "previous", "more", "show", "expand", "collapse",
-        "play", "pause",
+        "next",
+        "prev",
+        "previous",
+        "more",
+        "show",
+        "expand",
+        "collapse",
+        "play",
+        "pause",
     }
 )
 
@@ -562,7 +569,9 @@ class ApprovalHook(AgentPlugin):
                 self._audit_decision(tool_name, clean_args, "denied", reason)
                 return "denied", reason
             if scope == "browser":
-                _host = host_of_url(str(clean_args.get("url") or "")) if clean_args.get("url") else None
+                _host = (
+                    host_of_url(str(clean_args.get("url") or "")) if clean_args.get("url") else None
+                )
                 if _host and self.policy.site_policy(_host) == "deny":
                     reason = f"Tool execution denied by site policy for {_host}."
                     self._audit_decision(tool_name, clean_args, "denied", reason)

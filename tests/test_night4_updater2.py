@@ -399,7 +399,7 @@ def test_downloader_cancel_method_requests_interruption(tmp_path) -> None:
         import time
 
         class _LiveDownloader(ReleaseDownloader):
-            def run(self):  # noqa: N802 - Qt override
+            def run(self):
                 for _ in range(600):
                     if self.isInterruptionRequested():
                         break

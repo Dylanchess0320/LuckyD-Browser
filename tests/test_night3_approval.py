@@ -170,8 +170,10 @@ def test_auto_approve_all_flag_is_inert(hook):
 
 
 def test_callback_approve_runs_tool(trust_tmp):
-    hook = ApprovalHook(origin="cli", 
-        approval_callback=lambda req: ToolApprovalResult(approved=True), session_id="s"
+    hook = ApprovalHook(
+        origin="cli",
+        approval_callback=lambda req: ToolApprovalResult(approved=True),
+        session_id="s",
     )
     ctx = HookContext(turn=0, messages=[], config=None)
     assert hook.before_tool("Bash", {"command": "ls", "_id": "c1"}, ctx) is None
@@ -293,8 +295,10 @@ def test_policy_decisions_are_audited(trust_tmp):
     """Terminal decisions are audit-logged; the intermediate needs_approval
     evaluation defers its audit line to the request path (the eventual
     approve/deny/timeout decision is what gets recorded)."""
-    hook = ApprovalHook(origin="cli", 
-        approval_callback=lambda req: ToolApprovalResult(approved=True), session_id="s"
+    hook = ApprovalHook(
+        origin="cli",
+        approval_callback=lambda req: ToolApprovalResult(approved=True),
+        session_id="s",
     )
     ctx = HookContext(turn=0, messages=[], config=None)
     hook.policy.set_scope_policy("read", "ask")

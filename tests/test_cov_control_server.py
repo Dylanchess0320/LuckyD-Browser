@@ -97,6 +97,7 @@ if os.environ.get("LUCKYD_TEST_REAL_QT") != "1":
     sys.modules["PySide6.QtCore"].QObject = _QtObjectStub
     sys.modules["PySide6.QtCore"].Signal = _signal_factory
 
+
 # Real-Qt mode: production run_js builds a real QEventLoop — with no
 # QApplication its exec() never returns (timers never fire), and with one
 # it waits out the full JS timeout even though the scripted fake page
@@ -104,7 +105,7 @@ if os.environ.get("LUCKYD_TEST_REAL_QT") != "1":
 # instantly; this fake preserves that timing contract for the fake pages
 # (a page that never answers still yields "r" missing -> TimeoutError).
 class _FakeEventLoop:
-    def exec(self):  # noqa: N802 - Qt API name
+    def exec(self):
         return 0
 
     def quit(self):
