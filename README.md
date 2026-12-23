@@ -23,7 +23,7 @@
 
 Most AI browsers rent you a chatbot. LuckyD runs the AI where you do — on your machine with Ollama, on free gateways when they're available, or on your own keys. No account required to start. No telemetry. MIT licensed.
 
-**By the numbers (v11.3.1):** **125 tools** · **18 provider entries** · **4,800+ tests** · **92% coverage** · **11 permission scopes** · **15 mesh backends**
+**By the numbers (v11.3.2):** **125 tools** · **18 provider entries** · **4,800+ tests** · **92% coverage** · **11 permission scopes** · **15 mesh backends**
 
 - 🆓 **Free AI, no catch** — no account, no API key, no subscription. The first-run setup installs Ollama and a local model, so the assistant works without an account or key.
 - 🌐 **A real browser** — Chromium engine, tabs, bookmarks, workspaces, built-in ad blocking, private mode.
@@ -166,7 +166,7 @@ Element indices in `/snapshot` and `/act` are the same ones the sidebar agent us
 - Installs to `%LOCALAPPDATA%\Programs\LuckyDBrowser`
 - Start Menu shortcut, optional desktop icon, **Settings > Apps** uninstall entry
 - Portable ZIP available on the releases page
-- Silent install: `LuckyDBrowserSetup-11.3.1.exe /VERYSILENT /NORESTART`
+- Silent install: `LuckyDBrowserSetup-11.3.2.exe /VERYSILENT /NORESTART`
 - Data folder: `%LOCALAPPDATA%\LuckyDBrowser` (settings, history/bookmarks DB, userscripts)
 
 ### Linux (Linux Mint / Ubuntu / Debian)
@@ -194,7 +194,11 @@ curl -fsSL https://raw.githubusercontent.com/Dylanchess0320/LuckyD-Browser/main/
 
 ---
 
-## 🆕 What's new in 11.3.1
+## 🆕 What's new in 11.3.2
+
+**Print mode fixed: LuckyD Code -p now exits nonzero on failure and prints unstreamed answers instead of losing them. 5,172 tests passing.**
+
+## What's new in 11.3.1
 
 **Security: the built-in tab agent now asks before clicking, typing, or navigating; page text is fenced as untrusted so a malicious page cannot steer it on logged-in accounts. 5,168 tests passing.**
 
@@ -307,7 +311,7 @@ The installer script (`browser\installer\LuckyDBrowser.iss`) and the AI bootstra
 
 ---
 
-## ⚠ Current limitations (v11.3.1)
+## ⚠ Current limitations (v11.3.2)
 
 - **Packaged installer is Windows 10/11 x64 only.** On Linux Mint / Ubuntu / Debian use `install-linux.sh` (source install, POSIX terminal backend); the coding-agent CLI is cross-platform Python.
 - **No Chrome Web Store extensions.** Built-in userscripts are supported under Tools → Extensions.

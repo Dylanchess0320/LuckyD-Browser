@@ -1,9 +1,9 @@
 """LuckyD Browser - a full-featured Chromium-based web browser for Windows."""
 
-__version__ = "11.3.1"
+__version__ = "11.3.2"
 
 # Shown once after an update (first launch with a new version).
 WHATS_NEW = (
-    "LuckyD v11.3.1 - tab-agent approval gates: clicks, typing and "
-    "navigation ask first, page text is fenced as untrusted"
+    "LuckyD v11.3.2 - print mode fixed: -p exits nonzero on failure "
+    "and prints unstreamed answers instead of losing them"
 )

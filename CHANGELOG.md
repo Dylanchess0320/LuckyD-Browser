@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [11.3.2] - 2026-12-23
+
+Print-mode fix: LuckyD Code -p/--print now exits nonzero on agent
+error and prints unstreamed answers instead of losing them; hang
+protection preserved after output and cleanup. 4 regression tests.
+
 ## [11.3.1] - 2026-12-23
 
 Security patch: bridge approval hook and prompt-injection approval gates.

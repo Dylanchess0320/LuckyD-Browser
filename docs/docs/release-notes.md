@@ -1,5 +1,12 @@
 # LuckyD Browser - Release Notes
 
+## [11.3.2] - print mode fixed - 2026-12-23
+
+**[`LuckyDBrowserSetup-11.3.2.exe`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.3.2/LuckyDBrowserSetup-11.3.2.exe)** - Windows 10/11 x64, per-user install, no admin needed.
+**[`LuckyDBrowser-Portable-11.3.2.zip`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.3.2/LuckyDBrowser-Portable-11.3.2.zip)** - unzip and run, for locked-down PCs.
+
+Print-mode fix: LuckyD Code -p/--print exits nonzero on agent error and prints unstreamed answers; hang protection preserved.
+
 ## [11.3.1] - tab-agent approval gates - 2026-12-23
 
 **[`LuckyDBrowserSetup-11.3.1.exe`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.3.1/LuckyDBrowserSetup-11.3.1.exe)** - Windows 10/11 x64, per-user install, no admin needed.
