@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [11.3.3] - 2026-12-23
+
+One-shot failure exit codes, blocklist hardening, Dependabot cleared.
+
 ### Fixed
 - One-shot and `--json` runs now exit 1 when the run fails without raising
   (provider unreachable, API error, empty reply, stuck tool loop, budget or

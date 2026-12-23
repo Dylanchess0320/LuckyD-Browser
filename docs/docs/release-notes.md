@@ -1,9 +1,13 @@
 # LuckyD Browser - Release Notes
 
-## [11.3.2] - print mode fixed - 2026-12-23
+## [11.3.3] - one-shot failures, blocklist hardening - 2026-12-23
 
-**[`LuckyDBrowserSetup-11.3.2.exe`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.3.2/LuckyDBrowserSetup-11.3.2.exe)** - Windows 10/11 x64, per-user install, no admin needed.
-**[`LuckyDBrowser-Portable-11.3.2.zip`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.3.2/LuckyDBrowser-Portable-11.3.2.zip)** - unzip and run, for locked-down PCs.
+**[`LuckyDBrowserSetup-11.3.3.exe`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.3.3/LuckyDBrowserSetup-11.3.3.exe)** - Windows 10/11 x64, per-user install, no admin needed.
+**[`LuckyDBrowser-Portable-11.3.3.zip`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.3.3/LuckyDBrowser-Portable-11.3.3.zip)** - unzip and run, for locked-down PCs.
+
+One-shot and --json runs exit 1 on failures that return error text instead of raising; -p/--print is parsed, not sent to the model; command blocklist hardened (split/long rm flags, abbreviated PowerShell parameters, reversed del switches) with format false positives removed; Dependabot alerts cleared.
+
+## [11.3.2] - print mode fixed - 2026-12-23
 
 Print-mode fix: LuckyD Code -p/--print exits nonzero on agent error and prints unstreamed answers; hang protection preserved.
 
