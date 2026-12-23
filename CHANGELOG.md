@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   turn limit, oversized input). `--json` reports these as `error` events.
 - `-p` / `--print` are no longer sent to the model as part of the prompt.
 - Test IDs are stable again, so the suite can run in parallel (`pytest -n`).
+- Command blocklist hardening: split/long `rm` flags (`rm -r -f /`),
+  abbreviated PowerShell parameters (`Remove-Item C:\Users -r -fo`), and
+  reversed `del /s /f` are blocked; harmless `ruff format .` and
+  `git log --format %h` are no longer false positives. Dependabot alerts
+  cleared (postcss-selector-parser update).
 
 ## [11.3.2] - 2026-12-23
 

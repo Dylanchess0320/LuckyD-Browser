@@ -24,19 +24,28 @@ from config import COMMAND_TIMEOUT_SEC, MAX_OUTPUT_CHARS, PROJECT_DIR
 # patterns miss every PowerShell-native destructive cmdlet.
 BLOCKLIST = [
     # Destructive filesystem ops
-    r"rm\s+-rf\s+/",
-    r"rd\s+/s\s+/q\s+c:\\",
-    r"format\s",
-    r"format\s+[c-z]:",
-    r"del\s+/f\s+/s",
+    # rm with recursive/force flags in any spelling (combined -rf/-fr,
+    # split -r -f, long --recursive/--force, PowerShell-style -Recurse
+    # -Force via the rm alias) aimed at an absolute/system target.
+    # Relative targets (rm -rf ./build) stay allowed.
+    r"\brm\s+(?=(?:-\S+\s+)*(?:--\w*r|-\w*r))(?=(?:-\S+\s+)*(?:--\w*f|-\w*f))(?:-\S+\s+)*[\"']?(?:/|~(?:/|\s|$)|[a-z]:[\\/])",
+    r"\b(?:rd|rmdir)\s+(?:/[a-z]+\s+)*[a-z]:\\",
+    # Drive formatting only: bare "format" also matches harmless
+    # "ruff format ." and "git log --format %h".
+    r"\bformat(?:\.com|\.exe)?\s+[a-z]:(?:\s|\\|/|$)",
+    r"(?:^|[;&|]\s*)format(?:\.com|\.exe)?\s+/",
+    # del with /f and /s in either order (same command segment).
+    r"\bdel\b(?=[^;&|]*\s/f(?:\s|$))(?=[^;&|]*\s/s(?:\s|$))",
     r"del\s+/[fsq].*\\windows",
     r"deltree",
     r"mkfs",
-    # PowerShell-native destructive cmdlets
-    r"remove-item\s+.*-recurse\s+.*-force",
-    r"remove-item\s+.*-force\s+.*-recurse",
+    # PowerShell-native destructive cmdlets. Parameter names may be
+    # abbreviated to any unambiguous prefix (-r, -rec, -fo, ...), so
+    # match the prefix, not just the full -Recurse/-Force spelling.
+    r"\b(?:remove-item|ri)\b[^;&|]*\s-r[a-z]*(?=\s|:|$)[^;&|]*\s-f[a-z]*(?=\s|:|$)",
+    r"\b(?:remove-item|ri)\b[^;&|]*\s-f[a-z]*(?=\s|:|$)[^;&|]*\s-r[a-z]*(?=\s|:|$)",
     r"clear-disk",
-    r"clear-recyclebin\s+.*-force",
+    r"clear-recyclebin\s+.*-f[a-z]*(?:\s|:|$)",
     r"initialize-disk",
     r"format-volume",
     r"remove-partition",
