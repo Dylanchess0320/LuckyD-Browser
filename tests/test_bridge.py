@@ -7,6 +7,21 @@ import pytest
 from bridge import READY_MESSAGE, handle_request, main
 
 
+@pytest.fixture(autouse=True)
+def _restore_hooks():
+    """bridge.main() registers a process-global ApprovalHook; restore the
+    registry lists after each test so later suites never inherit it.
+    (Restoring only the _hooks pointer is not enough: registration
+    mutates the lists of that very object.)"""
+    from core.hooks import get_hooks
+
+    h = get_hooks()
+    saved = {name: list(getattr(h, name)) for name in ("before_tool", "after_tool", "before_model", "after_model", "on_event")}
+    yield
+    for name, items in saved.items():
+        getattr(h, name)[:] = items
+
+
 @pytest.mark.asyncio
 async def test_main_invalid_json(capsys):
     invalid_json_input = "not valid json\n"
@@ -116,3 +131,36 @@ async def test_run_agent_stream_error(monkeypatch):
     assert chunks[1]["type"] == "error"
     assert chunks[1]["content"] == "Test error"
     assert "traceback" in chunks[1]
+
+
+def test_main_registers_browser_origin_approval_hook_once():
+    """bridge.main() must gate tools: one ApprovalHook, browser origin."""
+    import asyncio
+    import io
+    from unittest.mock import patch
+
+    import bridge
+    from core import hooks as hooks_mod
+    from core.hooks import get_hooks
+
+    previous = get_hooks()
+    try:
+        hooks_mod.reset_hooks()
+        with patch("sys.stdin", io.StringIO("")):
+            asyncio.run(bridge.main())
+        approval = [
+            getattr(h, "__self__", h)
+            for h in get_hooks().before_tool
+            if getattr(getattr(h, "__self__", h), "name", "") == "approval"
+        ]
+        assert len(approval) == 1
+        assert approval[0].origin == "browser"
+        # Idempotent: a second call adds nothing.
+        bridge._ensure_approval_hook()
+        approval = [
+            h for h in get_hooks().before_tool
+            if getattr(getattr(h, "__self__", h), "name", "") == "approval"
+        ]
+        assert len(approval) == 1
+    finally:
+        hooks_mod._hooks = previous

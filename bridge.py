@@ -130,8 +130,44 @@ async def handle_request(request: dict) -> dict:
         }
 
 
+def _ensure_approval_hook() -> None:
+    """Register the VSCode bridge's ApprovalHook exactly once.
+
+    Without it this entry point was the one agent surface executing
+    Write/Bash/Git with no approval gate. origin="browser" is explicit:
+    prompts arrive from the editor UI (browser-originated), so
+    consequential calls always require individual approval. There is no
+    interactive approval channel on the stdio protocol, so the callback
+    denies immediately with actionable text instead of parking the call
+    in the pending queue for the 300s timeout.
+    """
+    from core.approval_hook import ApprovalHook
+    from core.hooks import get_hooks, register_plugin
+
+    for hook in get_hooks().before_tool:
+        target = getattr(hook, "__self__", hook)
+        if getattr(target, "name", "") == "approval":
+            return
+
+    from core.types import ToolApprovalResult
+
+    def _deny(request) -> ToolApprovalResult:
+        scope = request.tool_name
+        return ToolApprovalResult(
+            approved=False,
+            reason=(
+                f"VSCode bridge has no interactive approval channel for '{scope}'. "
+                "Allow the scope in Trust policy (Trust dashboard), or run the "
+                "task in the LuckyD Browser/CLI where approvals can be answered."
+            ),
+        )
+
+    register_plugin(ApprovalHook(approval_callback=_deny, session_id="vscode-bridge", origin="browser"))
+
+
 async def main():
     """Main loop: read JSON requests from stdin, write JSON responses to stdout."""
+    _ensure_approval_hook()
     print(json.dumps({"type": "ready", "content": READY_MESSAGE}), flush=True)
 
     for line in sys.stdin:
