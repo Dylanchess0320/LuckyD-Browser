@@ -294,6 +294,9 @@ python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*", "async_test_*"]
 asyncio_mode = "auto"
+# Per-test timeout (pytest-timeout): a hung test must name itself instead
+# of stalling the whole suite. CI overrides with --timeout=300.
+timeout = 120
 filterwarnings = [
     "ignore::DeprecationWarning",
     "ignore::PendingDeprecationWarning",

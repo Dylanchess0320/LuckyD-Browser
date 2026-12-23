@@ -1040,7 +1040,17 @@ class CodingAgent:
         )
         return sorted(n for n in keep if n in names)
 
-    def _permission_mode_decision(self, tool, tool_name: str) -> tuple[str, str]:
+    def _approval_hook_origin(self) -> str:
+        """Origin of the registered ApprovalHook ("cli" when none/other)."""
+        for hook in getattr(self.hooks, "before_tool", []) or []:
+            target = getattr(hook, "__self__", hook)
+            if getattr(target, "name", "") == "approval":
+                return str(getattr(target, "origin", "cli") or "cli")
+        return "cli"
+
+    def _permission_mode_decision(
+        self, tool, tool_name: str, tool_args: dict | None = None
+    ) -> tuple[str, str]:
         """Permission-mode gate for _execute_tool; evaluated BEFORE the approval hook.
 
         The tool's permission level comes from the approval hook's table
@@ -1084,6 +1094,21 @@ class CodingAgent:
                 "plan mode is read-only: explore with read tools, "
                 "then ExitPlanMode with the plan to write",
             )
+
+        # Browser-originated tasks: consequential calls ALWAYS defer to
+        # the approval hook (which then requires individual approval),
+        # whatever the permission mode says. Origin comes from the
+        # registered hook instance (set by the entry point), never from
+        # the task/page/args — subagents share the registry hook, so
+        # they inherit the same origin and cannot shed it.
+        if self._approval_hook_origin() == "browser":
+            try:
+                from core.approval_hook import is_consequential_tool_call
+
+                if is_consequential_tool_call(tool_name, tool_args or {}, origin="browser"):
+                    return "defer", "browser-origin consequential call defers to approval hook"
+            except Exception:
+                pass
 
         if mode == "bypassPermissions":
             return "allow", "bypassPermissions allows everything except BLOCKED tools"
@@ -1183,7 +1208,7 @@ class CodingAgent:
         # "allow" pre-approves the call (the approval hook is skipped, other
         # before_tool hooks still run); "defer" runs the hooks as usual;
         # "block" returns an error immediately.
-        decision, mode_reason = self._permission_mode_decision(tool, tool_name)
+        decision, mode_reason = self._permission_mode_decision(tool, tool_name, tool_args)
         if decision == "block":
             return {
                 "role": "tool",

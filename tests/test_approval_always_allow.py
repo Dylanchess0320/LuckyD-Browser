@@ -43,7 +43,7 @@ def test_always_allow_callback_remembered_for_session(trust_tmp, ctx):
         calls.append(request.tool_name)
         return ToolApprovalResult(approved=True, reason="always allow")
 
-    hook = ApprovalHook(approval_callback=cb, session_id="always-allow-test")
+    hook = ApprovalHook(origin="cli", approval_callback=cb, session_id="always-allow-test")
     assert hook.before_tool("Write", {"path": "a.py"}, ctx) is None
     # Second Write call: no callback, no prompt — session-allowed.
     assert hook.before_tool("Write", {"path": "b.py"}, ctx) is None
@@ -57,7 +57,7 @@ def test_plain_yes_does_not_remember(trust_tmp, ctx):
         calls.append(request.tool_name)
         return ToolApprovalResult(approved=True)
 
-    hook = ApprovalHook(approval_callback=cb, session_id="yes-only-test")
+    hook = ApprovalHook(origin="cli", approval_callback=cb, session_id="yes-only-test")
     assert hook.before_tool("Write", {"path": "a.py"}, ctx) is None
     assert hook.before_tool("Write", {"path": "b.py"}, ctx) is None
     assert calls == ["Write", "Write"]

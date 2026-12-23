@@ -8,10 +8,13 @@ is persisted to the browser database and restored as history.
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
+
+import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _BROWSER_DIR = _REPO_ROOT / "browser"
@@ -42,7 +45,8 @@ class _DockStub:
         return MagicMock(name=f"dock.{name}")
 
 
-sys.modules["PySide6.QtWidgets"].QDockWidget = _DockStub
+if os.environ.get("LUCKYD_TEST_REAL_QT") != "1":
+    sys.modules["PySide6.QtWidgets"].QDockWidget = _DockStub
 
 import browser_ui.downloads as _downloads_mod
 from browser_core.storage import Storage
@@ -63,6 +67,18 @@ _ITEM_CLS = _downloads_mod.QListWidgetItem
 _BTN_CLS = _downloads_mod.QPushButton
 _QURL_CLS = _downloads_mod.QUrl
 _QDS = _downloads_mod.QDesktopServices
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _qt_application():
+    # Real mode: DownloadsDock is a genuine QDockWidget — constructing a
+    # QWidget with no QApplication hard-aborts the process. The stub
+    # suites never needed one.
+    if os.environ.get("LUCKYD_TEST_REAL_QT") == "1":
+        from PySide6.QtWidgets import QApplication
+
+        return QApplication.instance() or QApplication([])
+    return None
 
 
 def _states():
@@ -88,7 +104,36 @@ def _dock(tmp_path, **kwargs):
     settings = MagicMock()
     settings.get.return_value = str(tmp_path)
     kwargs.setdefault("storage", Storage(tmp_path / "browser.db"))
-    return DownloadsDock(settings, **kwargs)
+    dock = DownloadsDock(settings, **kwargs)
+    if os.environ.get("LUCKYD_TEST_REAL_QT") == "1":
+        # Real QListWidget.setItemWidget rejects the MagicMock items these
+        # tests pass to _on_state (TypeError), but production also parents
+        # real widgets to self.list — so swap in a recording SUBCLASS of
+        # the real QListWidget (accepts anything, records calls) instead
+        # of a MagicMock. Stash restored-row texts first: construction
+        # added history rows to the original list.
+        from PySide6.QtWidgets import QListWidget
+
+        class _RecordingList(QListWidget):
+            def __init__(self):
+                super().__init__()
+                self.set_calls = []
+                self._count_override = None
+
+            def setItemWidget(self, item, widget=None):  # noqa: N802 - Qt name
+                self.set_calls.append((item, widget))
+
+            def count(self):
+                if self._count_override is not None:
+                    return self._count_override
+                return super().count()
+
+        try:
+            dock._test_history_texts = [dock.list.item(i).text() for i in range(dock.list.count())]
+        except Exception:
+            dock._test_history_texts = []
+        dock.list = _RecordingList()
+    return dock
 
 
 class TestPersistedQueue:
@@ -103,17 +148,24 @@ class TestPersistedQueue:
     def test_history_restored_on_construction(self, tmp_path):
         store = Storage(tmp_path / "browser.db")
         store.record_download("https://example.com/old.zip", "old.zip", "completed")
-        item_cls = _ITEM_CLS
-        item_cls.reset_mock()
-        _dock(tmp_path, storage=store)
-        texts = [c.args[0] for c in item_cls.call_args_list if c.args]
+        if os.environ.get("LUCKYD_TEST_REAL_QT") == "1":
+            dock = _dock(tmp_path, storage=store)
+            texts = dock._test_history_texts
+        else:
+            item_cls = _ITEM_CLS
+            item_cls.reset_mock()
+            _dock(tmp_path, storage=store)
+            texts = [c.args[0] for c in item_cls.call_args_list if c.args]
         assert any("old.zip" in t and "previous session" in t for t in texts)
 
     def test_clear_completed_wipes_history(self, tmp_path):
         store = Storage(tmp_path / "browser.db")
         store.record_download("https://example.com/old.zip", "old.zip", "completed")
         dock = _dock(tmp_path, storage=store)
-        dock.list.count.return_value = 0  # no live rows; history rows removed below
+        if os.environ.get("LUCKYD_TEST_REAL_QT") == "1":
+            dock.list._count_override = 0  # no live rows; history rows removed below
+        else:
+            dock.list.count.return_value = 0
         dock._clear_completed()
         assert store.download_history() == []
 
@@ -194,8 +246,11 @@ class TestDiskCollision:
         (tmp_path / "file.zip").write_bytes(b"precious")
         row = MagicMock()
         row.data.return_value = 7
-        dock.list.count.return_value = 1
-        dock.list.item.return_value = row
+        if os.environ.get("LUCKYD_TEST_REAL_QT") != "1":
+            dock.list.count.return_value = 1
+            dock.list.item.return_value = row
+        # Real mode: the recording list already holds the real row (did 7)
+        # that handle_download inserted above.
         dock._clear_completed()
         assert 7 not in dock._paths  # the row is gone…
         dock.handle_download(_download(did=8, name="file.zip"))
@@ -242,14 +297,30 @@ class TestRetry:
         dock.handle_download(_download())
         states = _states()
         dock._on_state(dock._downloads[7], MagicMock(), states.DownloadInterrupted)
-        btn_cls = _BTN_CLS
-        assert any("Retry" in str(c.args) for c in btn_cls.call_args_list)
+        if os.environ.get("LUCKYD_TEST_REAL_QT") == "1":
+            # Real controls container was handed to the recording list;
+            # the Retry QPushButton lives inside it.
+            widgets = [w for _i, w in dock.list.set_calls if w is not None]
+            texts = []
+            for w in widgets:
+                texts.append(getattr(w, "text", lambda: "")())
+                texts.extend(c.text() for c in w.findChildren(_BTN_CLS))
+            assert any("Retry" in t for t in texts)
+        else:
+            btn_cls = _BTN_CLS
+            assert any("Retry" in str(c.args) for c in btn_cls.call_args_list)
         dock._retry_download(7)
         assert seen == ["https://example.com/file.zip"]
 
     def test_no_retry_without_handler(self, tmp_path):
         dock = _dock(tmp_path, retry_handler=None)
         dock.handle_download(_download())
+        if os.environ.get("LUCKYD_TEST_REAL_QT") == "1":
+            dock.list.set_calls.clear()
+            dock._on_state(dock._downloads[7], MagicMock(), _states().DownloadInterrupted)
+            for _item, widget in dock.list.set_calls:
+                assert widget is None  # only the controls-removal call
+            return
         dock.list.setItemWidget.reset_mock()
         dock._on_state(dock._downloads[7], MagicMock(), _states().DownloadInterrupted)
         for call in dock.list.setItemWidget.call_args_list:
@@ -272,28 +343,49 @@ class TestHistoryOpen:
     hand — while the data to open it directly was already on the row.
     """
 
-    def test_open_item_opens_the_restored_file(self, tmp_path):
+    @staticmethod
+    def _recording_open_url(monkeypatch):
+        """Recording fakes for the module's QDesktopServices/QUrl globals.
+
+        Works identically under stub and real Qt (the real classes have no
+        reset_mock/call_args to assert on)."""
+        calls = []
+
+        class _FakeQUrl:
+            @staticmethod
+            def fromLocalFile(path):  # noqa: N802 - Qt API name
+                calls.append(path)
+                return path
+
+        class _FakeDesk:
+            @staticmethod
+            def openUrl(_url):  # noqa: N802 - Qt API name
+                return True
+
+        monkeypatch.setattr(_downloads_mod, "QUrl", _FakeQUrl)
+        monkeypatch.setattr(_downloads_mod, "QDesktopServices", _FakeDesk)
+        return calls
+
+    def test_open_item_opens_the_restored_file(self, tmp_path, monkeypatch):
         store = Storage(tmp_path / "browser.db")
         store.record_download("https://example.com/old.zip", "old.zip", "completed")
         (tmp_path / "old.zip").write_bytes(b"data")
         dock = _dock(tmp_path, storage=store)
+        calls = self._recording_open_url(monkeypatch)
         item = MagicMock()
         item.data.return_value = -1  # the newest history row's did
-        _QDS.reset_mock()
-        _QURL_CLS.reset_mock()
         dock._open_item(item)
-        _QURL_CLS.fromLocalFile.assert_called_once_with(str(tmp_path / "old.zip"))
+        assert calls == [str(tmp_path / "old.zip")]
 
-    def test_missing_restored_file_falls_back_to_folder(self, tmp_path):
+    def test_missing_restored_file_falls_back_to_folder(self, tmp_path, monkeypatch):
         store = Storage(tmp_path / "browser.db")
         store.record_download("https://example.com/old.zip", "old.zip", "completed")
         dock = _dock(tmp_path, storage=store)  # the file is not on disk
+        calls = self._recording_open_url(monkeypatch)
         item = MagicMock()
         item.data.return_value = -1
-        _QDS.reset_mock()
-        _QURL_CLS.reset_mock()
         dock._open_item(item)
-        _QURL_CLS.fromLocalFile.assert_called_once_with(dock._target_dir())
+        assert calls == [dock._target_dir()]
 
 
 class TestSharedDownloadOwner:

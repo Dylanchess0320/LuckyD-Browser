@@ -70,7 +70,7 @@ def _run(coro):
 class TestLegacyAutoApproveClosed:
     def _hook(self, **kw) -> ApprovalHook:
         kw.setdefault("timeout_ms", 500)
-        return ApprovalHook(session_id="t61", **kw)
+        return ApprovalHook(origin="cli", session_id="t61", **kw)
 
     def test_auto_approve_all_is_inert(self, isolated_trust, caplog):
         hook = self._hook()
@@ -314,7 +314,7 @@ def hq_server(tmp_path, monkeypatch):
     sched_tools._store = None
     monkeypatch.setattr(web_server, "_SCHED_STORE", None)
     monkeypatch.setattr(web_server, "_TOKEN", SENTINEL)
-    hook = ApprovalHook(session_id="test-hq")
+    hook = ApprovalHook(origin="cli", session_id="test-hq")
     monkeypatch.setattr(web_server, "_APPROVAL_HOOK", hook)
     server = ThreadingHTTPServer(("127.0.0.1", 0), web_server.HQHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)

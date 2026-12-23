@@ -58,7 +58,7 @@ def ctx():
 
 @pytest.fixture()
 def hook(trust_tmp):
-    return ApprovalHook(session_id="alias-bypass")
+    return ApprovalHook(origin="cli", session_id="alias-bypass")
 
 
 #: REQUIRES_APPROVAL tools reachable through registered aliases that used
@@ -117,7 +117,7 @@ class TestAliasNeverBypassesApproval:
             captured.append(request)
             return ToolApprovalResult(approved=False, reason="test denial")
 
-        hook = ApprovalHook(approval_callback=_deny, session_id="alias-bypass")
+        hook = ApprovalHook(origin="cli", approval_callback=_deny, session_id="alias-bypass")
         result = hook.before_tool(alias, {"_id": "c1"}, ctx)
         # None means "proceed without approval" — the old bypass. The call
         # must instead surface the denial.

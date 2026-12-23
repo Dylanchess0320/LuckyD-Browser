@@ -9,6 +9,7 @@ rename-retry loop, and downloader rename failures exhausting retries.
 from __future__ import annotations
 
 import ctypes
+import os
 import sys
 import urllib.error
 from io import BytesIO
@@ -49,7 +50,8 @@ class _QtThreadStub:
         return self._interrupted
 
 
-sys.modules["PySide6.QtCore"].QThread = _QtThreadStub
+if os.environ.get("LUCKYD_TEST_REAL_QT") != "1":
+    sys.modules["PySide6.QtCore"].QThread = _QtThreadStub
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _BROWSER_DIR = _REPO_ROOT / "browser"

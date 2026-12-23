@@ -263,7 +263,10 @@ async def test_wait_loaded_tolerates_torn_down_context(fast_sleep) -> None:
 _SNAP = {
     "url": "https://x.com",
     "title": "X",
-    "elements": "[0] <a> link",
+    # Labels for every index the run-loop tests click: clicks on elements
+    # absent from the snapshot are unclassifiable and now ask (deny with
+    # no approver), so invented indices must not appear here.
+    "elements": "[0] <a> link\n[1] <a> one\n[2] <a> two\n[3] <a> three\n[4] <a> four\n[5] <a> five",
     "text": "hello",
     "dialog": "",
     "more_below": False,

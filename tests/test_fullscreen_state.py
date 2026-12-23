@@ -52,6 +52,16 @@ def _qt():
     return QRect, Qt
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _qt_application():
+    # Production defers chrome-restore with QTimer.singleShot(0): timers
+    # only fire once a QApplication event loop turns. (This suite used to
+    # pass only when an earlier suite had leaked a QApplication.)
+    from PySide6.QtWidgets import QApplication
+
+    return QApplication.instance() or QApplication([])
+
+
 class _FakeWindow:
     def __init__(self, state, geometry=None, normal=None):
         QRect, _Qt = _qt()
@@ -99,6 +109,7 @@ class _FakeMainWindow(_FakeWindow):
             "_restore_window_state",
             "_enter_video_fullscreen",
             "_exit_video_fullscreen",
+            "_restore_fs_chrome",
             "_enter_window_fullscreen",
             "_exit_window_fullscreen",
             "on_view_closing",
@@ -204,6 +215,14 @@ def test_exit_restores_window_and_only_previously_visible_chrome() -> None:
     owner = win._fs_view
 
     _main_window_class()._exit_video_fullscreen(win, view=owner)
+
+    # Chrome restore is deferred one event-loop turn (QTimer.singleShot(0)).
+    from PySide6.QtWidgets import QApplication
+
+    _app = QApplication.instance()
+    if _app is not None:
+        for _ in range(10):
+            _app.processEvents()
 
     assert win._video_fs is False
     assert win._fs_view is None

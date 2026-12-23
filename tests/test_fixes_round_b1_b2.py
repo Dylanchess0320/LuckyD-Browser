@@ -93,7 +93,7 @@ def trust_tmp(monkeypatch, tmp_path):
 
 @pytest.fixture()
 def hook(trust_tmp):
-    return ApprovalHook(session_id="fixes-round")
+    return ApprovalHook(origin="cli", session_id="fixes-round")
 
 
 @pytest.fixture()

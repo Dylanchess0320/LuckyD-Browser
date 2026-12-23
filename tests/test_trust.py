@@ -9,6 +9,7 @@ destructive choices on the agent's behalf.
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -51,7 +52,8 @@ class _PageStub:
         return "SUPER"
 
 
-sys.modules["PySide6.QtWebEngineCore"].QWebEnginePage = _PageStub
+if os.environ.get("LUCKYD_TEST_REAL_QT") != "1":
+    sys.modules["PySide6.QtWebEngineCore"].QWebEnginePage = _PageStub
 
 from browser_core import agent as agent_mod
 
@@ -88,6 +90,30 @@ class TestAgentSessionDialogs:
 
     def test_dialogs_delegate_without_session(self, monkeypatch):
         monkeypatch.setattr(agent_mod, "ACTIVE_SESSIONS", 0)
+        if os.environ.get("LUCKYD_TEST_REAL_QT") == "1":
+            # Real QWebEnginePage base: a bare __new__ instance has no C++
+            # half (super() raises). Construct a genuine page offscreen;
+            # with no view attached the base delegate answers immediately
+            # (confirm -> False, prompt -> (False, "")). The discriminating
+            # assertion is recorded == []: the agent-session path records.
+            from types import SimpleNamespace
+
+            from PySide6.QtWebEngineCore import QWebEngineProfile
+            from PySide6.QtWidgets import QApplication
+
+            QApplication.instance() or QApplication([])
+            _profile = QWebEngineProfile()
+            page = WebPage(_profile, None, SimpleNamespace(settings={}))
+            page._test_profile = _profile  # profile must outlive the page
+            recorded = []
+            monkeypatch.setattr(
+                page, "_record_dialog", lambda kind, msg: recorded.append((kind, msg))
+            )
+            assert page.javaScriptConfirm("origin", "ok?") is False
+            assert page.javaScriptPrompt("origin", "n?", "d") == (False, "")
+            page.javaScriptAlert("origin", "hi")
+            assert recorded == []
+            return
         page, recorded = _bare_page(monkeypatch)
         assert page.javaScriptConfirm("origin", "ok?") == "SUPER"
         assert page.javaScriptPrompt("origin", "n?", "d") == "SUPER"

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sys
 import urllib.error
 from io import BytesIO
@@ -55,7 +56,8 @@ class _QtThreadStub:
         return self._interrupted
 
 
-sys.modules["PySide6.QtCore"].QThread = _QtThreadStub
+if os.environ.get("LUCKYD_TEST_REAL_QT") != "1":
+    sys.modules["PySide6.QtCore"].QThread = _QtThreadStub
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _BROWSER_DIR = _REPO_ROOT / "browser"
@@ -389,6 +391,33 @@ def test_downloader_network_error(tmp_path, monkeypatch, signals) -> None:
 
 
 def test_downloader_cancel_method_requests_interruption(tmp_path) -> None:
+    import os
+
+    if os.environ.get("LUCKYD_TEST_REAL_QT") == "1":
+        # Real QThread only records interruption while running (verified
+        # empirically: requestInterruption() before start() is a no-op).
+        import time
+
+        class _LiveDownloader(ReleaseDownloader):
+            def run(self):
+                for _ in range(600):
+                    if self.isInterruptionRequested():
+                        break
+                    time.sleep(0.01)
+
+        dl = _LiveDownloader("https://x/setup.exe", tmp_path / "s.exe")
+        assert dl.isInterruptionRequested() is False
+        dl.start()
+        try:
+            deadline = time.monotonic() + 5
+            while not dl.isRunning() and time.monotonic() < deadline:
+                time.sleep(0.005)
+            assert dl.isRunning()
+            dl.cancel()
+            assert dl.isInterruptionRequested() is True
+        finally:
+            dl.wait(5000)
+        return
     dl = ReleaseDownloader("https://x/setup.exe", tmp_path / "s.exe")
     assert dl.isInterruptionRequested() is False
     dl.cancel()

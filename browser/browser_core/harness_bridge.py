@@ -498,6 +498,29 @@ class HarnessBridge:
     async def background_result(self, task_id: str):
         return await self._get(f"/api/background/result/{task_id}", timeout=30.0)
 
+    async def pending_approvals(self) -> list:
+        """Approvals parked in the harness ApprovalHook (elsewhere: HQ /trust).
+
+        Lets the sidebar surface them where the user actually is; without
+        this the task simply sat in "running" until the 300s approval
+        timeout denied it.
+        """
+        data = await self._get("/api/approvals/pending", timeout=10.0)
+        if isinstance(data, dict):
+            pending = data.get("pending")
+            return pending if isinstance(pending, list) else []
+        return []
+
+    async def resolve_approval(self, call_id: str, approved: bool, remember: str = "once") -> bool:
+        """Answer a pending approval. `remember` is always "once" from the
+        sidebar: consequential actions get no always-allow."""
+        data = await self._post(
+            "/api/approvals/resolve",
+            {"call_id": call_id, "approved": bool(approved), "remember": remember},
+            timeout=10.0,
+        )
+        return bool(isinstance(data, dict) and data.get("ok"))
+
     async def list_background(self) -> list:
         """All background tasks the harness knows about (the registry)."""
         data = await self._get("/api/background", timeout=10.0)

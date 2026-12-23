@@ -356,8 +356,13 @@ class HQHandler(BaseHTTPRequestHandler):
         if hook is None:
             self._send_json({"error": "approval hook not wired"}, code=503)
             return False
+        # origin="cli": the caller here is the authenticated user clicking
+        # in their own HQ dashboard — a direct user action, equivalent to
+        # typing in the CLI. (Model-emitted ScheduleCreate during a
+        # browser-originated agent task still goes through before_tool
+        # with the hook's browser origin and asks individually.)
         decision, reason = hook.evaluate_policy(
-            tool_name, tool_args, HookContext(turn=0, messages=[], config={})
+            tool_name, tool_args, HookContext(turn=0, messages=[], config={}), origin="cli"
         )
         if decision == "approved":
             return True
@@ -1176,7 +1181,10 @@ def main() -> None:
     # blanket auto_approve_all bypass is inert since 6.1: approvals follow the
     # trust policy (ask by default); the token+Origin checks above gate access
     # to this server, and pending approvals are resolved via /trust.
-    hook = ApprovalHook(session_id="web-hq")
+    # origin="browser": every task this server runs was originated from
+    # the browser UI, so consequential calls always ask individually
+    # (Task 2). The CLI constructs its hook with the default "cli".
+    hook = ApprovalHook(session_id="web-hq", origin="browser")
     # OS sandbox gate: same refusal-before-approval ordering as the CLI.
     from core.sandbox_policy import SandboxHook
 

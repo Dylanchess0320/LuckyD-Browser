@@ -20,6 +20,7 @@ if _project_root not in sys.path:
     sys.path.insert(0, _project_root)
 
 
+import contextlib
 import json
 import os
 import tempfile
@@ -38,6 +39,39 @@ import pytest
 # exercise the real reader set their own per-test value (monkeypatch wins
 # over this default).
 os.environ.setdefault("LUCKYD_ENV_FILE", str(Path(tempfile.gettempdir()) / "luckyd-tests-user.env"))
+
+
+# ── PySide6 stub-pollution guard ──────────────────────────────────────
+# Many browser suites install MagicMock PySide6 modules into sys.modules at
+# collection time (guarded by "not in sys.modules"). The first such file in
+# a session used to win, silently downgrading every real-Qt test collected
+# after it (test_palette_fix.py / test_fullscreen_state.py skipped with
+# "needs a real PySide6" even on machines where PySide6 IS installed).
+# conftest is imported before any test module, so decide the mode here,
+# once: if a real PySide6 import works, preload its submodules into
+# sys.modules (the guarded stub loops then no-op) and set
+# LUCKYD_TEST_REAL_QT=1 — files that wholesale-replace sys.modules entries
+# or mutate attributes on the PySide6 modules must check that flag and
+# leave the real modules alone. With no PySide6 installed (headless CI)
+# the flag is 0 and the historical stub behaviour is unchanged.
+def _preload_real_pyside6() -> bool:
+    import importlib
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    required = ("QtCore", "QtGui", "QtWidgets", "QtWebEngineCore", "QtWebEngineWidgets")
+    try:
+        importlib.import_module("PySide6")
+        for _sub in required:
+            importlib.import_module(f"PySide6.{_sub}")
+    except Exception:
+        return False
+    for _sub in ("QtWebChannel", "QtNetwork", "QtPrintSupport", "QtTest"):
+        with contextlib.suppress(Exception):
+            importlib.import_module(f"PySide6.{_sub}")
+    return True
+
+
+os.environ.setdefault("LUCKYD_TEST_REAL_QT", "1" if _preload_real_pyside6() else "0")
 
 
 # ── Disable API calls in tests ─────────────────────────────────────────

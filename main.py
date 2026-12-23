@@ -3268,10 +3268,14 @@ def _run_agent(
         permission_mode=permission_mode,
     )
 
-    # Wire approval hook
+    # Wire approval hook. origin="cli": tasks typed directly into the
+    # interactive CLI keep the historical trust-policy behaviour
+    # (auto/session/scope approvals apply); browser-originated tasks
+    # (web_server) get the default "browser" origin instead.
     hook = ApprovalHook(
         session_id=agent.conversation_id,
         approval_callback=None if json_mode else _console_approval,
+        origin="cli",
     )
     # OS sandbox gate (essentials round): refuses calls that violate the
     # sandbox policy BEFORE approval — refusals never prompt the user.

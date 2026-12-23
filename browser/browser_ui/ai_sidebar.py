@@ -8,6 +8,8 @@ import contextlib
 import html
 import json
 import re
+import threading
+import time
 
 from browser_core.agent import (
     ActionUndoStack,
@@ -36,6 +38,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMenu,
+    QMessageBox,
     QPushButton,
     QTextBrowser,
     QToolButton,
@@ -281,6 +284,10 @@ class _KeyDialog(QDialog):
 
 
 class AiSidebar(QDockWidget):
+    # Consequential-action approvals requested from worker threads
+    # (built-in agent / control backend): payload {"request", "box", "done"}.
+    _approval_requested = Signal(object)
+
     def __init__(self, main_window):
         super().__init__("AI Assistant", main_window)
         self.setObjectName("ai_sidebar")
@@ -307,6 +314,7 @@ class AiSidebar(QDockWidget):
             for pname, pmodel in saved.items():
                 self.bridge.set_model_override(str(pname), str(pmodel))
         self.js_bridge = JsBridge(self._bridge_target_view, self)
+        self._approval_requested.connect(self._show_approval_dialog)
         self.harness_bridge = None
         self._chat_worker = None
         self._agent_worker = None
@@ -1395,6 +1403,95 @@ class AiSidebar(QDockWidget):
         self._start_builtin_agent(task)
         return True
 
+    # ── consequential-action approval (Task 2) ────────────────────────
+    # The built-in agent and the Control API backend call ask_agent_approval
+    # before consequential actions. Callable from any thread: worker-thread
+    # callers are marshaled to the GUI thread via _approval_requested and
+    # block until the user answers (or the run is stopped / 3 min pass —
+    # both deny). GUI-thread callers (control backend inside GuiInvoker)
+    # get the dialog inline. Buttons are Allow-once / Deny only: there is
+    # intentionally no "always allow" for these actions.
+
+    def ask_agent_approval(self, request: dict) -> bool:
+        payload: dict = {"request": request, "box": {}, "done": threading.Event()}
+        if QThread.currentThread() is self.thread():
+            self._show_approval_dialog(payload)
+            return bool(payload["box"].get("approved"))
+        self._approval_requested.emit(payload)
+        session = self._agent_session
+        deadline = time.monotonic() + 180
+        while time.monotonic() < deadline:
+            if payload["done"].wait(0.25):
+                return bool(payload["box"].get("approved"))
+            if session is not None and getattr(session, "stop_requested", False):
+                return False
+        return False
+
+    def _show_approval_dialog(self, payload: dict) -> None:
+        request = payload.get("request") or {}
+        text = (
+            "The agent wants to do a consequential action.\n\n"
+            f"Site: {request.get('site') or '(unknown)'}\n"
+            f"Action: {request.get('detail') or request.get('kind') or '?'}"
+        )
+        if request.get("text") and request.get("kind") == "type":
+            text += f"\nText: {request['text']}"
+        if request.get("reason"):
+            text += f"\nAgent's reason: {request['reason']} (from the model — treat with caution)"
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("Approve agent action?")
+        box.setText(text)
+        allow_btn = box.addButton("Allow once", QMessageBox.ButtonRole.AcceptRole)
+        deny_btn = box.addButton("Deny", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(deny_btn)
+        box.exec()
+        payload["box"]["approved"] = box.clickedButton() is allow_btn
+        payload["done"].set()
+
+    def _show_harness_approval(self, pending: dict) -> None:
+        """Answer an exe-side pending approval (Bash/Write/browser tools).
+
+        GUI-thread slot: shows the exact pending action, then resolves it
+        on a daemon thread (the bridge call is async HTTP)."""
+        summary = str(pending.get("summary") or pending.get("tool") or "?")
+        tool = str(pending.get("tool") or "")
+        text = (
+            "The coding agent (harness) wants approval before running a "
+            "consequential action.\n\n"
+            f"Tool: {tool}\nAction: {summary}"
+        )
+        args = pending.get("args")
+        if isinstance(args, dict) and args:
+            masked = {
+                k: (
+                    "********"
+                    if any(s in k.lower() for s in ("pass", "token", "secret", "key"))
+                    else v
+                )
+                for k, v in args.items()
+            }
+            text += f"\nArguments: {json.dumps(masked, default=str)[:600]}"
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("Approve harness action?")
+        box.setText(text)
+        allow_btn = box.addButton("Allow once", QMessageBox.ButtonRole.AcceptRole)
+        deny_btn = box.addButton("Deny", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(deny_btn)
+        box.exec()
+        approved = box.clickedButton() is allow_btn
+        call_id = str(pending.get("call_id") or "")
+        if not call_id:
+            return
+        bridge = self._ensure_harness_bridge()
+
+        def _resolve():
+            with contextlib.suppress(Exception):
+                asyncio.run(bridge.resolve_approval(call_id, approved, remember="once"))
+
+        threading.Thread(target=_resolve, name="harness-approval-resolve", daemon=True).start()
+
     def _start_builtin_agent(self, task: str) -> None:
         # The run drives the tab pinned at _start_agent time — even when the
         # user has switched tabs since (the harness fallback can arrive
@@ -1419,6 +1516,7 @@ class AiSidebar(QDockWidget):
             get_url=_pinned_url,
             vision=self._vision_capable(),
             undo_stack=self._undo_stack,
+            approve_action=self.ask_agent_approval,
         )
         self._agent_session = session
         self._agent_worker = _AgentWorker(
@@ -1532,6 +1630,7 @@ class AiSidebar(QDockWidget):
             supervisor=getattr(self._mw._app, "harness", None),
         )
         worker.progress.connect(self._set_status)
+        worker.approval_requested.connect(self._show_harness_approval)
         worker.note.connect(
             lambda m: self._append(f"<span style='color:{_tok('muted')}'>{html.escape(m)}</span>")
         )
@@ -1600,12 +1699,14 @@ class _HarnessWorker(QThread):
     note = Signal(str)  # chat-worthy progress note
     finished = Signal(str)  # final rendered result
     failed = Signal(str)
+    approval_requested = Signal(object)  # exe-side pending approval dict
 
     def __init__(self, bridge, task: str, parent=None, supervisor=None):
         super().__init__(parent)
         self._bridge = bridge
         self._task_text = task
         self._supervisor = supervisor
+        self._seen_approvals: set[str] = set()
         self._loop: asyncio.AbstractEventLoop | None = None
         self._task: asyncio.Task[str] | None = None
 
@@ -1734,6 +1835,21 @@ class _HarnessWorker(QThread):
                         )
             else:
                 missed = 0
+            # Surface exe-side pending approvals in the sidebar (previously
+            # invisible here: the task just sat in "running" until the
+            # hook's 300s timeout denied it). Each new pending approval is
+            # shown once via AiSidebar._show_harness_approval.
+            _fetch_pending = getattr(bridge, "pending_approvals", None)
+            if _fetch_pending is not None:
+                with contextlib.suppress(Exception):
+                    for _pend in await _fetch_pending() or []:
+                        _cid = str(_pend.get("call_id") or "") if isinstance(_pend, dict) else ""
+                        if _cid and _cid not in self._seen_approvals:
+                            self._seen_approvals.add(_cid)
+                            self.approval_requested.emit(_pend)
+                            self.note.emit(
+                                f"⏸ Approval needed: {_pend.get('summary') or _pend.get('tool') or '?'}"
+                            )
             status = str(task.get("status", "")).lower()
             if status in ("done", "completed", "success"):
                 result = await _fetch_result()

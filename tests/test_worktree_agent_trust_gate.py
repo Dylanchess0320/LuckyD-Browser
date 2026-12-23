@@ -45,7 +45,7 @@ def ctx():
 
 @pytest.fixture()
 def hook(trust_tmp):
-    return ApprovalHook(session_id="worktree-agent-approval")
+    return ApprovalHook(origin="cli", session_id="worktree-agent-approval")
 
 
 _ARGS = {"task": "add a file"}
@@ -71,7 +71,9 @@ class TestWorktreeAgentRequiresApproval:
             captured.append(request)
             return ToolApprovalResult(approved=False, reason="not today")
 
-        hook = ApprovalHook(approval_callback=_deny, session_id="worktree-agent-approval")
+        hook = ApprovalHook(
+            origin="cli", approval_callback=_deny, session_id="worktree-agent-approval"
+        )
         result = hook.before_tool("WorktreeAgent", {"_id": "c1", **_ARGS}, ctx)
         # None would mean "proceed without approval" — the old bypass.
         assert result is not None
