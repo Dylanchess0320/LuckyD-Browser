@@ -1,5 +1,12 @@
 # LuckyD Browser - Release Notes
 
+## [11.3.1] - tab-agent approval gates - 2026-12-23
+
+**[`LuckyDBrowserSetup-11.3.1.exe`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.3.1/LuckyDBrowserSetup-11.3.1.exe)** - Windows 10/11 x64, per-user install, no admin needed.
+**[`LuckyDBrowser-Portable-11.3.1.zip`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.3.1/LuckyDBrowser-Portable-11.3.1.zip)** - unzip and run, for locked-down PCs.
+
+Security patch: the built-in tab agent asks before clicking, typing, or navigating; page text is fenced as untrusted so a malicious page cannot steer it while you are logged in.
+
 ## [11.3.0] — review fixes + dependency security — 2026-12-16
 
 **[`LuckyDBrowserSetup-11.3.0.exe`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.3.0/LuckyDBrowserSetup-11.3.0.exe)** — Windows 10/11 x64 · per-user install · no admin needed.

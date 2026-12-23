@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [11.3.1] - 2026-12-23
+
+Security patch: bridge approval hook and prompt-injection approval gates.
+The built-in tab agent asks before clicking, typing, or navigating;
+page text is fenced as untrusted; typing always asks; unknown keys are
+treated as Enter; fail-closed deny when no approver is registered.
+
 ## [11.3.0] - 2026-12-18
 
 Electron 45 release: the UI shell moves from Electron 41.10.7 to 45.8.2
