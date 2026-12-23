@@ -263,7 +263,7 @@ class BrowserTypeTool(ToolBase):
 
 class BrowserSnapshotTool(ToolBase):
     name = "BrowserSnapshot"
-    permission_level = "REQUIRES_APPROVAL"  # matches the approval-hook table
+    permission_level = "ALWAYS_ALLOW"  # read-only page text; matches the approval-hook table
     description = (
         "Get a text snapshot of the current page (interactive elements, headings, links, etc.)."
     )

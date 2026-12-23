@@ -203,7 +203,11 @@ class TestApprovalHook:
     def test_auto_mode(self, isolated_trust):
         trust.get_policy().set_mode("auto")
         hook = self._hook()
-        assert hook.before_tool("Bash", {"_id": "1", "command": "ls"}, _ctx()) is None
+        # Non-consequential tool auto-approves under mode=auto…
+        assert hook.before_tool("Glob", {"_id": "1", "pattern": "*"}, _ctx()) is None
+        # …but consequential Bash still asks individually (Task 2 policy).
+        decision, _ = hook.evaluate_policy("Bash", {"_id": "2", "command": "ls"}, _ctx())
+        assert decision == "needs_approval"
 
     def test_step_through_asks_even_readonly(self, isolated_trust):
         trust.get_policy().set_mode("step-through")
@@ -237,8 +241,11 @@ class TestApprovalHook:
         assert hook.resolve_approval("call-1", True, remember="session")
         t.join(timeout=5)
         assert outcome["result"] is None  # approved -> no interception
-        # session memory: next call auto-approved
-        assert hook.before_tool("Bash", {"_id": "call-2", "command": "ls"}, _ctx()) is None
+        # Task 2 policy: remember=session is not stored for consequential
+        # Bash — the next call asks again.
+        assert "bash" not in hook._session_allow
+        decision, _ = hook.evaluate_policy("Bash", {"_id": "call-2", "command": "ls"}, _ctx())
+        assert decision == "needs_approval"
 
     def test_queued_approval_deny(self, isolated_trust):
         hook = self._hook()

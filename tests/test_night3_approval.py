@@ -58,11 +58,15 @@ def test_bash_needs_approval_by_default(hook, ctx):
     assert decision == "needs_approval"
 
 
-def test_auto_mode_approves_everything(hook, ctx):
+def test_auto_mode_approves_non_consequential_only(hook, ctx):
+    # Task 2 policy: mode=auto still skips non-consequential tools, but
+    # consequential calls (Bash etc.) always ask individually.
     hook.policy.set_mode("auto")
-    decision, reason = hook.evaluate_policy("Bash", {"command": "rm -rf /"}, ctx)
+    decision, reason = hook.evaluate_policy("Glob", {"pattern": "*"}, ctx)
     assert decision == "approved"
     assert "auto" in reason
+    decision, _ = hook.evaluate_policy("Bash", {"command": "rm -rf /"}, ctx)
+    assert decision == "needs_approval"
 
 
 def test_step_through_asks_even_for_read(hook, ctx):
@@ -100,8 +104,9 @@ def test_auto_approve_low_risk_mode(hook, ctx):
 
 
 def test_session_remember_approves_later_calls(hook, ctx):
-    hook._apply_remember("Bash", {"command": "ls"}, "session", approved=True)
-    decision, reason = hook.evaluate_policy("Bash", {"command": "ls"}, ctx)
+    # Non-consequential tool: session memory sticks (casing-insensitive).
+    hook._apply_remember("Glob", {"pattern": "*"}, "session", approved=True)
+    decision, reason = hook.evaluate_policy("Glob", {"pattern": "*"}, ctx)
     assert decision == "approved"
     assert "session" in reason
 
@@ -113,9 +118,10 @@ def test_session_remember_not_applied_when_denied(hook, ctx):
 
 
 def test_always_remember_sets_scope_policy(hook, ctx):
-    hook._apply_remember("Bash", {"command": "ls"}, "always", approved=True)
-    assert hook.policy.scope_policy("shell") == "allow"
-    decision, _ = hook.evaluate_policy("Bash", {"command": "ls"}, ctx)
+    # Non-consequential NORMAL tool in an ask-by-default scope (agents).
+    hook._apply_remember("SubAgent", {"task": "x"}, "always", approved=True)
+    assert hook.policy.scope_policy("agents") == "allow"
+    decision, _ = hook.evaluate_policy("SubAgent", {"task": "x"}, ctx)
     assert decision == "approved"
 
 
@@ -238,8 +244,10 @@ def test_queued_approval_resolved_from_ui(trust_tmp):
     t.join(timeout=10)
     assert outcome["res"] is None  # approved → tool proceeds
     assert hook.pending_requests() == []
-    # remember=session recorded (stored lowercased so any casing counts)
-    assert "bash" in hook._session_allow
+    # Task 2 policy: remember=session is NOT stored for consequential Bash.
+    assert "bash" not in hook._session_allow
+    decision, _ = hook.evaluate_policy("Bash", {"command": "ls"}, ctx)
+    assert decision == "needs_approval"
 
 
 def test_queued_approval_denied_from_ui(trust_tmp):

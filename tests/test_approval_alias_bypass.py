@@ -136,7 +136,9 @@ class TestAliasNeverBypassesApproval:
     def test_session_remember_covers_alias(self, hook, ctx):
         # Approving the canonical tool for the session covers the alias
         # (and vice versa): both canonicalize to the same memory key.
-        hook._apply_remember("Bash", {"command": "ls"}, "session", approved=True)
-        decision, reason = hook.evaluate_policy("Shell", {"command": "ls"}, ctx)
+        # Non-consequential canonical/alias pair (Bash is consequential:
+        # session memory no longer applies to it, Task 2 policy).
+        hook._apply_remember("BrowserNavigate", {"url": "https://example.com/"}, "session", approved=True)
+        decision, reason = hook.evaluate_policy("Navigate", {"url": "https://example.com/"}, ctx)
         assert decision == "approved"
         assert "session" in reason
