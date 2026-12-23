@@ -22,6 +22,7 @@ first_run_setup needs no Qt stub at all (stdlib only) but is covered here.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -70,11 +71,17 @@ class _SignalDescriptor:
         return bound
 
 
-class _QtObjectStub:
-    """Instantiable, subclassable QObject stand-in (records the parent)."""
+if os.environ.get("LUCKYD_TEST_REAL_QT") == "1":
+    # Real mode: tests pass _QtObjectStub() as a QObject parent — only a
+    # genuine QObject is accepted by the real bridge __init__ chain.
+    from PySide6.QtCore import QObject as _QtObjectStub
+else:
 
-    def __init__(self, *args, **kwargs) -> None:
-        self._stub_parent = args[0] if args else kwargs.get("parent")
+    class _QtObjectStub:  # type: ignore[no-redef]
+        """Instantiable, subclassable QObject stand-in (records the parent)."""
+
+        def __init__(self, *args, **kwargs) -> None:
+            self._stub_parent = args[0] if args else kwargs.get("parent")
 
 
 def _slot_factory(*types, **kwargs):
@@ -104,23 +111,28 @@ def _stub_module(name: str) -> types.ModuleType:
     return module
 
 
-_qtcore_stub = _stub_module("PySide6.QtCore")
-_qtcore_stub.QObject = _QtObjectStub
-_qtcore_stub.Signal = _SignalDescriptor
-_qtcore_stub.Slot = _slot_factory
-_pyside_stub = _stub_module("PySide6")
-_pyside_stub.__path__ = []  # mark as a package for submodule imports
-_pyside_stub.QtCore = _qtcore_stub
-sys.modules["PySide6"] = _pyside_stub
-sys.modules["PySide6.QtCore"] = _qtcore_stub
-for _sub in ("QtGui", "QtWidgets", "QtWebEngineCore", "QtWebEngineWidgets"):
-    _sub_stub = _stub_module(f"PySide6.{_sub}")
-    setattr(_pyside_stub, _sub, _sub_stub)
-    sys.modules[f"PySide6.{_sub}"] = _sub_stub
-# Force a fresh import of the modules under test against the stubs above,
-# even if an earlier test module in the session imported them with real Qt.
-for _name in ("browser_core.translate_bridge", "browser_core.pip_bridge", "browser_core.autofill"):
-    sys.modules.pop(_name, None)
+# Custom stub install only in stub mode (no real PySide6 preloaded by
+# conftest). Under LUCKYD_TEST_REAL_QT=1 the real QObject/Signal/Slot are
+# used; wholesale-replacing sys.modules["PySide6*"] here would poison
+# every real-Qt suite collected afterwards.
+if os.environ.get("LUCKYD_TEST_REAL_QT") != "1":
+    _qtcore_stub = _stub_module("PySide6.QtCore")
+    _qtcore_stub.QObject = _QtObjectStub
+    _qtcore_stub.Signal = _SignalDescriptor
+    _qtcore_stub.Slot = _slot_factory
+    _pyside_stub = _stub_module("PySide6")
+    _pyside_stub.__path__ = []  # mark as a package for submodule imports
+    _pyside_stub.QtCore = _qtcore_stub
+    sys.modules["PySide6"] = _pyside_stub
+    sys.modules["PySide6.QtCore"] = _qtcore_stub
+    for _sub in ("QtGui", "QtWidgets", "QtWebEngineCore", "QtWebEngineWidgets"):
+        _sub_stub = _stub_module(f"PySide6.{_sub}")
+        setattr(_pyside_stub, _sub, _sub_stub)
+        sys.modules[f"PySide6.{_sub}"] = _sub_stub
+    # Force a fresh import of the modules under test against the stubs above,
+    # even if an earlier test module in the session imported them with real Qt.
+    for _name in ("browser_core.translate_bridge", "browser_core.pip_bridge", "browser_core.autofill"):
+        sys.modules.pop(_name, None)
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _BROWSER_DIR = _REPO_ROOT / "browser"
@@ -135,6 +147,32 @@ import browser_core.translate_bridge as tb
 from browser_core.pip_bridge import PipBridge
 from browser_core.translate import TranslateError
 from browser_core.translate_bridge import TranslateBridge
+
+if os.environ.get("LUCKYD_TEST_REAL_QT") == "1":
+    # Real SignalInstance has no recording `.emitted` list; these suites
+    # assert on emissions. Swap each bridge class's signal descriptors for
+    # this file's recording descriptor (connect/emit semantics identical,
+    # plus .emitted) — production emit() calls are unaffected.
+    for _cls, _sig, _types in (
+        (TranslateBridge, "offerDecide", (str, str)),
+        (TranslateBridge, "pageTranslated", (str, str)),
+        (TranslateBridge, "translateFailed", (str, str)),
+        (PipBridge, "pipOpened", (str,)),
+        (autofill_mod.AutofillBridge, "loginsReady", (str, str)),
+        (autofill_mod.AutofillBridge, "fillReady", (str, str, str)),
+    ):
+        _desc = _SignalDescriptor(*_types)
+        _desc._name = _sig
+        setattr(_cls, _sig, _desc)
+
+def _assert_parent(obj, parent) -> None:
+    # Stub mode records the parent on _stub_parent; real QObject keeps it
+    # queryable via parent(). Same strength, different accessor.
+    if os.environ.get("LUCKYD_TEST_REAL_QT") == "1":
+        assert obj.parent() is parent
+    else:
+        assert obj._stub_parent is parent
+
 
 FRENCH = (
     "Bonjour, ceci est un article rédigé en français. Il contient plusieurs "
@@ -235,7 +273,7 @@ def test_init_stores_settings_provider_and_parent() -> None:
     bridge = TranslateBridge(settings, lambda: "https://a.fr/", parent=parent)
     assert bridge._settings is settings
     assert bridge._current_url() == "https://a.fr/"
-    assert bridge._stub_parent is parent
+    _assert_parent(bridge, parent)
     assert bridge._pending == set()
     assert list(bridge._pending_order) == []
 
@@ -610,7 +648,7 @@ def test_install_factory_binds_page_url_and_parent() -> None:
     assert isinstance(page_bridge, TranslateBridge)
     assert page_bridge._current_url() == "https://site.example/page"
     assert page_bridge._active_host() == "site.example"
-    assert page_bridge._stub_parent is parent
+    _assert_parent(page_bridge, parent)
 
 
 @pytest.mark.parametrize(
@@ -664,9 +702,9 @@ def _make_pip_bridge(open_result=True):
 def test_pip_init_stores_callbacks_and_parent() -> None:
     parent = _QtObjectStub()
     bridge, _, _ = _make_pip_bridge()
-    assert bridge._stub_parent is None
+    _assert_parent(bridge, None)
     with_parent = PipBridge(lambda d: True, lambda m: None, parent=parent)
-    assert with_parent._stub_parent is parent
+    _assert_parent(with_parent, parent)
 
 
 def test_pop_out_direct_success_opens_and_emits() -> None:
@@ -830,7 +868,7 @@ def test_pip_install_registers_object_and_factory() -> None:
     parent = _QtObjectStub()
     per_page = factory(SimpleNamespace(), parent)
     assert isinstance(per_page, PipBridge)
-    assert per_page._stub_parent is parent
+    _assert_parent(per_page, parent)
     per_page.popOut("tok", "https://cdn.example/v.mp4", "", "{}")
     assert len(opened) == 1
     assert per_page.pipOpened.emitted == [("tok",)]

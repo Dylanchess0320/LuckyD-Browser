@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 import sys
 import threading
 from contextlib import contextmanager
@@ -71,17 +72,47 @@ class _FakeSignal:
             slot(*args)
 
 
-for _mod in (
-    "PySide6",
-    "PySide6.QtCore",
-    "PySide6.QtGui",
-    "PySide6.QtWidgets",
-    "PySide6.QtWebEngineCore",
-    "PySide6.QtWebEngineWidgets",
-):
-    sys.modules[_mod] = MagicMock()
-sys.modules["PySide6.QtCore"].QObject = _QtObjectStub
-sys.modules["PySide6.QtCore"].Signal = lambda *types: _FakeSignal(*types)
+# Wholesale stub install only when no real PySide6 was preloaded by
+# conftest (LUCKYD_TEST_REAL_QT=1); replacing sys.modules entries under a
+# real install silently poisons every real-Qt suite collected afterwards.
+if os.environ.get("LUCKYD_TEST_REAL_QT") != "1":
+    for _mod in (
+        "PySide6",
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "PySide6.QtWidgets",
+        "PySide6.QtWebEngineCore",
+        "PySide6.QtWebEngineWidgets",
+    ):
+        sys.modules[_mod] = MagicMock()
+    sys.modules["PySide6.QtCore"].QObject = _QtObjectStub
+    sys.modules["PySide6.QtCore"].Signal = lambda *types: _FakeSignal(*types)
+
+# Real-Qt mode: see test_cov_control_server._fake_event_loop — a real
+# QEventLoop.exec() without a QApplication never returns, and the scripted
+# pages answer synchronously, so an instant fake loop preserves the
+# timing contract the stub suites relied on.
+class _FakeEventLoop:
+    def exec(self):  # noqa: N802 - Qt API name
+        return 0
+
+    def quit(self):
+        pass
+
+
+class _FakeTimer:
+    @staticmethod
+    def singleShot(_ms, _cb):  # noqa: N802 - Qt API name
+        pass
+
+
+@pytest.fixture(autouse=True)
+def _fake_event_loop(monkeypatch):
+    if os.environ.get("LUCKYD_TEST_REAL_QT") == "1":
+        _qtcore = sys.modules["PySide6.QtCore"]
+        monkeypatch.setattr(_qtcore, "QEventLoop", _FakeEventLoop, raising=False)
+        monkeypatch.setattr(_qtcore, "QTimer", _FakeTimer, raising=False)
+
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _BROWSER_DIR = _REPO_ROOT / "browser"

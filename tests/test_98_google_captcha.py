@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -33,7 +34,8 @@ class _QtInterceptorStub:
         pass
 
 
-sys.modules["PySide6.QtWebEngineCore"].QWebEngineUrlRequestInterceptor = _QtInterceptorStub
+if os.environ.get("LUCKYD_TEST_REAL_QT") != "1":
+    sys.modules["PySide6.QtWebEngineCore"].QWebEngineUrlRequestInterceptor = _QtInterceptorStub
 
 
 class _QtPageStub:
@@ -59,8 +61,9 @@ def _webview_module():
     (cf. AGENTS.md). When the full suite runs, test_crash_ui already imported
     the module with its own stubs — then this is a no-op returning it.
     """
-    sys.modules["PySide6.QtWebEngineCore"].QWebEnginePage = _QtPageStub
-    sys.modules["PySide6.QtWebEngineWidgets"].QWebEngineView = _QtViewStub
+    if os.environ.get("LUCKYD_TEST_REAL_QT") != "1":
+        sys.modules["PySide6.QtWebEngineCore"].QWebEnginePage = _QtPageStub
+        sys.modules["PySide6.QtWebEngineWidgets"].QWebEngineView = _QtViewStub
     import browser_ui.web_view as wv
 
     return wv
@@ -425,6 +428,13 @@ def _loaded_url(wv, view) -> str:
     constructor arg instead of toString().
     """
     assert len(view.loaded) == 1
+    loaded = view.loaded[0]
+    # Real QUrl (LUCKYD_TEST_REAL_QT=1): read the URL back off the object.
+    _ts = getattr(loaded, "toString", None)
+    if callable(_ts):
+        _val = _ts()
+        if isinstance(_val, str) and _val:
+            return _val
     qurl_mock = wv.QUrl
     assert qurl_mock.call_args is not None
     return qurl_mock.call_args[0][0]

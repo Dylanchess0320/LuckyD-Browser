@@ -17,6 +17,7 @@ from __future__ import annotations
 import http.client
 import json
 import sqlite3
+import os
 import sys
 import threading
 from http.server import ThreadingHTTPServer
@@ -43,11 +44,17 @@ for _mod in (
         sys.modules[_mod] = MagicMock()
 
 
-class _QtObjectStub:
-    """Instantiable QObject stand-in (subclassing a MagicMock degrades)."""
+if os.environ.get("LUCKYD_TEST_REAL_QT") == "1":
+    # Real mode: production bridges call QObject.__init__(parent) — only a
+    # genuine QObject is accepted as a parent.
+    from PySide6.QtCore import QObject as _QtObjectStub
+else:
 
-    def __init__(self, *args, **kwargs):
-        pass
+    class _QtObjectStub:  # type: ignore[no-redef]
+        """Instantiable QObject stand-in (subclassing a MagicMock degrades)."""
+
+        def __init__(self, *args, **kwargs):
+            pass
 
 
 class _FakeSignal:
@@ -99,12 +106,14 @@ class _ScriptStub:
         self._injection_point = point
 
 
-sys.modules["PySide6.QtCore"].QObject = _QtObjectStub
-sys.modules["PySide6.QtCore"].Signal = lambda *types: _FakeSignal(*types)
+if os.environ.get("LUCKYD_TEST_REAL_QT") != "1":
+    sys.modules["PySide6.QtCore"].QObject = _QtObjectStub
+    sys.modules["PySide6.QtCore"].Signal = lambda *types: _FakeSignal(*types)
 # AutofillBridge decorates slots with @Slot: under the stub it must be an
 # identity decorator or the methods degrade to MagicMock instances.
-sys.modules["PySide6.QtCore"].Slot = lambda *types, **kwargs: lambda fn: fn
-sys.modules["PySide6.QtWebEngineCore"].QWebEngineScript = _ScriptStub
+if os.environ.get("LUCKYD_TEST_REAL_QT") != "1":
+    sys.modules["PySide6.QtCore"].Slot = lambda *types, **kwargs: lambda fn: fn
+    sys.modules["PySide6.QtWebEngineCore"].QWebEngineScript = _ScriptStub
 
 from browser_core.autofill import AutofillBridge, new_token
 from browser_core.password_manager import (
@@ -493,8 +502,9 @@ class TestAutofillBridge:
             def url(self):
                 return _Url(self._url)
 
-        class _Channel:
+        class _Channel(_QtObjectStub):
             def __init__(self, parent):
+                super().__init__()
                 self.parent = parent
                 self.objects = {}
 
@@ -548,8 +558,9 @@ class TestAutofillBridge:
     def test_page_factories_create_fresh_objects_per_channel(self, monkeypatch):
         import browser_core.autofill as autofill_module
 
-        class _Channel:
+        class _Channel(_QtObjectStub):
             def __init__(self, _parent):
+                super().__init__()
                 self.objects = {}
 
             def registerObject(self, name, obj):  # noqa: N802

@@ -7,6 +7,7 @@ crashed URL (spawning a fresh renderer) plus an error toast.
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -50,8 +51,9 @@ class _WebViewBaseStub:
         pass
 
 
-sys.modules["PySide6.QtWebEngineCore"].QWebEnginePage = _WebPageBaseStub
-sys.modules["PySide6.QtWebEngineWidgets"].QWebEngineView = _WebViewBaseStub
+if os.environ.get("LUCKYD_TEST_REAL_QT") != "1":
+    sys.modules["PySide6.QtWebEngineCore"].QWebEnginePage = _WebPageBaseStub
+    sys.modules["PySide6.QtWebEngineWidgets"].QWebEngineView = _WebViewBaseStub
 
 from browser_ui.theme import palette as _theme_palette
 from browser_ui.web_view import (

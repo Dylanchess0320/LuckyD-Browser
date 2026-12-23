@@ -7,6 +7,7 @@ model swaps in on the signal; merging is a pure tested function.
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 from types import MethodType, SimpleNamespace
@@ -36,7 +37,8 @@ class _LineEditStub:
         pass
 
 
-sys.modules["PySide6.QtWidgets"].QLineEdit = _LineEditStub
+if os.environ.get("LUCKYD_TEST_REAL_QT") != "1":
+    sys.modules["PySide6.QtWidgets"].QLineEdit = _LineEditStub
 
 
 # _CompletionLoader needs a real QThread base. The updater suites set one
