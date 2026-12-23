@@ -1956,8 +1956,8 @@ async def _connect_mcp(agent: CodingAgent, verbose: bool = True) -> None:
             print(f"  [MCP] Connection: {e}")
 
 
-async def run_one_shot(agent: CodingAgent, message: str):
-    """Single query mode with streaming."""
+async def run_one_shot(agent: CodingAgent, message: str) -> int:
+    """Single query mode with streaming. Returns the process exit code."""
     _ensure_all_heavy()
     await _connect_mcp(agent)
     agent.stream_callback = ui.stream_token
@@ -1965,6 +1965,7 @@ async def run_one_shot(agent: CodingAgent, message: str):
     ui.start_streaming()
     ui.start_spinner("working…")
     result = ""
+    exit_code = 0
     try:
         # Shared run lock: never mutate shared state concurrently with a
         # scheduled run (or another process's interactive run).
@@ -1973,12 +1974,14 @@ async def run_one_shot(agent: CodingAgent, message: str):
     except Exception as e:
         ui.error(f"Agent error: {e}")
         result = ""
+        exit_code = 1
     finally:
         ui.stop_spinner()
         ui.end_streaming()
     if result and not ui.streamed_chars:
         ui.finish_response(result)
     ui.play_done_sound()
+    return exit_code
 
 
 def _emit_agent_event(payload: dict) -> None:
@@ -1987,8 +1990,11 @@ def _emit_agent_event(payload: dict) -> None:
     sys.stdout.flush()
 
 
-async def run_one_shot_json(agent: CodingAgent, message: str):
-    """Single query mode -- clean JSON-line output for editor extensions."""
+async def run_one_shot_json(agent: CodingAgent, message: str) -> int:
+    """Single query mode -- clean JSON-line output for editor extensions.
+
+    Returns the process exit code (1 when the agent run raised).
+    """
     _ensure_all_heavy()
     await _connect_mcp(agent, verbose=False)
     agent.stream_callback = lambda token: _emit_agent_event({"type": "token", "text": token})
@@ -2000,12 +2006,13 @@ async def run_one_shot_json(agent: CodingAgent, message: str):
             result = await agent.run(message)
     except Exception as e:
         _emit_agent_event({"type": "error", "text": str(e)})
-        return
+        return 1
     finally:
         sys.stdout.flush()
     if result:
         _emit_agent_event({"type": "result", "text": result[:100000]})
     _emit_agent_event({"type": "done"})
+    return 0
 
 
 def _post_handoff_receipt(agent: CodingAgent) -> None:
@@ -3255,8 +3262,11 @@ def _run_agent(
     json_mode: bool,
     resume_session_id: str,
     one_shot: str,
-) -> None:
-    """Creates the agent, wires hooks, restores session, and runs the main loop."""
+) -> int:
+    """Creates the agent, wires hooks, restores session, and runs the main loop.
+
+    Returns the exit code for one-shot runs (0 for the REPL).
+    """
     _ensure_all_heavy()
     # Create agent
     agent = CodingAgent(
@@ -3325,12 +3335,13 @@ def _run_agent(
             est_line = agent.cost_tracker.estimate_summary(model=model, turns=estimate_turns)
             print(f"  [Cost] {est_line}")
 
+    exit_code = 0
     try:
         if one_shot:
             if json_mode:
-                asyncio.run(run_one_shot_json(agent, one_shot))
+                exit_code = asyncio.run(run_one_shot_json(agent, one_shot))
             else:
-                asyncio.run(run_one_shot(agent, one_shot))
+                exit_code = asyncio.run(run_one_shot(agent, one_shot))
         else:
             asyncio.run(run_repl(agent))
     finally:
@@ -3343,6 +3354,7 @@ def _run_agent(
             loop.close()
         except Exception:
             pass
+    return exit_code
 
 
 def main():
@@ -3391,7 +3403,22 @@ def main():
     cfg, model = _validate_api_key(cfg, one_shot, model)
 
     # Run the agent session
-    _run_agent(cfg, model, temperature, permission_mode, json_mode, resume_session_id, one_shot)
+    exit_code = _run_agent(
+        cfg, model, temperature, permission_mode, json_mode, resume_session_id, one_shot
+    )
+    if one_shot:
+        # Print-mode hang protection: background threads (spinner, MCP,
+        # free-model detection) can keep the interpreter alive after the
+        # answer is printed and cleanup has run. Hard-exit here -- after
+        # output and cleanup, with the run's real exit code -- instead of
+        # inside end_streaming(), which used to lose unstreamed answers
+        # and report success (0) for failed runs.
+        with contextlib.suppress(Exception):
+            sys.stdout.flush()
+        with contextlib.suppress(Exception):
+            sys.stderr.flush()
+        os._exit(exit_code)
+    return exit_code
 
 
 if __name__ == "__main__":
