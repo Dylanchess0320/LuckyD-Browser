@@ -142,13 +142,17 @@ sidebar agent uses, so anything that can read a snapshot can drive the page.
 ## CDP remote debugging
 
 Qt WebEngine exposes Chrome DevTools Protocol on loopback
-(`127.0.0.1:9222`) at startup. The agent's CDP driver, GPU-safe
-screenshots, and the Network Monitor all need it, and it cannot be
-enabled at runtime — so it defaults ON. It never binds a network
-interface (same trust domain as the Control API above). To disable it,
-uncheck **Settings → CDP remote debugging** (restart to apply) or set
-`LUCKYD_CDP_DEBUG=0`; `/status` then reports `"cdp": "disabled"` and
-agent vision/deep control degrade to the JS driver.
+(`127.0.0.1:9222`) at startup **when enabled**. The agent's CDP driver,
+GPU-safe screenshots, and the Network Monitor need it, and it cannot be
+enabled at runtime — but it **defaults OFF** (since 2026-12-15): the
+port is unauthenticated, so any program running on this PC under your
+user account could use it to read pages and evaluate JavaScript in any
+tab, and an always-open CDP port is also an automation tell some sites
+key on. Enable it only while actively using agent vision/deep control:
+**Settings → CDP remote debugging** (restart to apply) or
+`LUCKYD_CDP_DEBUG=1`. When off, `LUCKYD_CDP_DEBUG=0` forces it off,
+`/status` reports `"cdp": "disabled"`, and agent vision/deep control
+degrade to the JS driver. It never binds a network interface.
 
 ## Harness mode (luckyd-code.exe backend)
 
