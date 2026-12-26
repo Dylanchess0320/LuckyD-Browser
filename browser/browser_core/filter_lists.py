@@ -10,6 +10,8 @@ any previously installed list untouched on disk.
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -156,10 +158,23 @@ def update_lists(ids: list[str] | None = None) -> dict[str, object]:
             probe.parse_text(text)
             if probe.rule_count + probe.exception_count == 0:
                 raise ValueError("download parsed to zero rules (bad list?)")
+
+            def _atomic_write(target: Path, content: str) -> None:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                fd, tmp_name = tempfile.mkstemp(
+                    prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent)
+                )
+                tmp_path = Path(tmp_name)
+                try:
+                    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                        fh.write(content)
+                    tmp_path.replace(target)
+                except BaseException:
+                    tmp_path.unlink(missing_ok=True)
+                    raise
+
             data_path = _data_path(entry["id"])
-            tmp = data_path.with_suffix(".tmp")
-            tmp.write_text(text, encoding="utf-8")
-            tmp.replace(data_path)
+            _atomic_write(data_path, text)
             meta = {
                 "id": entry["id"],
                 "fetched_at": time.time(),
@@ -168,9 +183,7 @@ def update_lists(ids: list[str] | None = None) -> dict[str, object]:
                 "exceptions": probe.exception_count,
                 "skipped": probe.skipped_count,
             }
-            meta_tmp = _meta_path(entry["id"]).with_suffix(".tmp")
-            meta_tmp.write_text(json.dumps(meta, indent=1), encoding="utf-8")
-            meta_tmp.replace(_meta_path(entry["id"]))
+            _atomic_write(_meta_path(entry["id"]), json.dumps(meta, indent=1))
             results.append({"id": entry["id"], "state": "ok", "rules": probe.rule_count})
         except Exception as exc:
             results.append({"id": entry["id"], "state": "error", "error": str(exc)})

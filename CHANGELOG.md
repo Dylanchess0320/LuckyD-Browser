@@ -7,6 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Browser: restored the in-app updater on top of the hardened `updater.py`
+  (GitHub API with Atom rate-limit fallback, pinned asset selection,
+  SHA-256/size verification, retrying download). Startup auto-check is
+  opt-out in Settings → Updates; frozen Windows builds download and run the
+  installer silently, other builds open the release page.
+- Browser: test suite is green on Linux — the FFmpeg media check now
+  validates the Linux `.so` wheel layout, and the real-WebEngine keystroke
+  test uses a QEventLoop so repeated runs no longer segfault.
+- LuckyD Code: **zero mypy typing debt** — all 17 grandfathered modules
+  fixed (71 errors), module-level `ignore_errors` overrides removed, and all
+  root CLI/server modules (`main.py`, `ui.py`, `web_server.py`, `bridge.py`,
+  `logging_setup.py`, etc.) now pass mypy cleanly.
+- Browser: hardened updater lifecycle & dialogs (`QThread` cleanup on exit,
+  silent-to-manual check promotion, `QProgressDialog` self-cancel/double-download
+  guards, safer Windows `.bat` installer script with `chcp 65001`, `%` escaping,
+  and deferred write, HTML escaping in About/update dialogs, streaming SHA-256 +
+  `.part` cleanup + HTTPS redirect check in `updater.py`, and Settings
+  **Check for Updates** no longer commits unsaved edits).
+- Browser: forced `PlainText` format in AI/harness approval dialogs to block
+  HTML injection, added loopback `Origin` validation on `TerminalServer`
+  WebSocket handshakes, and switched `filter_lists.update_lists()` to atomic
+  unique temp files.
+- LuckyD Code: fixed `CodingAgent.reset()` wiping global security hooks on
+  `/clear`, broken `bridge.py` `chat_stream` (`stream_callback` queue bridge),
+  `sandbox.py` rollback deleting `.git`/`.venv`/`node_modules`,
+  `core/parallel_executor.py` swallowing `BaseException`s and real-registry
+  `ToolBase.execute()` dispatch, `core/run_lock.py` async cancellation leak,
+  `core/mcp_client.py` stderr/pending/handshake leaks, `core/session_store.py`
+  atomic writes and punctuation-only ID collisions, `core/agent_loop.py`
+  unguarded max-turns summary call, `lsp_server.py` POSIX 3-slash `file://`
+  URI parsing + temp sync races, and `web_server.py` Trust/Schedules XSS,
+  bound-method `_approval_hook()`, `.luckyd-code` denial, `0o600` token perms,
+  `/api/clear` lock, atomic `_save_tasks()`, and `400` validation errors.
+- Packaging: `pip install .` now includes the root CLI modules and installs
+  `lucky-code` / `luckyd-code` console scripts; previously the wheel omitted
+  `main.py`, `agent.py`, `config.py`, etc.
+- Docs: tool count unified at 125 (browser README was stale at 98),
+  test/coverage claims updated to match the suite (~5,200 tests, ~90%
+  measured coverage), and update docs describe the active updater.
+
 ## [11.3.3] - 2026-12-23
 
 One-shot failure exit codes, blocklist hardening, Dependabot cleared.

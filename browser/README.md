@@ -12,7 +12,7 @@ Open the browser and everything else comes with it:
   status pills for the harness/AI/API, an **Ask LuckyD** answer box,
   one-tap tiles for every part of the platform, web search and your
   speed-dial shortcuts.
-- **Coding Agent HQ** — the `luckyd-code.exe` workspace (98 tools, memory
+- **Coding Agent HQ** — the `luckyd-code.exe` workspace (125 tools, memory
   graph, sessions, orchestration) opens **as a browser tab** via the ⚡
   toolbar button, `Ctrl+Shift+H`, the dashboard tile, or the sidebar's HQ
   button. The exe **auto-starts when the browser launches** (Settings toggle);
@@ -109,14 +109,14 @@ Output: `browser\installer\output\LuckyDBrowserSetup-2.2.0.exe`
 | AI | Sidebar (Ctrl+Shift+A): **Markdown chat bubbles**, live **harness status line**, chat with page context, FMHY tool search, autonomous agent that drives your **real visible tab** — watch every step live: orange highlight ring + 🤖 badge on the element it's about to click, step narration in the sidebar, Stop button always available. Popup windows open as normal tabs the agent can read, and JavaScript alert/confirm/prompt dialogs are auto-dismissed mid-task. **Ultra-fast + smart mode:** plan-first reasoning, stuck detection, no API key needed. **Vision steps are AUTO** — screenshots stream to the model every step when the selected model accepts images (gpt-4o, gemini, claude-sonnet, gemma3…), auto-disabled for text-only models, and image payloads now work on Gemini and Anthropic endpoints too |
 | Themes | 4 futuristic themes (Neon Night, Cyber Grove, Solar Dusk, Arctic Light) + a **secret Synthwave Sunset** (Konami code on the new-tab page) — live switch in Settings or `POST /theme`, **themed tab bar + toolbar**, glass toasts, command palette (Ctrl+K) |
 | Fun | **Offline runner arcade** on the error page, time-aware dashboard greetings, confetti for flawless workflow replays |
-| Updates | **Help > Check for Updates** opens the GitHub releases page (the in-app auto-updater is retired); Settings → Updates has the same button |
-| Harness | **🔌 Harness mode — DEFAULT ON** (AI sidebar): agent tasks run on the `luckyd-code.exe` backend — 98 tools, memory graph, orchestration — auto-started when needed, live progress, results in chat. Tasks auto-include Browser Control API instructions so the exe can drive your live tabs. Uncheck to use the in-browser agent |
+| Updates | **Help > Check for Updates** checks GitHub releases (API + Atom fallback), verifies SHA-256 when published, and on frozen Windows builds downloads + runs the installer silently; Settings → Updates has the same check and an auto-check toggle |
+| Harness | **🔌 Harness mode — DEFAULT ON** (AI sidebar): agent tasks run on the `luckyd-code.exe` backend — 125 tools, memory graph, orchestration — auto-started when needed, live progress, results in chat. Tasks auto-include Browser Control API instructions so the exe can drive your live tabs. Uncheck to use the in-browser agent |
 | Control API | **Browser Control API** (`127.0.0.1:9777`, Tools menu): localhost HTTP control of the real browser — status/tabs/navigate/snapshot/act/screenshot/eval/ask — for the harness, the terminal agent, and scripts |
 
 ## Browser Control API
 
 Localhost HTTP control of the REAL browser (default `http://127.0.0.1:9777`).
-This is what lets the `luckyd-code.exe` harness (98 tools), the terminal
+This is what lets the `luckyd-code.exe` harness (125 tools), the terminal
 agent, and any script drive the tabs you are looking at. Toggle it in
 **Tools → Browser Control API**; change the port with the
 `browser_api_port` setting; set `browser_api_token` to require
@@ -157,7 +157,7 @@ degrade to the JS driver. It never binds a network interface.
 ## Harness mode (luckyd-code.exe backend)
 
 The AI sidebar's **🔌 Harness mode** checkbox routes agent tasks to the
-`luckyd-code.exe` web server (`--web --port 8000`): 98 tools, memory graph,
+`luckyd-code.exe` web server (`--web --port 8000`): 125 tools, memory graph,
 LSP, orchestration pipeline. The exe is auto-started when missing, progress
 polls via `/api/background/*`, and results render in the chat. When the
 Control API is live, tasks automatically carry usage instructions for it —
@@ -181,7 +181,7 @@ browser/
 │   ├── cdp_driver.py         ← raw Chrome DevTools Protocol driver
 │   ├── cline_session.py      ← Cline CLI auth session reader
 │   ├── control_server.py     ← Browser Control API (localhost HTTP control)
-│   ├── harness_bridge.py     ← luckyd-code.exe harness client (98 tools)
+│   ├── harness_bridge.py     ← luckyd-code.exe harness client (125 tools)
 │   ├── fmhy.py               ← FMHY free-tools search index
 │   ├── profile.py            ← WebEngine profiles (normal + incognito)
 │   ├── screenshot.py         ← CDP-based screenshot capture

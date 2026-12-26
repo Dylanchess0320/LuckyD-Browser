@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -798,7 +799,9 @@ class AdvancedDebugging:
             )
         return sorted(hotspots, key=lambda h: h.cumulative_time, reverse=True)
 
-    def timeit(self, func: callable, *args: Any, runs: int = 1000, **kwargs: Any) -> float:
+    def timeit(
+        self, func: Callable[..., Any], *args: Any, runs: int = 1000, **kwargs: Any
+    ) -> float:
         """
         Simple timeit wrapper. Returns average execution time in seconds.
         """

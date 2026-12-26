@@ -461,19 +461,20 @@ class SettingsDialog(QDialog):
         updates = QWidget(tabs)
         uform = QFormLayout(updates)
 
-        # The in-app auto-updater is retired (Help > Check for Updates and
-        # the toolbar arrow open the GitHub releases page). The old
-        # "automatically check" checkbox wrote an update_auto_check setting
-        # nothing reads anymore — an honest info row + button instead of a
-        # dead toggle.
+        # In-app updater (GitHub releases API + Atom fallback). Frozen
+        # Windows builds can download and run the installer; other builds
+        # open the release page for a manual download.
         self.update_note = QLabel(
-            "Updates come from the public GitHub releases page.\n"
-            "Help > Check for Updates (or the button below) opens it."
+            "LuckyD checks GitHub for new releases and can install them on "
+            "Windows. Source and Linux builds open the release page."
         )
         self.update_note.setWordWrap(True)
         uform.addRow(self.update_note)
+        self.update_auto = QCheckBox("Check for updates automatically on startup", updates)
+        self.update_auto.setChecked(bool(settings.get("update_auto_check", True)))
+        uform.addRow(self.update_auto)
         self.update_now = QPushButton("Check for Updates")
-        self.update_now.clicked.connect(self._open_releases_page)
+        self.update_now.clicked.connect(self._check_updates)
         uform.addRow(self.update_now)
 
         tabs.addTab(_scrollable(updates), "Updates")
@@ -494,12 +495,19 @@ class SettingsDialog(QDialog):
             opener()
 
     def _open_releases_page(self) -> None:
-        """Open the GitHub releases page (the update path since the
-        in-app updater was retired — same action as Help > Check for
-        Updates)."""
+        """Open the GitHub releases page."""
         opener = getattr(self.parent(), "_open_releases_page", None)
         if callable(opener):
             opener()
+
+    def _check_updates(self) -> None:
+        """Close Settings without committing unsaved edits and run the live update check."""
+        checker = getattr(self.parent(), "check_for_updates", None)
+        if callable(checker):
+            self.reject()
+            checker(silent=False)
+        else:
+            self._open_releases_page()
 
     def _browse_dir(self) -> None:
         path = QFileDialog.getExistingDirectory(self, "Choose Download Folder")
@@ -557,6 +565,7 @@ class SettingsDialog(QDialog):
         self._settings.set("hub_token", self.hub_token.text().strip())
         self._settings.set("claw_url", self.claw_url.text().strip())
         self._settings.set("claw_token", self.claw_token.text().strip())
+        self._settings.set("update_auto_check", self.update_auto.isChecked())
         # Theme: find the key for the selected label
         selected_label = self.theme_box.currentText()
         for k, v in THEMES.items():

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 
 import httpx
 
@@ -144,7 +145,7 @@ class AnthropicClient(LLMClient):
     def _to_claude(self, messages: list[dict]) -> tuple[str, list[dict]]:
         """Convert OpenAI-format messages to Claude format."""
         system = ""
-        claude_msgs = []
+        claude_msgs: list[dict[str, Any]] = []
         for m in messages:
             role = m.get("role", "")
             content = m.get("content", "")
@@ -164,7 +165,7 @@ class AnthropicClient(LLMClient):
                     }
                 )
             elif role == "assistant":
-                msg = {"role": "assistant", "content": []}
+                msg: dict[str, Any] = {"role": "assistant", "content": []}
                 if content:
                     msg["content"].append({"type": "text", "text": content})
                 for tc in m.get("tool_calls", []):

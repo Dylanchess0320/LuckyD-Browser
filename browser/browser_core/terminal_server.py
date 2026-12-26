@@ -1065,6 +1065,48 @@ def _select_subprotocol(connection, subprotocols):
     return None
 
 
+def _ws_header(ws, name: str) -> str:
+    """Case-insensitive header lookup on a websockets request object."""
+    try:
+        headers = getattr(getattr(ws, "request", None), "headers", None) or {}
+        get = getattr(headers, "get", None)
+        if not callable(get):
+            return ""
+        value = get(name)
+        if value:
+            return str(value)
+        try:
+            items = list(getattr(headers, "items", lambda: [])())
+        except Exception:
+            items = []
+        for key, val in items:
+            if str(key).lower() == name.lower():
+                return str(val)
+    except Exception:
+        pass
+    return ""
+
+
+def _origin_allowed(ws) -> bool:
+    """Reject cross-site WebSocket handshakes from non-loopback Origin headers.
+
+    Non-browser clients (and unit tests) often omit Origin, which is allowed
+    when the per-profile token also matches. Any browser-supplied Origin must
+    be a loopback host so arbitrary web pages cannot attempt CSWSH.
+    """
+    origin = _ws_header(ws, "Origin").strip()
+    if not origin:
+        return True
+    if origin.lower() == "null":
+        return False
+    try:
+        parsed = urlparse(origin)
+        host = (parsed.hostname or "").lower()
+        return parsed.scheme in ("http", "https") and host in ("127.0.0.1", "localhost", "::1")
+    except Exception:
+        return False
+
+
 def _client_token(ws) -> str:
     """Extract the browser-only WebSocket credential without logging it.
 
@@ -1079,26 +1121,7 @@ def _client_token(ws) -> str:
     accepted.
     """
     try:
-        headers = getattr(getattr(ws, "request", None), "headers", None) or {}
-        get = getattr(headers, "get", None)
-
-        def _header(name: str) -> str:
-            if not callable(get):
-                return ""
-            value = get(name)
-            if value:
-                return str(value)
-            items: list[tuple[object, object]]
-            try:
-                items = list(getattr(headers, "items", lambda: [])())
-            except Exception:
-                items = []
-            for key, val in items:
-                if str(key).lower() == name.lower():
-                    return str(val)
-            return ""
-
-        proto_header = _header("Sec-WebSocket-Protocol")
+        proto_header = _ws_header(ws, "Sec-WebSocket-Protocol")
         if isinstance(proto_header, (list, tuple)):
             entries = [str(p).strip() for p in proto_header]
         else:
@@ -1107,7 +1130,7 @@ def _client_token(ws) -> str:
             if entry.startswith(TERM_SUBPROTOCOL_PREFIX):
                 return entry[len(TERM_SUBPROTOCOL_PREFIX) :].strip()
 
-        cookie_header = _header("Cookie")
+        cookie_header = _ws_header(ws, "Cookie")
         for part in str(cookie_header).split(";"):
             name, _, value = part.partition("=")
             if name.strip() == TERM_COOKIE:
@@ -1452,7 +1475,11 @@ class TerminalServer:
 
     def _authorized(self, ws) -> bool:
         """Whether this client supplied this profile's terminal credential."""
-        return bool(self._token) and hmac.compare_digest(self._token, _client_token(ws))
+        return (
+            bool(self._token)
+            and _origin_allowed(ws)
+            and hmac.compare_digest(self._token, _client_token(ws))
+        )
 
     def _handle(self, ws) -> None:
         """Bridge one WebSocket connection to one fresh PTY."""

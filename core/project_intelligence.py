@@ -341,8 +341,8 @@ class ProjectReport:
                 lines.append(f"  - `{f}` ({n:,} lines)")
         if s.dir_classification:
             lines.append("- Directory classification:")
-            for d, kind in sorted(s.dir_classification.items()):
-                lines.append(f"  - `{d}/` -> {kind}")
+            for dirname, kind in sorted(s.dir_classification.items()):
+                lines.append(f"  - `{dirname}/` -> {kind}")
         lines.append("")
         # Dependencies
         d = self.dependencies

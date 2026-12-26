@@ -19,7 +19,7 @@ try:
 
     _HAS_EMBEDDINGS = _embeddings.is_available()
 except Exception:
-    _embeddings = None
+    _embeddings = None  # type: ignore[assignment]
     _HAS_EMBEDDINGS = False
 
 

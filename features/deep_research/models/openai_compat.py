@@ -34,7 +34,7 @@ import os
 import re
 import secrets
 import time
-from typing import TypeVar
+from typing import Any, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
@@ -68,7 +68,7 @@ OPENCODE_GO_POOL = [
     "glm-5.4",
 ]
 
-_BACKEND_DEFAULTS = {
+_BACKEND_DEFAULTS: dict[str, dict[str, Any]] = {
     "opencode": {
         "base_url": "https://opencode.ai/zen/v1",
         "key_env": "OPENCODE_API_KEY",
@@ -283,14 +283,16 @@ class OpenAICompatProvider(LLMProvider):
             raise RuntimeError(f"httpx is required for {self._backend} provider: {e}") from e
 
         for model in ordered:
-            payload: dict = {
+            payload: dict[str, Any] = {
                 "model": model,
                 "messages": messages,
                 "temperature": temperature,
             }
-            attempts = [{"json": json_mode}, {"json": False}] if json_mode else [{"json": False}]
+            attempts: list[dict[str, bool]] = (
+                [{"json": json_mode}, {"json": False}] if json_mode else [{"json": False}]
+            )
             for attempt in attempts:
-                body = dict(payload)
+                body: dict[str, Any] = dict(payload)
                 if attempt["json"]:
                     body["response_format"] = {"type": "json_object"}
                 try:

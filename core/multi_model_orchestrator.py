@@ -652,6 +652,7 @@ if __name__ == "__main__":
     print("== stats ==")
     for name in orch.list_models():
         s = orch.get_stats(name)
+        assert s is not None
         print(
             f"  {name}: calls={s.calls} ok={s.successes} fail={s.failures} "
             f"sr={s.success_rate:.2f} avg_lat={s.avg_latency:.3f}s "

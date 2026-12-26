@@ -9,7 +9,7 @@
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D4?logo=windows&logoColor=white)](https://github.com/Dylanchess0320/LuckyD-Browser/releases/latest)
 [![Built with](https://img.shields.io/badge/built%20with-PySide6%20%2F%20Qt%20WebEngine-green)](https://www.qt.io/)
 [![Tools](https://img.shields.io/badge/agent%20tools-125-7c5cff)](#the-one-window-platform)
-[![Tests](https://img.shields.io/badge/tests-4%2C800%2B-brightgreen)](#build-from-source)
+[![Tests](https://img.shields.io/badge/tests-5%2C200%2B-brightgreen)](#build-from-source)
 
 ### [⬇ Download LuckyD Browser for Windows](https://github.com/Dylanchess0320/LuckyD-Browser/releases/latest)
 
@@ -23,11 +23,11 @@
 
 Most AI browsers rent you a chatbot. LuckyD runs the AI where you do — on your machine with Ollama, on free gateways when they're available, or on your own keys. No account required to start. No telemetry. MIT licensed.
 
-**By the numbers (v11.3.3):** **125 tools** · **18 provider entries** · **4,800+ tests** · **92% coverage** · **11 permission scopes** · **15 mesh backends**
+**By the numbers (v11.3.3):** **125 tools** · **18 provider entries** · **5,200+ tests** · **~90% measured coverage** · **11 permission scopes** · **15 mesh backends**
 
 - 🆓 **Free AI, no catch** — no account, no API key, no subscription. The first-run setup installs Ollama and a local model, so the assistant works without an account or key.
 - 🌐 **A real browser** — Chromium engine, tabs, bookmarks, workspaces, built-in ad blocking, private mode.
-- 🛠 **A real coding agent** — `luckyd-code` ships in the box: 122 tools, memory, sessions, orchestration, and a trust layer.
+- 🛠 **A real coding agent** — `luckyd-code` ships in the box: 125 tools, memory, sessions, orchestration, and a trust layer.
 - 🔒 **Private by default** — no telemetry, no bundled keys. With local models, prompts and page content stay on your machine.
 - 🎨 **Yours, visually** — hand-built themes, animated homepages you can switch off, and a setting to rename the browser itself.
 
@@ -56,7 +56,7 @@ LuckyD ships a packaged installer for Windows 10/11 x64 and can be installed fro
 | Surface | What it is | Open it |
 |---|---|---|
 | **AI Sidebar** | Chat with Markdown bubbles, per-provider model picker, page-aware Q&A, visual Q&A, and an autonomous agent that drives your real tab — with a pre-run task review, step narration, and Stop button | `Ctrl+Shift+A` |
-| **Coding Agent Terminal** | The full `luckyd-code` CLI in a real tab: **122 tools**, memory graph, sessions, orchestration, and background tasks | `` Ctrl+` `` |
+| **Coding Agent Terminal** | The full `luckyd-code` CLI in a real tab: **125 tools**, memory graph, sessions, orchestration, and background tasks | `` Ctrl+` `` |
 | **Multi-Agent Terminal** | Four parallel agent sessions in one workspace, plus independent PowerShell/CMD terminal tabs on Windows ConPTY via xterm.js | `Ctrl+Alt+M` (workspace), `` Ctrl+Shift+` `` (PowerShell) |
 | **Trust Dashboard** | Permission scopes, pending approvals, and an append-only audit log — "agentic with receipts" | `http://127.0.0.1:8000/trust` (the backend auto-starts) |
 | **Live Dashboard** | New-tab hub: web search, one-tap app tiles (AI assistant, terminals, chat, network, bookmarks), speed-dial shortcuts, and a time-aware greeting | New tab |
@@ -129,7 +129,7 @@ Userscripts live under **Tools → Extensions**. LuckyD does not load Chrome Web
 │        ▲                                  │                                                    │
 │        │ drives live tabs                 │ mirrors provider                                   │
 │   luckyd-code backend (port 8000) ◄───────┘      In-browser terminal (ConPTY ↔ WebSocket,      │
-│   122 tools · memory · orchestration             port 9881 — full luckyd-code CLI)              │
+│   125 tools · memory · orchestration             port 9881 — full luckyd-code CLI)              │
 └────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -309,7 +309,7 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-**4,800+ tests · 92% measured coverage · mypy clean on 204 files · ruff check + format clean.**
+**5,200+ tests · ~90% measured coverage · mypy clean on all 235 source files (zero grandfathering) · ruff check + format clean.**
 
 The installer script (`browser\installer\LuckyDBrowser.iss`) and the AI bootstrap (`browser\installer\ollama_setup.ps1`) are plain text — tweak away.
 
@@ -320,7 +320,8 @@ The installer script (`browser\installer\LuckyDBrowser.iss`) and the AI bootstra
 - **Packaged installer is Windows 10/11 x64 only.** On Linux Mint / Ubuntu / Debian use `install-linux.sh` (source install, POSIX terminal backend); the coding-agent CLI is cross-platform Python.
 - **No Chrome Web Store extensions.** Built-in userscripts are supported under Tools → Extensions.
 - **No H.264/AAC decoders** in the bundled Qt WebEngine build — some video and game-audio sites won't play.
-- **Installer signing is wired but needs a certificate**: `browser/installer/sign_binaries.ps1` signs and then verifies every binary (CI maps the `LUCKYD_CERT_PFX_B64` / `LUCKYD_CERT_PASSWORD` secrets onto it), but until a code-signing certificate is configured builds stay unsigned and Windows SmartScreen may warn. There is no in-app auto-updater; **Help → Check for Updates** opens the GitHub releases page, and upgrades are manual.
+- **Installer signing is wired but needs a certificate**: `browser/installer/sign_binaries.ps1` signs and then verifies every binary (CI maps the `LUCKYD_CERT_PFX_B64` / `LUCKYD_CERT_PASSWORD` secrets onto it), but until a code-signing certificate is configured builds stay unsigned and Windows SmartScreen may warn.
+- **Updates**: **Help → Check for Updates** (and the opt-out startup check in **Settings → Updates**) queries GitHub releases with an API rate-limit-free Atom fallback. Frozen Windows builds download the installer, verify size and GitHub's SHA-256 asset digest when published, run it silently and relaunch; source/Linux/macOS builds open the release page.
 - **Chromium 140** is pinned via PySide6 6.11.3 for rendering stability; security patches follow Qt's release cadence.
 
 ---

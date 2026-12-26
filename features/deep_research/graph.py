@@ -161,8 +161,10 @@ def build_graph(
         _check_cancel()
         from .runtime.budget import BudgetExhausted
 
+        report = state["report"]
+        assert report is not None
         try:
-            critique = run_critic(llm, state["query"], state["report"], state["evidence"], store)
+            critique = run_critic(llm, state["query"], report, state["evidence"], store)
         except BudgetExhausted:
             # No budget left for a critic pass: accept the draft so the run
             # proceeds straight to verification/finalization.
@@ -184,8 +186,10 @@ def build_graph(
         _check_cancel()
         from .runtime.budget import BudgetExhausted
 
+        report = state["report"]
+        assert report is not None
         try:
-            audit = run_verify(llm, state["report"], state.get("evidence", []), store)
+            audit = run_verify(llm, report, state.get("evidence", []), store)
         except BudgetExhausted:
             # No budget left for claim-level auditing: finalize without it
             # rather than crashing the run.
@@ -394,8 +398,10 @@ async def run_swarm_sequential(
             break
         # revise loop continues; verify runs once on the accepted draft
     _check_cancel()
+    final_report = state["report"]
+    assert final_report is not None
     try:
-        audit = run_verify(llm, state["report"], state.get("evidence", []), store)
+        audit = run_verify(llm, final_report, state.get("evidence", []), store)
     except Exception as e:
         from .runtime.budget import BudgetExhausted
 
@@ -413,7 +419,7 @@ async def run_swarm_sequential(
     state["citation_audit"] = audit
     store.save_citation_audit(audit)
 
-    md = run_finalizer(query, state["report"], state["evidence"], store, audit)
+    md = run_finalizer(query, final_report, state["evidence"], store, audit)
     store.emit("finalizer", "run complete", level="ok")
     state["final_markdown"] = md
     return md

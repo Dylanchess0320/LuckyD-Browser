@@ -19,6 +19,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
+from typing import Any
 
 # ── Constants ──────────────────────────────────────────────────────────
 
@@ -115,7 +116,7 @@ class MemoryEntry:
         self.search_text = text
 
     def to_dict(self):
-        d = {}
+        d: dict[str, Any] = {}
         for k, v in asdict(self).items():
             if k == "reinforcements":
                 d[k] = [r.to_dict() if isinstance(r, Reinforcement) else r for r in v]
@@ -207,7 +208,7 @@ class Edge:
     weight: float = 1.0
 
     def to_dict(self):
-        d = {"target": self.target, "kind": self.kind.value}
+        d: dict[str, Any] = {"target": self.target, "kind": self.kind.value}
         if self.kind == EdgeKind.RELATESTO and self.weight != 1.0:
             d["weight"] = self.weight
         return d
@@ -412,7 +413,7 @@ class MemoryGraph:
         if source not in self.reverse_edges[target]:
             self.reverse_edges[target].append(source)
 
-    def add_edge(self, source: str, target: str, kind: EdgeKind, weight: float = 1.0) -> bool:
+    def add_edge(self, source: str, target: str, kind: EdgeKind | str, weight: float = 1.0) -> bool:
         if isinstance(kind, str):
             # store.link() and other callers pass plain strings like "related";
             # accept the friendly aliases too.

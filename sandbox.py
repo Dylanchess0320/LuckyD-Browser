@@ -3,11 +3,14 @@ Sandboxed command execution for Windows.
 Guards against destructive operations — the heart of principle #3.
 """
 
+import logging
 import platform
 import re
 import shutil
 import subprocess
+import sys
 import time
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
@@ -303,27 +306,41 @@ def execute_python_isolated(
         _copy_files_to_workspace(copy_files, workspace)
 
         # Run the script
-        return execute(f'python "{script_path}"', cwd=workspace, timeout=timeout)
+        return execute(f'"{sys.executable}" "{script_path}"', cwd=workspace, timeout=timeout)
+
+
+_CHECKPOINT_IGNORE_DIRS = frozenset({".git", "__pycache__", "node_modules", ".venv"})
 
 
 def _restore_checkpoint(cwd: str, checkpoint_path: Path) -> None:
-    """Restore the working directory from a checkpoint."""
+    """Restore the working directory from a checkpoint without deleting ignored dirs."""
     try:
-        shutil.rmtree(cwd, ignore_errors=True)
+        root = Path(cwd)
+        # Only remove entries outside _CHECKPOINT_IGNORE_DIRS so .git, .venv,
+        # node_modules, and __pycache__ are never wiped by a rollback.
+        if root.exists():
+            for entry in list(root.iterdir()):
+                if entry.name in _CHECKPOINT_IGNORE_DIRS:
+                    continue
+                if entry.is_dir() and not entry.is_symlink():
+                    shutil.rmtree(entry)
+                else:
+                    entry.unlink()
         shutil.copytree(checkpoint_path, cwd, dirs_exist_ok=True)
-    except Exception:
-        pass  # Rollback failed — leave as-is
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Rollback failed for %s: %s", cwd, exc)
+        raise
 
 
 def _create_checkpoint(cwd: str, checkpoint_dir: str) -> Path | None:
     """Create a checkpoint of the working directory."""
-    checkpoint_path = Path(checkpoint_dir) / f"checkpoint_{int(time.time())}"
+    checkpoint_path = Path(checkpoint_dir) / f"checkpoint_{time.time_ns()}_{uuid.uuid4().hex[:8]}"
     try:
         shutil.copytree(
             cwd,
             checkpoint_path,
             dirs_exist_ok=True,
-            ignore=shutil.ignore_patterns(".git", "__pycache__", "node_modules", ".venv"),
+            ignore=shutil.ignore_patterns(*sorted(_CHECKPOINT_IGNORE_DIRS)),
         )
         return checkpoint_path
     except Exception:

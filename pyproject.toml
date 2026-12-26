@@ -63,6 +63,10 @@ Repository = "https://github.com/Dylanchess0320/LuckyD-Browser"
 Changelog = "https://github.com/Dylanchess0320/LuckyD-Browser/blob/main/CHANGELOG.md"
 Documentation = "https://dylanchess0320.github.io/LuckyD-Browser/"
 
+[project.scripts]
+lucky-code = "main:main"
+luckyd-code = "main:main"
+
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0,<10.0",
@@ -104,9 +108,28 @@ all = [
     "luckyd-code[dev,onnx,browser]",
 ]
 
+[tool.setuptools]
+# The CLI entry point and its sibling modules live at the repo root, not in
+# a package. Without these `pip install .` produced a wheel that failed at
+# `lucky-code` import time (No module named 'main' / 'config').
+py-modules = [
+    "acp_server",
+    "agent",
+    "bridge",
+    "cline_bridge",
+    "config",
+    "logging_setup",
+    "lsp_server",
+    "main",
+    "model_resolver",
+    "sandbox",
+    "start_platform",
+    "ui",
+    "web_server",
+]
+
 [tool.setuptools.packages.find]
 include = [
-    "luckyd_code*",
     "core*",
     "tools*",
     "llm*",
@@ -257,34 +280,8 @@ disable_error_code = ["untyped-decorator"]
 module = "tools.*"
 disable_error_code = "override"
 
-# ── Typing debt (grandfathered) ─────────────────────────────────────
-# These modules predate the mypy hard gate and carry real typing debt
-# (~180 errors, mostly Optional-handling and narrowing). They are
-# explicitly excluded so the gate stays green AND stays hard for
-# everything else: any NEW error in a non-listed module fails CI.
-# Burn-down: fix a module, verify `mypy <module>` is clean, remove it
-# from this list. Full per-file inventory: docs/mypy-debt.md
-[[tool.mypy.overrides]]
-module = [
-    "core.advanced_debugging",
-    "core.advanced_memory",
-    "core.agent_loop",
-    "core.approval_hook",
-    "core.code_sandbox",
-    "core.mcp_client",
-    "core.multi_model_orchestrator",
-    "core.parallel_executor",
-    "core.project_intelligence",
-    "core.run_lock",
-    "features.deep_research.graph",
-    "features.deep_research.models.openai_compat",
-    "features.deep_research.runtime.tui",
-    "llm.anthropic_client",
-    "memory.embeddings",
-    "memory.graph",
-    "memory.store",
-]
-ignore_errors = true
+# ── Typing debt ───────────────────────────────────────────────────────
+# All modules are checked by the hard mypy gate. New debt fails CI.
 
 # ── pytest ────────────────────────────────────────────────────────────
 [tool.pytest.ini_options]

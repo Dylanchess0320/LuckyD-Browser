@@ -35,7 +35,7 @@ async def run_agent(prompt: str, *, model: str = "auto", thinking: bool = False)
 
     resolved_model = resolve_model(
         api_key=cfg["api_key"],
-        base_url=cfg.get("base_url"),
+        base_url=cfg.get("base_url") or "",
         preferred=model,
         thinking=thinking,
     )
@@ -63,7 +63,7 @@ async def run_agent_stream(prompt: str, *, model: str = "auto", thinking: bool =
 
     resolved_model = resolve_model(
         api_key=cfg["api_key"],
-        base_url=cfg.get("base_url"),
+        base_url=cfg.get("base_url") or "",
         preferred=model,
         thinking=thinking,
     )
@@ -71,8 +71,46 @@ async def run_agent_stream(prompt: str, *, model: str = "auto", thinking: bool =
     agent = CodingAgent(model=resolved_model)
 
     try:
-        async for chunk in agent.stream(prompt):
-            yield json.dumps({"type": "chunk", "content": chunk})
+        if hasattr(agent, "stream"):
+            async for chunk in agent.stream(prompt):
+                yield json.dumps({"type": "chunk", "content": chunk})
+            return
+
+        # Real CodingAgent emits tokens via stream_callback during run().
+        import threading as _threading
+
+        loop = asyncio.get_running_loop()
+        loop_tid = _threading.get_ident()
+        queue: asyncio.Queue[object] = asyncio.Queue()
+        sentinel = object()
+        emitted = False
+
+        def _on_chunk(chunk: str) -> None:
+            if _threading.get_ident() == loop_tid:
+                queue.put_nowait(chunk)
+            else:
+                loop.call_soon_threadsafe(queue.put_nowait, chunk)
+
+        prev_cb = getattr(agent, "stream_callback", None)
+        agent.stream_callback = _on_chunk
+
+        async def _run() -> str:
+            try:
+                return await agent.run(prompt)
+            finally:
+                agent.stream_callback = prev_cb
+                queue.put_nowait(sentinel)
+
+        task = asyncio.create_task(_run())
+        while True:
+            item = await queue.get()
+            if item is sentinel:
+                break
+            emitted = True
+            yield json.dumps({"type": "chunk", "content": item})
+        result = await task
+        if not emitted and result:
+            yield json.dumps({"type": "chunk", "content": result})
     except Exception as e:
         yield json.dumps({"type": "error", "content": str(e), "traceback": traceback.format_exc()})
 

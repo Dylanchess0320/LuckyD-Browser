@@ -26,9 +26,11 @@ import hmac
 import json
 import os
 import secrets
+import tempfile
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -49,6 +51,7 @@ from tools.registry import registry
 # `:root` block is injected per request by _send_html via the
 # `/* __BRAND_VARS__ */` marker inside each page's <style> (same pattern as
 # browser_core.dashboard.dashboard_html).
+_brand_css_vars: Callable[[], str] | None
 try:
     from browser.browser_core.brand import css_vars as _brand_css_vars
 except Exception:  # a moved tree must never take the pages down
@@ -84,8 +87,9 @@ def _approval_hook() -> ApprovalHook | None:
     if _APPROVAL_HOOK is not None:
         return _APPROVAL_HOOK
     for hook in get_hooks().before_tool:
-        if isinstance(hook, ApprovalHook):
-            return hook
+        target = getattr(hook, "__self__", hook)
+        if isinstance(target, ApprovalHook):
+            return target
     return None
 
 
@@ -123,7 +127,14 @@ def _load_or_create_token() -> str:
                 return tok
         _TOKEN_PATH.parent.mkdir(parents=True, exist_ok=True)
         tok = secrets.token_urlsafe(32)
-        _TOKEN_PATH.write_text(tok, encoding="utf-8")
+        fd = os.open(str(_TOKEN_PATH), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(tok)
+        except Exception:
+            raise
+        with contextlib.suppress(OSError):
+            os.chmod(_TOKEN_PATH, 0o600)
         return tok
     except OSError:
         # Can't persist (read-only fs, etc.) — fall back to a per-run token.
@@ -217,6 +228,7 @@ def _prune_hq_tasks() -> None:
 
 def _save_tasks() -> None:
     """Persist the task registry to disk. Never raises."""
+    tmp: Path | None = None
     try:
         _TASKS_FILE.parent.mkdir(parents=True, exist_ok=True)
         with _TASKS_LOCK:
@@ -227,11 +239,19 @@ def _save_tasks() -> None:
                 }
                 for tid, task in _TASKS.items()
             }
-        tmp = _TASKS_FILE.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(snapshot, indent=1), encoding="utf-8")
-        tmp.replace(_TASKS_FILE)
+            fd, tmp_name = tempfile.mkstemp(
+                prefix=f".{_TASKS_FILE.name}.",
+                suffix=".tmp",
+                dir=str(_TASKS_FILE.parent),
+            )
+            tmp = Path(tmp_name)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps(snapshot, indent=1))
+            tmp.replace(_TASKS_FILE)
     except Exception:
-        pass
+        if tmp is not None:
+            with contextlib.suppress(OSError):
+                tmp.unlink(missing_ok=True)
 
 
 def _load_tasks() -> None:
@@ -408,7 +428,7 @@ class HQHandler(BaseHTTPRequestHandler):
         presented = self._cookie_token()
         return bool(presented) and hmac.compare_digest(presented, _TOKEN)
 
-    _DENY_NAMES = {".env", ".git"}
+    _DENY_NAMES = {".env", ".git", ".luckyd-code"}
 
     def _path_denied(self, target: Path) -> str:
         """Return a denial reason, or "" if the path is allowed.
@@ -584,13 +604,17 @@ class HQHandler(BaseHTTPRequestHandler):
                 return self._send_html(_TRUST_HTML)
             if path == "/api/audit":
                 log = get_audit_log()
+                try:
+                    limit = max(1, min(1000, int((q.get("limit") or ["100"])[0])))
+                except (TypeError, ValueError):
+                    return self._send_json({"error": "invalid limit"}, code=400)
                 return self._send_json(
                     {
                         "events": log.recent(
-                            limit=int((q.get("limit") or ["100"])[0]),
-                            tool=(q.get("tool") or [None])[0],
-                            scope=(q.get("scope") or [None])[0],
-                            decision=(q.get("decision") or [None])[0],
+                            limit=limit,
+                            tool=(q.get("tool") or [""])[0] or None,
+                            scope=(q.get("scope") or [""])[0] or None,
+                            decision=(q.get("decision") or [""])[0] or None,
                         ),
                         "stats": log.stats(),
                     }
@@ -626,8 +650,11 @@ class HQHandler(BaseHTTPRequestHandler):
             if path == "/api/schedules":
                 return self._send_json({"schedules": [s.to_dict() for s in _sched_store().list()]})
             if path == "/api/schedules/runs":
-                sid = (q.get("schedule_id") or [None])[0]
-                limit = int((q.get("limit") or ["20"])[0])
+                sid = (q.get("schedule_id") or [""])[0] or None
+                try:
+                    limit = max(1, min(500, int((q.get("limit") or ["20"])[0])))
+                except (TypeError, ValueError):
+                    return self._send_json({"error": "invalid limit"}, code=400)
                 return self._send_json({"runs": _sched_store().history(sid, limit)})
             if path == "/api/schedules/digest":
                 return self._send_json({"runs": _sched_store().digest()})
@@ -716,6 +743,8 @@ class HQHandler(BaseHTTPRequestHandler):
                 denied = self._path_denied(target)
                 if denied:
                     return self._send_json({"error": denied}, code=403)
+                if not target.is_file():
+                    return self._send_json({"error": "file not found"}, code=404)
                 return self._send_json(
                     {"content": target.read_text(encoding="utf-8", errors="replace")}
                 )
@@ -730,7 +759,15 @@ class HQHandler(BaseHTTPRequestHandler):
                 return self._send_json({"ok": True, "path": rel})
             if path == "/api/clear":
                 if _AGENT is not None:
-                    _AGENT.messages.clear()
+
+                    async def _do_clear() -> None:
+                        async with _run_lock:
+                            if hasattr(_AGENT, "reset"):
+                                _AGENT.reset()
+                            else:
+                                _AGENT.messages.clear()
+
+                    _run_async(_do_clear(), timeout=15.0)
                 return self._send_json({"ok": True})
             if path == "/api/trust/policy":
                 policy = get_policy()
@@ -767,27 +804,24 @@ class HQHandler(BaseHTTPRequestHandler):
 
                 # Explicit None checks (not `or` defaults): 0 is a legitimate
                 # value for the numeric fields (e.g. max_retries=0).
-                create_args = {
-                    "name": body.get("name", ""),
-                    "prompt": body.get("prompt", ""),
-                    "cron": body.get("cron", ""),
-                    "every_minutes": int(
-                        body.get("every_minutes") if body.get("every_minutes") is not None else 0
-                    ),
-                    "daily_at": body.get("daily_at", ""),
-                    "allow_scopes": json.dumps(body.get("allow_scopes") or []),
-                    "max_turns": int(
-                        body.get("max_turns") if body.get("max_turns") is not None else 25
-                    ),
-                    "max_runtime_minutes": int(
-                        body.get("max_runtime_minutes")
-                        if body.get("max_runtime_minutes") is not None
-                        else 10
-                    ),
-                    "max_retries": int(
-                        body.get("max_retries") if body.get("max_retries") is not None else 1
-                    ),
-                }
+                def _opt_int(key: str, default: int) -> int:
+                    val = body.get(key)
+                    return int(val) if val is not None else default
+
+                try:
+                    create_args = {
+                        "name": body.get("name", ""),
+                        "prompt": body.get("prompt", ""),
+                        "cron": body.get("cron", ""),
+                        "every_minutes": _opt_int("every_minutes", 0),
+                        "daily_at": body.get("daily_at", ""),
+                        "allow_scopes": json.dumps(body.get("allow_scopes") or []),
+                        "max_turns": _opt_int("max_turns", 25),
+                        "max_runtime_minutes": _opt_int("max_runtime_minutes", 10),
+                        "max_retries": _opt_int("max_retries", 1),
+                    }
+                except (TypeError, ValueError):
+                    return self._send_json({"error": "invalid numeric field"}, code=400)
                 if not self._require_schedule_approval("ScheduleCreate", create_args):
                     return
                 out = _run_async(
@@ -958,18 +992,18 @@ setTimeout(()=>t.style.display='none',2500);}
 async function api(path,body){const r=await fetch(path,{method:body?'POST':'GET',
 headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
 return r.json();}
-function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 async function loadPending(){const d=await api('/api/approvals/pending');
 const box=$('pending');
 if(!d.pending.length){box.innerHTML='<div class="empty-card"><span class="big">🛋️</span>Nothing waiting.<br>The agent will pause here when it needs you.</div>';return;}
-box.innerHTML=d.pending.map(p=>`<div class="appr"><h3>${esc(p.tool)} <span class="risk ${p.risk}">${p.risk}</span>
+box.innerHTML=d.pending.map(p=>`<div class="appr"><h3>${esc(p.tool)} <span class="risk ${esc(p.risk)}">${esc(p.risk)}</span>
 <span class="dec">${esc(p.scope)}</span></h3><div class="mono">${esc(p.summary)}</div>
-<div class="row" style="margin-top:10px"><select id="rm-${p.call_id}">
+<div class="row" style="margin-top:10px"><select id="rm-${esc(p.call_id)}">
 <option value="once">Just once</option><option value="session">This session</option>
 <option value="always">Always (${esc(p.scope)})</option>
 <option value="site">Always on this site</option></select>
-<button onclick="resolve('${p.call_id}',true)">Approve</button>
-<button class="deny" onclick="resolve('${p.call_id}',false)">Deny</button></div></div>`).join('');}
+<button data-call="${esc(p.call_id)}" data-ok="1" onclick="resolve(this.dataset.call,true)">Approve</button>
+<button class="deny" data-call="${esc(p.call_id)}" data-ok="0" onclick="resolve(this.dataset.call,false)">Deny</button></div></div>`).join('');}
 async function resolve(id,ok){const r=await api('/api/approvals/resolve',
 {call_id:id,approved:ok,remember:$('rm-'+id).value});
 if(r.ok){toast(ok?'Approved':'Denied');loadPending();loadAudit();}else toast('Error: '+(r.error||'?'));}
@@ -979,14 +1013,14 @@ $('scopes').innerHTML=d.scopes.map(s=>`<tr><td><b>${esc(s.title)}</b><br>
 <span class="sub">${esc(s.desc)}</span></td>
 <td><span class="mono">${s.tools.length} tools</span><br>
 <span class="sub">${esc(s.tools.slice(0,6).join(', '))}${s.tools.length>6?'&hellip;':''}</span></td>
-<td><select onchange="setScope('${s.id}',this.value)">
+<td><select data-scope="${esc(s.id)}" onchange="setScope(this.dataset.scope,this.value)">
 ${['ask','allow','deny'].map(p=>`<option ${p===s.policy?'selected':''}>${p}</option>`).join('')}
 </select></td></tr>`).join('');
 const fs=$('fScope');const cur=fs.value;
-fs.innerHTML='<option value="">all</option>'+d.scopes.map(s=>`<option value="${s.id}">${esc(s.title)}</option>`).join('');
+fs.innerHTML='<option value="">all</option>'+d.scopes.map(s=>`<option value="${esc(s.id)}">${esc(s.title)}</option>`).join('');
 fs.value=cur;
 $('sites').innerHTML=Object.entries(d.sites).map(([h,p])=>
-`<span class="dec">${esc(h)}: ${esc(p)}</span> <button class="ghost" onclick="delSite('${esc(h)}')">remove</button> `).join('')
+`<span class="dec">${esc(h)}: ${esc(p)}</span> <button class="ghost" data-host="${esc(h)}" onclick="delSite(this.dataset.host)">remove</button> `).join('')
 ||'<div class="empty-card"><span class="big">🌐</span>No site rules yet.<br>Add an allow rule above to let the agent drive a site freely.</div>';}
 async function setMode(m){const r=await api('/api/trust/policy',{action:'set_mode',mode:m});
 toast(r.ok?'Mode updated':'Error: '+(r.error||'?'));}
@@ -1086,7 +1120,7 @@ _SCHEDULES_HTML = """<!doctype html>
 </div>
 <script>
 async function api(p,o={}){const r=await fetch(p,{headers:{'Content-Type':'application/json'},...o});return r.json();}
-function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 async function loadDigest(){const d=await api('/api/schedules/digest');const el=document.getElementById('digest');
 if(d.runs&&d.runs.length){el.style.display='block';const bad=d.runs.filter(r=>r.status!=='ok').length;
 el.innerHTML='<b>☀️ Morning digest:</b> '+d.runs.length+' run(s) since you last checked'+(bad?' — <b class="warn">'+bad+' need attention</b>.':' — <b class="ok">all good</b>.')+
@@ -1098,9 +1132,9 @@ if(!d.schedules.length){el.innerHTML='<div class="empty-card"><span class="big">
 el.innerHTML='<div class="tablewrap"><table><tr><th>Name</th><th>When</th><th>Next run</th><th>Scopes</th><th>Last</th><th></th></tr>'+
 d.schedules.map(s=>{const when=s.kind==='cron'?('cron '+esc(s.cron)):s.kind==='every'?('every '+s.every_minutes+'m'):('daily '+esc(s.daily_at));
 return '<tr><td><b>'+esc(s.name)+'</b><br><span class="muted">'+esc(s.id)+'</span></td><td>'+when+'</td><td>'+esc(s.next_run_at||'—')+'</td><td class="muted">'+esc(s.allow_scopes.join(','))+'</td><td><span class="badge '+(s.last_status==='ok'?'ok':s.last_status?'bad':'idle')+'">'+esc(s.last_status||'never')+'</span> '+(s.enabled?'':'⏸️')+'</td><td>'+
-(s.enabled?'<button onclick="act(\\''+s.id+'\\',\\'disable\\')">Pause</button>':'<button onclick="act(\\''+s.id+'\\',\\'enable\\')">Enable</button>')+
-'<button onclick="act(\\''+s.id+'\\',\\'run\\')">Run now</button>'+
-'<button class="danger" onclick="act(\\''+s.id+'\\',\\'delete\\')">Delete</button></td></tr>';}).join('')+'</table></div>';}
+(s.enabled?'<button data-sid="'+esc(s.id)+'" data-act="disable" onclick="act(this.dataset.sid,this.dataset.act)">Pause</button>':'<button data-sid="'+esc(s.id)+'" data-act="enable" onclick="act(this.dataset.sid,this.dataset.act)">Enable</button>')+
+'<button data-sid="'+esc(s.id)+'" data-act="run" onclick="act(this.dataset.sid,this.dataset.act)">Run now</button>'+
+'<button class="danger" data-sid="'+esc(s.id)+'" data-act="delete" onclick="act(this.dataset.sid,this.dataset.act)">Delete</button></td></tr>';}).join('')+'</table></div>';}
 async function act(id,a){if(a==='delete'&&!confirm('Delete this schedule and its history?'))return;await api('/api/schedules/'+id+'/'+a,{method:'POST'});loadScheds();}
 async function createSched(){const kind=document.getElementById('f_kind').value,when=document.getElementById('f_when').value.trim();
 const body={name:document.getElementById('f_name').value,prompt:document.getElementById('f_prompt').value,kind,
@@ -1232,7 +1266,7 @@ def main() -> None:
     print(f"LuckyD Code HQ (live source) on http://{args.host}:{args.port}")
     print(f"  tools registered: {registry.count}")
     print(f"  auth token: {_TOKEN_PATH}")
-    print("  (open the URL above in a browser — the token is injected into the page for you)")
+    print("  (send Authorization: Bearer <token> or use the in-browser HQ session cookie)")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

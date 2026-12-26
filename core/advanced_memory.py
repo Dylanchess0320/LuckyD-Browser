@@ -802,7 +802,8 @@ if __name__ == "__main__":
 
     # 5. update_importance
     assert mem.update_importance(id3, 0.95)
-    assert abs(mem.get(id3).importance - 0.95) < 1e-6
+    updated = mem.get(id3)
+    assert updated is not None and abs(updated.importance - 0.95) < 1e-6
     print("[smoke] update_importance OK")
 
     # 6. decay (simulate stale memory)
@@ -813,7 +814,9 @@ if __name__ == "__main__":
             (old, id2),
         )
     n_decayed = mem.decay_memories(half_life_days=30)
-    decayed_imp = mem.get(id2).importance
+    decayed = mem.get(id2)
+    assert decayed is not None
+    decayed_imp = decayed.importance
     assert n_decayed >= 1 and decayed_imp < 0.5
     print(f"[smoke] decay OK ({n_decayed} updated, id2 importance -> {decayed_imp:.3f})")
 

@@ -114,7 +114,7 @@ class JSONFormatter(logging.Formatter):
             "line": record.lineno,
         }
         if self.redact:
-            log_entry["message"] = redact_sensitive(log_entry["message"])
+            log_entry["message"] = redact_sensitive(str(log_entry["message"]))
         if record.exc_info and record.exc_info[0]:
             log_entry["exception"] = {
                 "type": record.exc_info[0].__name__,

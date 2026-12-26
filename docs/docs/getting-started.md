@@ -92,6 +92,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File browser\installer\build_inst
 
 ## Upgrading
 
-Install the new `LuckyDBrowserSetup-11.3.3.exe` right over your existing install — profile, settings, and workspaces carry over. There is no in-app auto-updater: **Help → Check for Updates** opens the GitHub releases page so you can download the new installer.
+**Help → Check for Updates** checks GitHub releases and, on the frozen Windows build, downloads and runs the installer silently before relaunching; your profile, settings, and workspaces carry over. You can also turn the startup check on/off in **Settings → Updates**, or install a new `LuckyDBrowserSetup-11.3.3.exe` right over your existing install.
 
 Next: [Features →](features.md)

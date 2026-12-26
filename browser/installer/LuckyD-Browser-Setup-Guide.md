@@ -68,10 +68,10 @@ Get-FileHash "$env:USERPROFILE\Downloads\LuckyDBrowserSetup-<version>.exe" -Algo
 
 Compare the output with the published SHA-256 hash.
 
-> Warning: At the time of writing (2026-11-11) the GitHub release repository
-> referenced by the auto-updater returned 404 and the author's public account
-> showed no repositories. The built-in update check will fail until a release
-> source is restored. Verify any new download independently before installing.
+> Note: the built-in update check queries GitHub releases with an API and
+> Atom-feed fallback, verifies size/SHA-256 when published, and can install
+> the Windows build silently. If GitHub is unreachable, download the latest
+> release manually and verify its checksum independently before installing.
 
 ### 1.3 Where LuckyD stores things
 
@@ -102,7 +102,7 @@ Open the browser settings (Tools/Settings menu) and review the following.
 |---|---|---|
 | `browser_api_enabled` | On | Keep on if you want the agent to drive tabs; turn off if you only browse |
 | `browser_api_port` | 9777 | Leave unless the port is already in use |
-| `cdp_debugging` | On | Keep on only for agent/screenshot features; requires a restart to change |
+| `cdp_debugging` | Off | Enable only for agent vision/deep control; requires a restart to change |
 | `harness_mode` | On | Keep on for the full agent experience |
 | `harness_autostart` | On | Keep on if you use the HQ/harness features |
 | `https_only` | On | Keep on |

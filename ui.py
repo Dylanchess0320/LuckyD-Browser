@@ -6,27 +6,28 @@ from __future__ import annotations
 
 import contextlib
 import os
-import platform
 import re
 import shutil
 import sys
 import time
 from collections.abc import Callable
+from typing import Any
 
-_IS_WINDOWS = platform.system() == "Windows"
+_IS_WINDOWS = sys.platform == "win32"
+msvcrt: Any = None
 if _IS_WINDOWS:
     try:
-        import msvcrt
+        import msvcrt as _msvcrt
+
+        msvcrt = _msvcrt
     except ImportError:
         msvcrt = None
-else:
-    msvcrt = None
 
 # ── Windows ANSI/VT support ───────────────────────────────────────
 # On Windows, ANSI escape codes only work if Virtual Terminal Processing
 # is explicitly enabled on the console handle. Do this once at import time
 # so both the Rich and ANSI-fallback paths render colors correctly.
-if platform.system() == "Windows":
+if sys.platform == "win32":
     try:
         import ctypes
 
@@ -64,6 +65,7 @@ try:
     # single-character strings, interval in milliseconds. A tuple here (as
     # this used to be) crashes with "tuple indices must be integers or
     # slices, not str" the first time the spinner is actually used.
+    SPINNERS: Any
     try:
         from rich._spinners import SPINNERS  # internal registry
     except ImportError:  # pragma: no cover - fallback if internals move
@@ -199,7 +201,7 @@ class TerminalUI:
 
     def __init__(self) -> None:
         self.rich = _RICH_AVAILABLE
-        self._console = (
+        self._console: Any = (
             Console(theme=JCODE_THEME, highlight=True, soft_wrap=True) if self.rich else None
         )
         self._stream_buffer = ""
@@ -217,7 +219,7 @@ class TerminalUI:
         self._model_name = ""
         # Spinner state — shows while the agent is working before the first
         # token arrives, and again during tool-call pauses mid-stream.
-        self._spinner_status = None  # rich Status or None
+        self._spinner_status: Any = None  # rich Status or None
         self._spinner_label = ""
         # True while the plain ANSI fallback line (no Rich) is on screen.
         # stop_spinner() must clear it even though _spinner_status is None.
@@ -461,7 +463,7 @@ class TerminalUI:
     def play_done_sound(self) -> None:
         """Soft completion cue (non-blocking)."""
         try:
-            if platform.system() == "Windows":
+            if sys.platform == "win32":
                 import winsound
 
                 winsound.MessageBeep(winsound.MB_OK)

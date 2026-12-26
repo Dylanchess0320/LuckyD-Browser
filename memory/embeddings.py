@@ -114,6 +114,7 @@ def encode(texts: list[str], batch_size: int = MAX_BATCH) -> list[list[float]]:
     """
     if not is_available():
         return []
+    assert _tokenizer is not None and _session is not None
 
     import numpy as np
     import torch

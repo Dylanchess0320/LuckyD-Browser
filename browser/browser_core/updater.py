@@ -282,7 +282,11 @@ class GitHubReleasesSource:
             mm = re.search(r"v?(\d+(?:\.\d+){1,3})", title)
             version = mm.group(1) if mm else ""
         href = re.search(r'<link[^>]*\shref="([^"]+)"', block)
-        release_url = href.group(1) if href else f"https://github.com/{self.repo}/releases/latest"
+        release_url = (
+            _html.unescape(href.group(1))
+            if href
+            else f"https://github.com/{self.repo}/releases/latest"
+        )
         notes = _html.unescape(re.sub(r"<[^>]+>", "", _field("content"))).strip()
         if not notes:
             notes = _html.unescape(title)
@@ -418,6 +422,7 @@ class ReleaseDownloader(QThread):
         self.requestInterruption()
 
     def run(self) -> None:
+        tmp: Path | None = None
         try:
             if urllib.parse.urlparse(self.url).scheme.lower() != "https":
                 raise ValueError(f"Unsupported download URL: {self.url!r}")
@@ -425,10 +430,14 @@ class ReleaseDownloader(QThread):
             self.dest.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.dest.with_suffix(self.dest.suffix + ".part")
             received = 0
+            hasher = hashlib.sha256() if self.expected_sha256 else None
             with (
                 urllib.request.urlopen(req, timeout=30) as resp,  # nosec B310
                 open(tmp, "wb") as fh,
             ):
+                final_url = resp.geturl() if hasattr(resp, "geturl") else self.url
+                if final_url and urllib.parse.urlparse(final_url).scheme.lower() != "https":
+                    raise ValueError(f"Refusing insecure redirect URL: {final_url!r}")
                 total = int(resp.headers.get("Content-Length") or self.expected_size or 0)
                 while True:
                     if self.isInterruptionRequested():
@@ -440,14 +449,16 @@ class ReleaseDownloader(QThread):
                     if not chunk:
                         break
                     fh.write(chunk)
+                    if hasher is not None:
+                        hasher.update(chunk)
                     received += len(chunk)
                     self.progress.emit(received, total)
             if self.expected_size and received != self.expected_size:
                 with contextlib.suppress(OSError):
                     tmp.unlink()
                 raise RuntimeError("Downloaded update size did not match the release asset")
-            if self.expected_sha256:
-                digest = hashlib.sha256(tmp.read_bytes()).hexdigest()
+            if hasher is not None:
+                digest = hasher.hexdigest()
                 if digest != self.expected_sha256:
                     with contextlib.suppress(OSError):
                         tmp.unlink()
@@ -478,4 +489,7 @@ class ReleaseDownloader(QThread):
                 raise last_exc
             self.finished_ok.emit(str(self.dest))
         except Exception as exc:
+            if tmp is not None:
+                with contextlib.suppress(OSError):
+                    tmp.unlink()
             self.failed.emit(str(exc))

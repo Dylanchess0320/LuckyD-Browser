@@ -17,18 +17,9 @@ from browser_core.permissions import ALLOW, ASK, DENY, feature_key, feature_labe
 from browser_core.profile import incognito_profile
 from browser_core.session import plan_restore, tab_record, window_record
 from browser_core.settings import display_name as _settings_display_name
+from browser_core.updater import ReleaseDownloader, UpdateChecker
 
-# Kept importable: other modules (About dialog, selftest) import from
-# browser_core.updater, so the module stays — these two names are just no
-# longer used by this file.
-from browser_core.updater import (  # noqa: F401
-    ReleaseDownloader,
-    UpdateChecker,
-)
-
-#: Updates now live on the public GitHub releases page. The in-app
-#: download-and-install flow was unreliable (API rate limits, proxies/VPNs,
-#: timing), so every update path below just opens this page in a tab.
+#: Public releases page — manual fallback and source/Linux update path.
 RELEASES_PAGE_URL = "https://github.com/Dylanchess0320/LuckyD-Browser/releases"
 from browser_core.zoom import clamp_zoom, origin_key, remember, zoom_for
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer, QUrl, Signal
@@ -155,15 +146,23 @@ class MainWindow(QMainWindow):
         # Background update checker / downloader (created lazily on first use).
         self._update_checker = None
         self._release_dl = None
+        self._update_silent = False
+        self._update_progress = None
+        self._update_dl_version = ""
+        self._pending_update: dict | None = None
         self._palette = CommandPalette(self)
         self._palette.closed.connect(lambda: self._palette.hide())
 
         self.tabs.tabCloseRequested.connect(self._on_tab_closed)
 
-        # Auto-update checks are permanently disabled: they were unreliable
-        # (GitHub API rate limits, proxies/VPNs, timing). Updates live on the
-        # GitHub releases page — Help > Check for Updates opens it in a tab.
+        # Public releases page (manual fallback + source/Linux updates).
         self._release_page_url = RELEASES_PAGE_URL
+
+        # Quiet startup update check (opt-out in Settings → Updates). The
+        # checker uses GitHub's API plus the rate-limit-free Atom fallback;
+        # silent checks only toast, never interrupt.
+        if not self.incognito and self.settings.get("update_auto_check", True):
+            QTimer.singleShot(8000, lambda: self.check_for_updates(silent=True))
 
     def _apply_theme(self) -> None:
         """Apply the current theme (called on startup and when theme changes)."""
@@ -1913,6 +1912,17 @@ class MainWindow(QMainWindow):
         saver = getattr(app, "save_session", None)
         if callable(saver) and not self.incognito:
             saver()
+        for attr in ("_update_checker", "_release_dl"):
+            worker = getattr(self, attr, None)
+            if worker is not None:
+                with contextlib.suppress(Exception):
+                    if worker.isRunning():
+                        if hasattr(worker, "cancel"):
+                            worker.cancel()
+                        else:
+                            worker.requestInterruption()
+                        worker.wait(1500)
+                setattr(self, attr, None)
         with contextlib.suppress(Exception):
             _tts.stop()
         super().closeEvent(event)
@@ -2288,6 +2298,9 @@ class MainWindow(QMainWindow):
         __version__ = current_version()
 
         channel = "Standalone build" if getattr(sys, "frozen", False) else "Source (dev)"
+        last_checked = str(self.settings.get("update_last_checked", "") or "").strip()
+        skipped = str(self.settings.get("update_skipped_version", "") or "").strip()
+        last_checked = last_checked.replace("T", " ")[:16] if last_checked else "Never"
 
         # Honest media capability for this engine build (probed at startup
         # in browser_app; see browser_core/codecs.py). Unknown probe ->
@@ -2307,16 +2320,23 @@ class MainWindow(QMainWindow):
         else:
             media_line = ""
 
+        import html as _html
+
         dlg = QDialog(self)
         dlg.setWindowTitle(f"About {self._app_display}")
         dlg.setWindowIcon(self.windowIcon())
         lay = QVBoxLayout(dlg)
         text = QLabel(
-            f"<h3>🍀 {self._app_display}</h3>"
-            f"<p><b>Version:</b> {__version__}<br>"
-            f"<b>Channel:</b> {channel}<br>"
+            f"<h3>🍀 {_html.escape(str(self._app_display))}</h3>"
+            f"<p><b>Version:</b> {_html.escape(str(__version__))}<br>"
+            f"<b>Channel:</b> {_html.escape(str(channel))}<br>"
             f"{media_line}"
-            f"<b>Updates:</b> github.com/Dylanchess0320/LuckyD-Browser/releases</p>"
+            f"<b>Last checked for updates:</b> {_html.escape(last_checked)}</p>"
+            + (
+                f"<p><i>Update to version {_html.escape(skipped)} was skipped.</i></p>"
+                if skipped
+                else ""
+            )
             + "<p>LuckyD — a trust-first AI browser. Chat-first AI sidebar with "
             "contextual skills, a deep research swarm, and local-first Ollama for $0 AI.</p>"
             "<p>Free, open source, no telemetry.</p>",
@@ -2340,10 +2360,12 @@ class MainWindow(QMainWindow):
         dlg.resize(440, dlg.sizeHint().height())
         dlg.exec()
 
-    # ── updates: GitHub releases page ─────────────────────────────────
-    # The in-app download-and-install updater was unreliable (API rate limits,
-    # proxies/VPNs, timing), so every update path here just opens the public
-    # releases page in a tab. Thin shims keep the old call sites working.
+    # ── updates: GitHub releases (API + Atom fallback) ─────────────────
+    # The original in-app updater was retired after rate-limit / proxy
+    # failures. It is back on top of updater.py's hardened checker:
+    # API -> Atom fallback (no API quota), pinned-asset selection, optional
+    # SHA-256/size verification, and a retrying download. Silent checks
+    # only toast; manual checks offer download + silent install.
 
     def _release_page(self) -> str:
         return getattr(self, "_release_page_url", None) or RELEASES_PAGE_URL
@@ -2358,11 +2380,373 @@ class MainWindow(QMainWindow):
         return current_version()
 
     def check_for_updates(self, silent: bool = False) -> None:
-        """Open the GitHub releases page in a tab (the auto-updater is retired)."""
-        del silent  # the badge + menu item share this entry point
-        self._open_releases_page()
+        """Check GitHub for a newer release; offer to download + install.
 
-    # NOTE: the old in-app updater chain that used to follow here (checker
-    # thread, download dialog, silent install) was removed: Help > Check for
-    # Updates and the toolbar arrow both land on the public GitHub releases
-    # page via _open_releases_page() above.
+        Works both frozen and from-source. Frozen Windows builds download +
+        apply the installer; source checkouts report the newer version and
+        point at ``git pull`` / the release page. Silent (startup) checks
+        never show a modal — they raise a toast instead.
+        """
+        if self._update_checker is not None and self._update_checker.isRunning():
+            if not silent:
+                # Promote an in-flight silent startup check so the user gets
+                # the modal result they explicitly asked for.
+                self._update_silent = False
+                self.toast("Already checking for updates…", "info")
+            return
+
+        if silent:
+            with contextlib.suppress(Exception):
+                if not bool(self.settings.get("update_auto_check", True)):
+                    return
+
+        # Record the attempt so "last checked" is always fresh.
+        with contextlib.suppress(Exception):
+            from datetime import datetime
+
+            self.settings.set(
+                "update_last_checked",
+                datetime.now().isoformat(timespec="seconds"),
+            )
+
+        checker = UpdateChecker(parent=self)
+        self._update_checker = checker
+        self._update_silent = silent
+        # Bound MainWindow methods (not bare lambdas) are queued onto the GUI
+        # thread by Qt when the worker emits — showing dialogs/toasts from the
+        # checker thread is a classic WebEngine crash.
+        checker.update_available.connect(self._on_checker_update_available)
+        checker.up_to_date.connect(self._on_checker_up_to_date)
+        checker.failed.connect(self._on_checker_failed)
+        checker.finished.connect(self._on_update_checker_finished)
+        checker.start()
+
+    def _on_checker_update_available(self, info: dict) -> None:
+        self._on_update_available(info, bool(getattr(self, "_update_silent", False)))
+
+    def _on_checker_up_to_date(self) -> None:
+        self._on_no_update(bool(getattr(self, "_update_silent", False)))
+
+    def _on_checker_failed(self, message: str) -> None:
+        self._on_update_failed(message, bool(getattr(self, "_update_silent", False)))
+
+    def _on_update_checker_finished(self) -> None:
+        """Release the checker reference once its thread has finished."""
+        checker = self.sender()
+        if self._update_checker is checker:
+            self._update_checker = None
+        with contextlib.suppress(Exception):
+            checker.deleteLater()
+
+    def _on_no_update(self, silent: bool) -> None:
+        self._pending_update = None
+        if not silent:
+            from PySide6.QtWidgets import QMessageBox
+
+            QMessageBox.information(
+                self,
+                "No Updates",
+                f"You're running the latest version (v{self._current_version()}).",
+            )
+
+    def _on_update_failed(self, message: str, silent: bool) -> None:
+        if not silent:
+            from PySide6.QtWidgets import QMessageBox
+
+            box = QMessageBox(self)
+            box.setWindowTitle("Update Check Failed")
+            box.setIcon(QMessageBox.Icon.Warning)
+            box.setTextFormat(Qt.TextFormat.PlainText)
+            box.setText(
+                f"Couldn't check for updates ({message or 'network error'}).\n\n"
+                "Check your internet connection, then try Help > Check for "
+                "Updates again. If it keeps failing, download the latest "
+                "release from github.com/Dylanchess0320/LuckyD-Browser/releases."
+            )
+            box.exec()
+
+    def _show_pending_update(self) -> None:
+        """Re-present the most recent update result modally."""
+        info = dict(getattr(self, "_pending_update", None) or {})
+        if not info:
+            self.check_for_updates(silent=False)
+            return
+        self._on_update_available(info, silent=False)
+
+    def _on_update_available(self, info: dict, silent: bool) -> None:
+        import html as _html
+
+        from PySide6.QtWidgets import QMessageBox
+
+        version = str(info.get("version") or "?")
+        ver_html = _html.escape(version)
+        cur_html = _html.escape(str(self._current_version()))
+
+        # Silent checks stay quiet for a version the user skipped; an explicit
+        # Help > Check for Updates still shows it (the user asked).
+        with contextlib.suppress(Exception):
+            skipped = str(self.settings.get("update_skipped_version", "") or "")
+            if silent and skipped and skipped == version:
+                return
+
+        self._pending_update = dict(info)
+        from_source = not getattr(sys, "frozen", False)
+
+        # ── From-source: report, don't install. ──────────────────────
+        if from_source:
+            if silent:
+                self.toast(
+                    f"Version {version} available "
+                    f"(you have v{self._current_version()}, running from source) — "
+                    "see Help > Check for Updates",
+                    "info",
+                )
+                return
+            box = QMessageBox(self)
+            box.setWindowTitle("Update Available")
+            box.setIcon(QMessageBox.Icon.Information)
+            box.setTextFormat(Qt.TextFormat.RichText)
+            box.setText(
+                f"<b>Version {ver_html}</b> is available "
+                f"(you have v{cur_html}, running from source).<br><br>"
+                "Update with:<br>&nbsp;&nbsp;<tt>git pull</tt><br><br>"
+                "Or grab the installer from the release page."
+            )
+            btn_page = box.addButton("Open Release Page", QMessageBox.ButtonRole.AcceptRole)
+            box.addButton("Close", QMessageBox.ButtonRole.RejectRole)
+            box.exec()
+            if box.clickedButton() is btn_page:
+                page = str(info.get("url") or info.get("installer_url") or "")
+                if page:
+                    self.open_in_new_tab(QUrl(page))
+            return
+
+        # ── Frozen + silent (startup): toast only, never a modal. ────
+        if silent:
+            self.toast(
+                f"Version {version} available — open Help > Check for Updates "
+                f"to install (you have v{self._current_version()})",
+                "info",
+            )
+            return
+
+        size_mb = float(info.get("installer_size") or 0) / (1024 * 1024)
+        size_line = f"Download size: {size_mb:.1f} MB<br><br>" if size_mb else ""
+        # Show a taste of the release notes so the update feels real.
+        notes = str(info.get("notes") or "").strip()
+        notes_html = ""
+        if notes:
+            snippet = _html.escape(notes[:600]).replace("\n", "<br>")
+            if len(notes) > 600:
+                snippet += "…"
+            notes_html = (
+                f"<div style='color:#8b93a7; font-size:11px; max-height:140px;'>{snippet}</div><br>"
+            )
+
+        has_installer = bool(info.get("installer_url")) and sys.platform == "win32"
+        box = QMessageBox(self)
+        box.setWindowTitle("Update Available")
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setTextFormat(Qt.TextFormat.RichText)
+        box.setText(
+            f"<b>Version {ver_html}</b> is available "
+            f"(you have v{cur_html}).<br><br>"
+            f"{size_line}"
+            f"{notes_html}"
+            + (
+                "Download and install now? The browser will restart to apply the update."
+                if has_installer
+                else "Open the release page to download the installer?"
+            )
+        )
+        btn_update = box.addButton(
+            "Update Now" if has_installer else "Open Release Page",
+            QMessageBox.ButtonRole.AcceptRole,
+        )
+        box.addButton("Remind Me Later", QMessageBox.ButtonRole.RejectRole)
+        btn_skip = box.addButton("Skip This Version", QMessageBox.ButtonRole.DestructiveRole)
+        box.setDefaultButton(btn_update)
+        box.exec()
+
+        clicked = box.clickedButton()
+        if clicked is btn_update:
+            self._start_update_download(info)
+        elif clicked is btn_skip:
+            with contextlib.suppress(Exception):
+                self.settings.set("update_skipped_version", str(version))
+                self.toast(f"Will skip version {version}", "info")
+            self._pending_update = None
+
+    def _start_update_download(self, info: dict) -> None:
+        # Source checkouts have no installer to apply — open the page.
+        if not getattr(sys, "frozen", False) or sys.platform != "win32":
+            page = str(info.get("url") or info.get("installer_url") or "")
+            if page:
+                self.toast("Opening the release page for the update", "info")
+                self.open_in_new_tab(QUrl(page))
+            else:
+                self.toast("Update with: git pull", "info")
+            return
+
+        url = str(info.get("installer_url") or "")
+        if not url:
+            release_page = str(info.get("url") or "")
+            if release_page:
+                self.toast(
+                    "No installer attached — opening the release page instead",
+                    "info",
+                )
+                self.open_in_new_tab(QUrl(release_page))
+            else:
+                self.toast(
+                    "Update download isn't available — try again later, or download "
+                    "the installer from the release page",
+                    "error",
+                )
+            return
+
+        if self._release_dl is not None and self._release_dl.isRunning():
+            self.toast("An update download is already in progress…", "info")
+            return
+
+        import tempfile
+        from pathlib import Path as _Path
+
+        from PySide6.QtWidgets import QProgressDialog
+
+        progress = QProgressDialog("Downloading update…", "Cancel", 0, 100, self)
+        progress.setWindowTitle(f"Updating {APP_DISPLAY}")
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        progress.setMinimumDuration(0)
+        progress.setAutoClose(False)
+        progress.setAutoReset(False)
+        progress.setValue(0)
+
+        version = str(info.get("version") or "latest")
+        safe_version = "".join(c if c.isalnum() or c in ".-_" else "_" for c in version)
+        dest = _Path(tempfile.gettempdir()) / f"{APP_DISPLAY}-update-{safe_version}.exe"
+        dl = ReleaseDownloader(
+            url,
+            dest,
+            int(info.get("installer_size") or 0),
+            str(info.get("installer_sha256") or ""),
+            parent=self,
+        )
+        self._release_dl = dl
+        self._update_progress = progress
+        self._update_dl_version = version
+
+        # Explicit queued connections + bound MainWindow slots: the downloader
+        # emits from its worker thread; every slot below touches Qt widgets and
+        # must run on the GUI thread.
+        queued = Qt.ConnectionType.QueuedConnection
+        dl.progress.connect(self._on_update_dl_progress, queued)
+        dl.finished_ok.connect(self._on_update_dl_done, queued)
+        dl.failed.connect(self._on_update_dl_error, queued)
+        dl.cancelled.connect(self._on_update_dl_cancelled, queued)
+        dl.finished.connect(self._on_update_dl_finished)
+        progress.canceled.connect(dl.cancel)
+        dl.start()
+
+    def _close_update_progress(self) -> None:
+        progress = getattr(self, "_update_progress", None)
+        if progress is None:
+            return
+        self._update_progress = None
+        dl = getattr(self, "_release_dl", None)
+        if dl is not None:
+            with contextlib.suppress(Exception):
+                progress.canceled.disconnect(dl.cancel)
+        progress.close()
+        progress.deleteLater()
+
+    def _on_update_dl_progress(self, received: int, total: int) -> None:
+        progress = getattr(self, "_update_progress", None)
+        if progress is not None and total > 0:
+            progress.setValue(min(100, int(received * 100 / total)))
+
+    def _on_update_dl_done(self, path: str) -> None:
+        self._close_update_progress()
+        version = str(getattr(self, "_update_dl_version", "") or "latest")
+        self._apply_update(path, version)
+
+    def _on_update_dl_error(self, msg: str) -> None:
+        self._close_update_progress()
+        self.toast(
+            f"Update download failed: {msg} — check your connection and "
+            "try Help > Check for Updates again",
+            "error",
+        )
+
+    def _on_update_dl_cancelled(self) -> None:
+        self._close_update_progress()
+
+    def _on_update_dl_finished(self) -> None:
+        dl = self.sender()
+        if self._release_dl is dl:
+            self._release_dl = None
+        if dl is not None:
+            with contextlib.suppress(Exception):
+                dl.deleteLater()
+
+    def _apply_update(self, installer_path: str, version: str) -> None:
+        """Run the downloaded Inno installer silently, then relaunch.
+
+        The download is LuckyDBrowserSetup-x.y.z.exe (Inno Setup, per-user) —
+        NOT a bare exe to swap over the running one. A tiny .bat waits for
+        this process to exit, runs the installer silently, relaunches the app,
+        and deletes itself.
+        """
+        from PySide6.QtWidgets import QMessageBox
+
+        if sys.platform != "win32":
+            self.toast(
+                "Automatic updates are only supported on Windows — download the "
+                "latest release manually from "
+                "github.com/Dylanchess0320/LuckyD-Browser/releases",
+                "info",
+            )
+            return
+
+        import subprocess
+        import tempfile
+        from pathlib import Path as _Path
+
+        box = QMessageBox(self)
+        box.setWindowTitle("Ready to Update")
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText(
+            f"Version {version} has been downloaded.\n\n"
+            "Restart now to install it? The browser closes, installs,\n"
+            "and reopens itself — your tabs come back with session restore."
+        )
+        btn_restart = box.addButton("Restart && Update", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("Later", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(btn_restart)
+        box.exec()
+        if box.clickedButton() is not btn_restart:
+            self.toast("Installer saved — run it whenever you're ready", "info")
+            return
+
+        current_exe = str(_Path(sys.executable).resolve()).replace("%", "%%")
+        installer = str(_Path(installer_path).resolve()).replace("%", "%%")
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".bat", delete=False, encoding="utf-8", newline=""
+        ) as script:
+            script.write(
+                "@echo off\r\n"
+                "chcp 65001 >nul\r\n"
+                "rem Wait for the browser process to fully exit.\r\n"
+                "ping -n 3 127.0.0.1 >nul\r\n"
+                f'"{installer}" /VERYSILENT /NORESTART\r\n'
+                f'start "" "{current_exe}"\r\n'
+                'del "%~f0"\r\n'
+            )
+            script_path = script.name
+        subprocess.Popen(
+            ["cmd", "/c", script_path],
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            close_fds=True,
+        )
+        self.close()

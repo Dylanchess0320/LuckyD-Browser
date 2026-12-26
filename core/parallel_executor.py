@@ -211,7 +211,9 @@ class ParallelExecutor:
                 return_exceptions=True,
             )
             for call, result in zip(parallel_calls, parallel_results, strict=False):
-                if isinstance(result, Exception):
+                if isinstance(result, BaseException):
+                    if not isinstance(result, Exception):
+                        raise result
                     results[call.id] = ToolResult(
                         id=call.id,
                         name=call.name,
@@ -248,7 +250,7 @@ class ParallelExecutor:
         start = time.monotonic()
         async with self._semaphore:
             try:
-                tool_fn = registry.get(call.name)
+                tool_fn: Any = registry.get(call.name)
                 if tool_fn is None:
                     return ToolResult(
                         id=call.id,
@@ -259,21 +261,40 @@ class ParallelExecutor:
                         error=f"Tool '{call.name}' not found in registry",
                     )
 
+                # Real registry entries are ToolBase instances with .execute(),
+                # while tests may register plain sync/async callables.
+                target_fn = (
+                    tool_fn.execute
+                    if not callable(tool_fn) and hasattr(tool_fn, "execute")
+                    else tool_fn
+                )
+
                 # Execute with timeout
-                if asyncio.iscoroutinefunction(tool_fn):
+                if asyncio.iscoroutinefunction(target_fn):
                     output = await asyncio.wait_for(
-                        tool_fn(**call.arguments),
+                        target_fn(**call.arguments),
                         timeout=self.default_timeout_sec,
                     )
                 else:
                     # Sync function — run in thread pool
                     loop = asyncio.get_event_loop()
                     output = await asyncio.wait_for(
-                        loop.run_in_executor(None, lambda: tool_fn(**call.arguments)),
+                        loop.run_in_executor(None, lambda: target_fn(**call.arguments)),
                         timeout=self.default_timeout_sec,
                     )
 
                 duration = (time.monotonic() - start) * 1000
+                if hasattr(output, "error") and hasattr(output, "text"):
+                    is_err = bool(output.error)
+                    text = str(output.text)
+                    return ToolResult(
+                        id=call.id,
+                        name=call.name,
+                        success=not is_err,
+                        output="" if is_err else text,
+                        duration_ms=duration,
+                        error=text if is_err else None,
+                    )
                 return ToolResult(
                     id=call.id,
                     name=call.name,

@@ -21,7 +21,7 @@ import time
 import traceback
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import httpx
 
@@ -307,6 +307,7 @@ class CodingAgent:
         self.permission_mode = permission_mode
 
         # Opt-in reflection gate on final answers (CODING_AGENT_VERIFY=1).
+        self._verify_disabled = False
         self.verify_completions = os.environ.get("CODING_AGENT_VERIFY", "").lower() in (
             "1",
             "true",
@@ -409,6 +410,7 @@ class CodingAgent:
         # that parks approvals in the pending queue and blocks for 300s.
 
         # Advanced tool result processing
+        self._result_handler: Any = None
         try:
             from core.tool_result_handler import get_tool_result_handler
 
@@ -423,6 +425,8 @@ class CodingAgent:
             self._result_handler = None
 
         # Project intelligence
+        self._project_info: Any = None
+        self._mcp_manager: Any = None
         try:
             from project import ProjectDetector
 
@@ -604,8 +608,21 @@ class CodingAgent:
         original_provider = str(getattr(self._provider_config, "provider", "") or "")
         try:
             from core.providers import build_llm_config
+            from llm import LLMConfig as _LLMConfig
 
-            self.switch_provider(build_llm_config(target), record=False)
+            _pcfg = build_llm_config(target)
+            self.switch_provider(
+                _LLMConfig(
+                    api_key=str(getattr(_pcfg, "api_key", "") or ""),
+                    base_url=str(getattr(_pcfg, "base_url", "") or ""),
+                    model=str(getattr(_pcfg, "model", "") or ""),
+                    temperature=float(getattr(_pcfg, "temperature", self.temperature)),
+                    max_tokens=int(getattr(_pcfg, "max_tokens", self.max_tokens)),
+                    thinking=bool(getattr(_pcfg, "thinking", False)),
+                    provider=str(getattr(_pcfg, "provider", "") or target),
+                ),
+                record=False,
+            )
             for alt in candidates_fn():
                 print(f"\n  [AUTO-ROTATE] Escaping to {target} '{alt}'...")
                 good = await self._try_candidate_model(alt, messages, tools, quiet=True)
@@ -1279,6 +1296,7 @@ class CodingAgent:
                 "content": f"Error: Tool execution error: {e}",
             }
 
+        assert result is not None
         content = result.text
         if result.error and not content.startswith("Error"):
             content = f"Error: {content}"
@@ -1334,9 +1352,11 @@ class CodingAgent:
         tool_result_msg = {"role": "tool", "tool_call_id": call_id, "content": content}
 
         # Run after_tool hooks
-        for hook in self.hooks.after_tool:
+        for after_hook in self.hooks.after_tool:
             try:
-                modified = await asyncio.to_thread(hook, tool_name, tool_args, tool_result_msg, ctx)
+                modified = await asyncio.to_thread(
+                    after_hook, tool_name, tool_args, tool_result_msg, ctx
+                )
                 if modified is not None:
                     tool_result_msg = modified
             except Exception as e:
@@ -1980,11 +2000,11 @@ class CodingAgent:
                     assistant_msg = _alt_msg
 
             consecutive_errors = 0
-            for hook in self.hooks.after_model:
+            for after_hook in self.hooks.after_model:
                 try:
-                    result = hook(assistant_msg, ctx)
-                    if result is not None:
-                        assistant_msg = result
+                    updated_msg = after_hook(assistant_msg, ctx)
+                    if updated_msg is not None:
+                        assistant_msg = updated_msg
                 except Exception:
                     pass
 
@@ -2156,7 +2176,14 @@ class CodingAgent:
                         "content": "You've reached the maximum number of turns. Summarize what you've done and what remains.",
                     }
                 )
-                summary = await self.llm_client.chat_stream(self.messages)
+                try:
+                    summary = await self.llm_client.chat_stream(self.messages)
+                except Exception as exc:
+                    summary = None
+                    final_text = (
+                        f"[ERR] Summary call failed ({self.provider_name}/{self.model}): {exc}"
+                    )
+                    self.last_run_failed = True
                 if summary:
                     final_text = str(summary.get("content") or "").strip()
                 if not final_text or final_text.startswith("[API Error:"):
@@ -2239,13 +2266,22 @@ class CodingAgent:
             if goal_data is not None:
                 try:
                     import json as _json
+                    import tempfile as _tempfile
 
                     record = store.load(self.conversation_id) or {}
                     record["goal"] = goal_data
                     fpath = store._path(self.conversation_id)
-                    tmp = fpath.with_suffix(".tmp")
-                    tmp.write_text(_json.dumps(record, indent=2, default=str), encoding="utf-8")
-                    tmp.replace(fpath)
+                    fd, tmp_name = _tempfile.mkstemp(
+                        prefix=f".{fpath.name}.", suffix=".tmp", dir=str(fpath.parent)
+                    )
+                    tmp = Path(tmp_name)
+                    try:
+                        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                            fh.write(_json.dumps(record, indent=2, default=str))
+                        tmp.replace(fpath)
+                    except BaseException:
+                        tmp.unlink(missing_ok=True)
+                        raise
                 except Exception:
                     pass
             return str(path)
@@ -2290,6 +2326,6 @@ class CodingAgent:
                 _handler.backpressure.reset()
         except Exception:
             pass
-        from core.hooks import reset_hooks
-
-        reset_hooks()
+        # NOTE: Do NOT call global reset_hooks() here — that wipes
+        # ApprovalHook / SandboxHook / AuditHook for any CodingAgent spawned
+        # later in the same process (e.g. subagents after /clear).

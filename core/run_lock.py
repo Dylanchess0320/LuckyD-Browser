@@ -24,6 +24,7 @@ import os
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 #: Default lock name guarding agent-run execution / shared state mutation.
 RUN_LOCK_NAME = "agent-run"
@@ -49,16 +50,21 @@ class _LockState:
 
     # ── OS-level locking ──────────────────────────────────────────────
 
-    def _os_acquire(self, timeout: float | None) -> int | None:
-        """Blocking OS lock. Returns the fd, or None on timeout."""
+    def _os_acquire(
+        self, timeout: float | None, cancel: threading.Event | None = None
+    ) -> int | None:
+        """Blocking OS lock. Returns the fd, or None on timeout or cancellation."""
         path = _lock_path(self.name)
         fd = os.open(str(path), os.O_RDWR | os.O_CREAT, 0o600)
         deadline = None if timeout is None else time.monotonic() + timeout
         try:
             if os.name == "nt":
-                import msvcrt
+                msvcrt: Any = __import__("msvcrt")
 
                 while True:
+                    if cancel is not None and cancel.is_set():
+                        os.close(fd)
+                        return None
                     try:
                         # Lock the first byte, non-blocking; poll on contention.
                         os.lseek(fd, 0, os.SEEK_SET)
@@ -73,6 +79,9 @@ class _LockState:
                 import fcntl
 
                 while True:
+                    if cancel is not None and cancel.is_set():
+                        os.close(fd)
+                        return None
                     try:
                         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                         return fd
@@ -88,7 +97,7 @@ class _LockState:
     def _os_release(self, fd: int) -> None:
         try:
             if os.name == "nt":
-                import msvcrt
+                msvcrt: Any = __import__("msvcrt")
 
                 with contextlib.suppress(OSError):
                     os.lseek(fd, 0, os.SEEK_SET)
@@ -103,20 +112,30 @@ class _LockState:
         with self._guard:
             return self._owner == ident
 
-    def acquire(self, timeout: float | None = None, owner: int | None = None) -> bool:
+    def acquire(
+        self,
+        timeout: float | None = None,
+        owner: int | None = None,
+        cancel: threading.Event | None = None,
+    ) -> bool:
         """Acquire the lock for ``owner`` (defaults to the calling thread).
 
-        Re-entrant when the owner already holds it. Returns False on timeout.
+        Re-entrant when the owner already holds it. Returns False on timeout
+        or if ``cancel`` is set before ownership is recorded.
         """
         me = threading.get_ident() if owner is None else owner
         with self._guard:
             if self._owner == me:
                 self._count += 1
                 return True
-        fd = self._os_acquire(timeout)
+        fd = self._os_acquire(timeout, cancel=cancel)
         if fd is None:
             return False
         with self._guard:
+            if cancel is not None and cancel.is_set():
+                # Caller was cancelled while this worker thread was blocked.
+                self._os_release(fd)
+                return False
             if self._owner is None:
                 self._owner = me
                 self._count = 1
@@ -176,9 +195,8 @@ class _ExclusiveRun:
             raise self._timeout_error()
         return self
 
-    def __exit__(self, *exc) -> bool:
+    def __exit__(self, *exc) -> None:
         self._state.release()
-        return False
 
     # -- async: the blocking OS wait runs in a worker thread, but ownership
     # is claimed for the event-loop thread so nested sync use on that thread
@@ -188,14 +206,20 @@ class _ExclusiveRun:
         if self._state.is_owner(me):
             self._state.acquire(0, owner=me)
             return self
-        ok = await asyncio.to_thread(self._state.acquire, self._timeout, me)
+        cancel = threading.Event()
+        try:
+            ok = await asyncio.to_thread(self._state.acquire, self._timeout, me, cancel)
+        except BaseException:
+            # Signal the worker thread not to retain ownership if it acquires
+            # after cancellation, avoiding a permanent lock leak.
+            cancel.set()
+            raise
         if not ok:
             raise self._timeout_error()
         return self
 
-    async def __aexit__(self, *exc) -> bool:
+    async def __aexit__(self, *exc) -> None:
         self._state.release(threading.get_ident())
-        return False
 
 
 def run_exclusive(name: str = RUN_LOCK_NAME, timeout: float | None = None) -> _ExclusiveRun:

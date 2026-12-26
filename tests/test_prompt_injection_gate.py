@@ -653,7 +653,7 @@ def test_real_page_keystroke_beacon_gated_by_approval():
     from http.server import BaseHTTPRequestHandler as HandlerBase
     from http.server import ThreadingHTTPServer as ThreadingServer
 
-    from PySide6.QtCore import QThread, QUrl, Signal
+    from PySide6.QtCore import QEventLoop, QThread, QUrl, Signal
     from PySide6.QtWebEngineWidgets import QWebEngineView
     from PySide6.QtWidgets import QApplication
 
@@ -738,10 +738,17 @@ def test_real_page_keystroke_beacon_gated_by_approval():
                 approve_action=approve,
             )
             w = _Worker(sess)
-            w.finished.connect(lambda _r: app.quit())
+            # Use a fresh QEventLoop instead of quit()+exec() on the shared
+            # QApplication: re-entering app.exec() after quit() segfaults
+            # WebEngine on Linux. loop.quit is a main-thread QObject slot, so
+            # the worker's signal is queued onto the GUI thread safely.
+            loop = QEventLoop()
+            w.finished.connect(loop.quit)
             w.start()
-            app.exec()
+            loop.exec()
             w.wait(5000)
+            loop.deleteLater()
+            app.processEvents()
 
         run_once(None)  # no approver -> denied -> nothing leaves
         _time.sleep(0.5)

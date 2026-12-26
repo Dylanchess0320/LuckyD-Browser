@@ -188,21 +188,35 @@ def _jedi():
 
 
 def _uri_to_path(uri: str) -> Path:
-    raw = str(uri or "")
-    for prefix in ("file:///", "file://"):
-        if raw.startswith(prefix):
-            raw = raw[len(prefix) :]
-            break
-    from urllib.parse import unquote
+    from urllib.parse import unquote, urlparse
+    from urllib.request import url2pathname
 
-    path = Path(unquote(raw))
-    return path
+    raw = str(uri or "")
+    parsed = urlparse(raw)
+    if parsed.scheme == "file":
+        # url2pathname handles both POSIX (/home/...) and Windows (/C:/...) paths.
+        # Keep compatibility with malformed 4-slash URIs like file:////home/...
+        path_str = url2pathname(unquote(parsed.path))
+        if parsed.netloc and parsed.netloc.lower() != "localhost":
+            path_str = f"//{parsed.netloc}{path_str}"
+        if path_str.startswith("//") and not (
+            parsed.netloc and parsed.netloc.lower() != "localhost"
+        ):
+            path_str = "/" + path_str.lstrip("/")
+        return Path(path_str)
+    return Path(unquote(raw))
 
 
 def _path_to_uri(path: Path) -> str:
-    from urllib.parse import quote
+    try:
+        return path.resolve().as_uri()
+    except (OSError, ValueError):
+        from urllib.parse import quote
 
-    return "file:///" + quote(str(path).replace("\\", "/"), safe=":/")
+        s = str(path).replace("\\", "/")
+        if not s.startswith("/"):
+            s = "/" + s
+        return "file://" + quote(s, safe="/:")
 
 
 def _hover_payload(name: str, best) -> dict:
@@ -571,9 +585,18 @@ class LuckyDLspServer:
                 if path.exists() and path.read_text(encoding="utf-8", errors="replace") == text:
                     target = path
                 else:
-                    target = path.with_name(path.stem + ".luckyd-sync" + path.suffix)
-                    target.write_text(text, encoding="utf-8", errors="replace")
-                    synced = target
+                    import os as _os
+                    import tempfile as _tempfile
+
+                    fd, tmp_name = _tempfile.mkstemp(
+                        prefix=f"{path.stem}.luckyd-sync-",
+                        suffix=path.suffix,
+                        dir=str(path.parent),
+                    )
+                    synced = Path(tmp_name)
+                    with _os.fdopen(fd, "w", encoding="utf-8", errors="replace") as fh:
+                        fh.write(text)
+                    target = synced
                 diagnostics = engine_diagnostics(target)
             except Exception:
                 diagnostics = []

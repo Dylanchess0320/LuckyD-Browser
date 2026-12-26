@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 from collections import defaultdict
+from typing import Any
 
 from ..schemas import ResearchPlan
 from .events import EventEmitter, RunEvent
@@ -22,7 +23,7 @@ class SwarmDisplay:
         self.critique_status = "—"
         self.iteration = 0
         self.events: list[RunEvent] = []
-        self._live = None
+        self._live: Any = None
         emitter.subscribe(self._on_event)
 
     # -- lifecycle --------------------------------------------------------
@@ -83,7 +84,7 @@ class SwarmDisplay:
         head.add_row("Critique:", self.critique_status)
         head.add_row("Iteration:", str(self.iteration))
 
-        body = [title, head, Text("")]
+        body: list[Any] = [title, head, Text("")]
 
         if self.plan:
             pt = Table(title="Research Plan", expand=True)

@@ -223,7 +223,7 @@ _CLINE_USAGE_FREE_TIER = frozenset(
 
 # ClinePass has no free-tier model — every ClinePass model counts against the
 # flat-subscription quota.
-_CLINEPASS_FREE_TIER = frozenset()
+_CLINEPASS_FREE_TIER: frozenset[str] = frozenset()
 
 # OpenCode Go ($10/mo subscription at opencode.ai/inference/go) — curated
 # coding models, cheapest/fastest first. Shares OPENCODE_API_KEY with Zen but
@@ -776,7 +776,8 @@ def _show_ambiguous_free_matches(query: str, candidates: list[tuple[str, str, fl
             t.add_column("Score", justify="right", style="dim", width=6)
             for i, (prov, mid, sc) in enumerate(top, 1):
                 t.add_row(str(i), mid, prov, f"{sc:.0f}")
-            ui._console.print(t)
+            if ui._console is not None:
+                ui._console.print(t)
         else:
             raise ImportError
     except Exception:
@@ -1112,7 +1113,7 @@ def _prompt_and_save_api_key(env_var: str, provider_name: str) -> str:
     return key
 
 
-def _resolve_provider(provider_hint: str | None, model_name: str) -> dict:
+def _resolve_provider(provider_hint: str | None, model_name: str) -> dict | None:
     """Build an LLMConfig for the requested provider+model.
 
     If a required API key is missing and we are in an interactive terminal,
@@ -1143,12 +1144,12 @@ def _resolve_provider(provider_hint: str | None, model_name: str) -> dict:
                 from pathlib import Path as _Path
 
                 try:
-                    import cline_session  # type: ignore
+                    import cline_session
                 except ImportError:
                     bc = str(_Path(__file__).resolve().parent / "browser" / "browser_core")
                     if bc not in sys.path:
                         sys.path.insert(0, bc)
-                    import cline_session  # type: ignore
+                    import cline_session
                 api_key = cline_session.fresh_token()
             except Exception as exc:
                 ui.warn(f"ClinePass session unavailable ({exc}).")
@@ -2189,8 +2190,8 @@ def _current_model_and_provider() -> tuple[str, str]:
             from core.providers import resolve_provider_config
 
             cfg = resolve_provider_config()
-            cur = cfg.get("model", "unknown")
-            prov = cfg.get("provider", prov)
+            cur = str(cfg.get("model", "unknown"))
+            prov = str(cfg.get("provider", prov))
         except Exception:
             cur = "unknown"
     return cur, prov
@@ -2440,7 +2441,8 @@ def _print_model_switch_health(provider: str, picked: str) -> None:
         if status == "ready":
             ui.success(f"Now active: {eff_provider}/{eff_model} ✓ ready — no restart needed.")
         elif status == "exhausted":
-            ttl = int(entry.get("credit_ttl_remaining_sec", 0) or 0)
+            ttl_raw = entry.get("credit_ttl_remaining_sec", 0) or 0
+            ttl = int(ttl_raw) if isinstance(ttl_raw, (int, float, str)) else 0
             when = f"~{ttl // 3600}h" if ttl >= 3600 else f"~{ttl // 60}m"
             ui.warn(
                 f"Now active: {eff_provider}/{eff_model} ✗ credits exhausted "

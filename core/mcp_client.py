@@ -168,16 +168,20 @@ class MCPStdioTransport:
         self._stderr_task = asyncio.ensure_future(self._log_stderr())
         self._reader_task = asyncio.ensure_future(self._reader_loop())
 
-        # MCP handshake
-        self._server_info = await self._request(
-            "initialize",
-            {
-                "protocolVersion": "2024-11-05",
-                "clientInfo": {"name": "luckyd-code", "version": "2.2.0"},
-                "capabilities": {},
-            },
-        )
-        await self._send_notification("notifications/initialized")
+        # MCP handshake — clean up subprocess and background tasks if it fails.
+        try:
+            self._server_info = await self._request(
+                "initialize",
+                {
+                    "protocolVersion": "2024-11-05",
+                    "clientInfo": {"name": "luckyd-code", "version": "2.2.0"},
+                    "capabilities": {},
+                },
+            )
+            await self._send_notification("notifications/initialized")
+        except BaseException:
+            await self.close()
+            raise
 
     async def _log_stderr(self) -> None:
         """Log stderr output from the MCP server process."""
@@ -195,10 +199,10 @@ class MCPStdioTransport:
         try:
             assert self._reader is not None
             while not self._closed:
-                line = await self._reader.readline()
-                if not line:
+                raw = await self._reader.readline()
+                if not raw:
                     break
-                line = line.decode("utf-8", errors="replace").strip()
+                line = raw.decode("utf-8", errors="replace").strip()
                 if not line:
                     continue
                 try:
@@ -249,8 +253,12 @@ class MCPStdioTransport:
         self._pending[req_id] = future
         raw = json.dumps(payload, ensure_ascii=False) + "\n"
         assert self._writer is not None
-        self._writer.write(raw.encode("utf-8"))
-        await self._writer.drain()
+        try:
+            self._writer.write(raw.encode("utf-8"))
+            await self._writer.drain()
+        except BaseException:
+            self._pending.pop(req_id, None)
+            raise
         try:
             return await asyncio.wait_for(future, timeout=self.config.timeout)
         except asyncio.TimeoutError:
@@ -263,7 +271,7 @@ class MCPStdioTransport:
     async def _send_notification(self, method: str, params: dict | None = None) -> None:
         if self._closed:
             return
-        payload = {"jsonrpc": "2.0", "method": method}
+        payload: dict[str, Any] = {"jsonrpc": "2.0", "method": method}
         if params is not None:
             payload["params"] = params
         raw = json.dumps(payload, ensure_ascii=False) + "\n"
@@ -299,10 +307,13 @@ class MCPStdioTransport:
     async def close(self) -> None:
         """Shutdown the subprocess."""
         self._closed = True
-        if self._reader_task:
-            self._reader_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await self._reader_task
+        for attr in ("_reader_task", "_stderr_task"):
+            task = getattr(self, attr, None)
+            if task:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await task
+                setattr(self, attr, None)
         if self._writer:
             with contextlib.suppress(Exception):
                 self._writer.close()

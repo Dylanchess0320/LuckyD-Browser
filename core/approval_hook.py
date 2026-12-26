@@ -25,6 +25,7 @@ from typing import Any
 
 from core.hooks import AgentPlugin, HookContext
 from core.trust import (
+    TrustPolicy,
     describe_decision,
     get_audit_log,
     get_policy,
@@ -417,7 +418,7 @@ class ApprovalHook(AgentPlugin):
         self.auto_approve_low_risk = False
 
         # 6.0 trust foundation
-        self._policy = None  # lazy: get_policy()
+        self._policy: TrustPolicy | None = None  # lazy: get_policy()
         self._session_allow: set[str] = set()  # tool names approved for this session
         self._pending: dict[str, _PendingApproval] = {}
         self._pending_lock = threading.Lock()
@@ -770,6 +771,7 @@ class ApprovalHook(AgentPlugin):
 
     def _file_based_approval(self, request: ToolApprovalRequest) -> dict | None:
         """File-based IPC approval (pattern from Cline's tool-approval.ts)."""
+        assert self.approval_dir is not None
         approval_dir = Path(self.approval_dir)
         approval_dir.mkdir(parents=True, exist_ok=True)
         rid = request.tool_name.replace(" ", "_").lower()

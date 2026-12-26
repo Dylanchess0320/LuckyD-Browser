@@ -451,7 +451,7 @@ class CodeExecutionSandbox:
 
             stream = io.StringIO()
             try:
-                stats = pstats.Stats(str(prof_path), stream=stream).sort_stats("cumulative")
+                stats: Any = pstats.Stats(str(prof_path), stream=stream).sort_stats("cumulative")
             except Exception as exc:
                 return ProfileResult(success=False, error=f"Invalid profile data: {exc}")
 
@@ -686,7 +686,7 @@ class CodeExecutionSandbox:
                 if name in common:
                     issues.append(
                         LintIssue(
-                            node.lineno,
+                            int(getattr(node, "lineno", 0)),
                             "builtin-shadow",
                             f"'{name}' shadows a Python builtin",
                         )

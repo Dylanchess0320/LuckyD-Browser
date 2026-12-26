@@ -11,7 +11,10 @@ persisted under data/sessions/<conversation_id>.json so users can:
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -49,7 +52,11 @@ class SessionStore:
         self.dir.mkdir(parents=True, exist_ok=True)
 
     def _path(self, session_id: str) -> Path:
-        return self.dir / f"{_safe_name(session_id)}.json"
+        safe = _safe_name(session_id)
+        if not safe:
+            digest = hashlib.sha256(session_id.encode("utf-8", errors="replace")).hexdigest()[:16]
+            safe = f"sid_{digest}"
+        return self.dir / f"{safe}.json"
 
     # ── write ────────────────────────────────────────────────────────
 
@@ -77,9 +84,17 @@ class SessionStore:
             "meta": meta or existing.get("meta", {}),
         }
         path = self._path(conversation_id)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(record, indent=2, default=str), encoding="utf-8")
-        tmp.replace(path)  # atomic on same volume
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent)
+        )
+        tmp = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps(record, indent=2, default=str))
+            tmp.replace(path)  # atomic on same volume
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
         return path
 
     # ── read ─────────────────────────────────────────────────────────
