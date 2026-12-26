@@ -362,47 +362,46 @@ class HQHandler(BaseHTTPRequestHandler):
         except (ConnectionError, OSError):
             pass
 
-    def _require_schedule_approval(self, tool_name: str, tool_args: dict) -> bool:
-        """Gate a mutating schedule action through the trust approval hook.
+    def _require_trust_approval(
+        self, tool_name: str, tool_args: dict, *, context_label: str = "dashboard action"
+    ) -> bool:
+        """Gate a mutating HQ HTTP action through the trust approval hook.
 
         Returns True when the trust policy explicitly authorizes the action.
         Otherwise sends HTTP 403 (the denial is recorded in the audit log)
-        and returns False. Non-blocking on purpose: this route has no
-        interactive approver, so a "needs approval" verdict denies here — the
-        user can perform the action conversationally via the agent instead,
-        where the pending-approval queue (Trust dashboard) applies.
+        and returns False. Non-blocking on purpose: HTTP routes have no
+        interactive approver, so a "needs approval" verdict denies here.
         """
         hook = _approval_hook()
         if hook is None:
             self._send_json({"error": "approval hook not wired"}, code=503)
             return False
-        # origin="cli": the caller here is the authenticated user clicking
-        # in their own HQ dashboard — a direct user action, equivalent to
-        # typing in the CLI. (Model-emitted ScheduleCreate during a
-        # browser-originated agent task still goes through before_tool
-        # with the hook's browser origin and asks individually.)
         decision, reason = hook.evaluate_policy(
             tool_name, tool_args, HookContext(turn=0, messages=[], config={}), origin="cli"
         )
         if decision == "approved":
             return True
         if decision == "needs_approval":
-            # evaluate_policy doesn't audit the not-yet-made decision; the
-            # denial on this route is the final outcome, so record it.
             hook._audit_decision(
                 tool_name,
                 tool_args,
                 "denied",
-                f"schedule dashboard action blocked: {reason}",
+                f"{context_label} blocked: {reason}",
             )
         self._send_json(
             {
-                "error": f"schedule action requires approval: {reason}",
+                "error": f"{context_label} requires approval: {reason}",
                 "needs_approval": decision == "needs_approval",
             },
             code=403,
         )
         return False
+
+    def _require_schedule_approval(self, tool_name: str, tool_args: dict) -> bool:
+        """Gate a mutating schedule action through the trust approval hook."""
+        return self._require_trust_approval(
+            tool_name, tool_args, context_label="schedule action"
+        )
 
     def _cookie_token(self) -> str:
         """Extract our session cookie value without logging it."""
@@ -428,24 +427,43 @@ class HQHandler(BaseHTTPRequestHandler):
         presented = self._cookie_token()
         return bool(presented) and hmac.compare_digest(presented, _TOKEN)
 
-    _DENY_NAMES = {".env", ".git", ".luckyd-code"}
+    _DENY_NAMES = {
+        ".env",
+        ".git",
+        ".luckyd-code",
+        "hq_token",
+        "browser_api_token.txt",
+        "id_rsa",
+        "id_ed25519",
+        ".netrc",
+        ".pypirc",
+    }
+    _DENY_SUFFIXES = (".pem", ".key", ".pfx", ".p12")
 
     def _path_denied(self, target: Path) -> str:
         """Return a denial reason, or "" if the path is allowed.
 
-        Uses Path.is_relative_to instead of a plain string-prefix check —
-        str(target).startswith(str(PROJECT_DIR)) also matches a sibling
-        directory like PROJECT_DIR + "-anything". Also blocks .env/.git
-        outright regardless of where they sit under the project root.
+        Uses Path.is_relative_to on resolved paths instead of a plain
+        string-prefix check — str(target).startswith(str(PROJECT_DIR)) also
+        matches sibling directories. Blocks sensitive files/dirs (.env,
+        .env.*, .git, .luckyd-code, private keys, tokens) anywhere under the
+        project root.
         """
         try:
-            if not target.is_relative_to(PROJECT_DIR):
+            root = PROJECT_DIR.resolve()
+            resolved = target.resolve()
+            if not resolved.is_relative_to(root):
                 return "path outside project"
         except (OSError, ValueError):
             return "invalid path"
-        for part in target.parts:
-            if part in self._DENY_NAMES:
+        for part in resolved.parts:
+            low = part.lower()
+            if low in self._DENY_NAMES:
                 return f"access to '{part}' is not allowed"
+            if low.startswith(".env.") and low != ".env.example":
+                return f"access to '{part}' is not allowed"
+        if resolved.name.lower().endswith(self._DENY_SUFFIXES):
+            return f"access to '{resolved.name}' is not allowed"
         return ""
 
     def _origin_ok(self) -> bool:
@@ -742,9 +760,24 @@ class HQHandler(BaseHTTPRequestHandler):
                 target = (PROJECT_DIR / rel).resolve()
                 denied = self._path_denied(target)
                 if denied:
+                    with contextlib.suppress(Exception):
+                        get_audit_log().record(
+                            "ReadFile",
+                            {"path": str(rel)},
+                            decision="denied",
+                            ok=False,
+                            summary=denied,
+                        )
                     return self._send_json({"error": denied}, code=403)
                 if not target.is_file():
                     return self._send_json({"error": "file not found"}, code=404)
+                with contextlib.suppress(Exception):
+                    get_audit_log().record(
+                        "ReadFile",
+                        {"path": str(rel)},
+                        decision="executed",
+                        summary=f"HQ read {rel}",
+                    )
                 return self._send_json(
                     {"content": target.read_text(encoding="utf-8", errors="replace")}
                 )
@@ -753,9 +786,29 @@ class HQHandler(BaseHTTPRequestHandler):
                 target = (PROJECT_DIR / rel).resolve()
                 denied = self._path_denied(target)
                 if denied:
+                    with contextlib.suppress(Exception):
+                        get_audit_log().record(
+                            "WriteFile",
+                            {"path": str(rel)},
+                            decision="denied",
+                            ok=False,
+                            summary=denied,
+                        )
                     return self._send_json({"error": denied}, code=403)
+                if not self._require_trust_approval(
+                    "WriteFile", {"path": str(rel)}, context_label="file write"
+                ):
+                    return
+                content = str(body.get("content", ""))
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(body.get("content", ""), encoding="utf-8")
+                target.write_text(content, encoding="utf-8")
+                with contextlib.suppress(Exception):
+                    get_audit_log().record(
+                        "WriteFile",
+                        {"path": str(rel), "bytes": len(content.encode("utf-8"))},
+                        decision="executed",
+                        summary=f"HQ wrote {rel}",
+                    )
                 return self._send_json({"ok": True, "path": rel})
             if path == "/api/clear":
                 if _AGENT is not None:

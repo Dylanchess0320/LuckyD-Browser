@@ -23,6 +23,7 @@ import contextlib
 import hmac
 import json
 import os
+import secrets
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -1281,8 +1282,13 @@ class BrowserControlServer:
         harness=None,
         settings=None,
     ):
+        # Fail-closed by default: even if a caller forgets to pass a token,
+        # the control server must never expose arbitrary tab/JS control
+        # unauthenticated on loopback. Direct make_handler(..., token="")
+        # stays available for unit tests that explicitly opt out.
+        self._token = token or secrets.token_urlsafe(32)
         self._httpd = _QuietHTTPServer(
-            (host, port), make_handler(backend, token, harness, settings)
+            (host, port), make_handler(backend, self._token, harness, settings)
         )
         self._httpd.daemon_threads = True
         # Resolve the real bound address (matters when port=0 → OS-assigned).
