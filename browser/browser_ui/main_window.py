@@ -147,7 +147,7 @@ class MainWindow(QMainWindow):
         self._update_checker = None
         self._release_dl = None
         self._update_silent = False
-        self._update_progress = None
+        self._update_progress: Any = None
         self._update_dl_version = ""
         self._pending_update: dict | None = None
         self._palette = CommandPalette(self)

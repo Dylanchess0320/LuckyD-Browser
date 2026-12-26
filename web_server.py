@@ -102,7 +102,7 @@ load_env()  # load .env before any agent/LLM construction
 try:
     from browser import __version__ as _HARNESS_VERSION  # noqa: N812
 except Exception:  # standalone web_server.py checkout / frozen one-file build
-    _HARNESS_VERSION = "11.3.3"
+    _HARNESS_VERSION = "11.3.4"
 _HARNESS_STARTED = time.time()
 _HARNESS_PID = os.getpid()
 
@@ -399,9 +399,7 @@ class HQHandler(BaseHTTPRequestHandler):
 
     def _require_schedule_approval(self, tool_name: str, tool_args: dict) -> bool:
         """Gate a mutating schedule action through the trust approval hook."""
-        return self._require_trust_approval(
-            tool_name, tool_args, context_label="schedule action"
-        )
+        return self._require_trust_approval(tool_name, tool_args, context_label="schedule action")
 
     def _cookie_token(self) -> str:
         """Extract our session cookie value without logging it."""

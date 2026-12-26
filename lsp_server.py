@@ -199,10 +199,10 @@ def _uri_to_path(uri: str) -> Path:
         path_str = url2pathname(unquote(parsed.path))
         if parsed.netloc and parsed.netloc.lower() != "localhost":
             path_str = f"//{parsed.netloc}{path_str}"
-        if path_str.startswith("//") and not (
+        if path_str.startswith(("//", "\\\\")) and not (
             parsed.netloc and parsed.netloc.lower() != "localhost"
         ):
-            path_str = "/" + path_str.lstrip("/")
+            path_str = "/" + path_str.lstrip("/\\")
         return Path(path_str)
     return Path(unquote(raw))
 

@@ -76,7 +76,7 @@ class _LockState:
                             return None
                         time.sleep(0.05)
             else:
-                import fcntl
+                fcntl: Any = __import__("fcntl")
 
                 while True:
                     if cancel is not None and cancel.is_set():

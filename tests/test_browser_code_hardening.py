@@ -125,7 +125,9 @@ def test_lsp_uri_roundtrip_standard_three_slash():
 
     posix_uri = "file:///home/dylan/example%20dir/app.py"
     p = lsp_server._uri_to_path(posix_uri)
-    assert p.is_absolute()
+    # A POSIX path is not `is_absolute()` under WindowsPath; the string
+    # form below is the cross-platform contract.
+    assert p.is_absolute() or str(p).startswith(("/", "\\"))
     assert str(p).replace("\\", "/") == "/home/dylan/example dir/app.py"
 
     # Legacy malformed 4-slash URIs remain supported.

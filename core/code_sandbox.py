@@ -1048,7 +1048,7 @@ def _make_memory_limiter(limit_mb: int):
     """Unix-only preexec_fn that applies RLIMIT_AS. Never called on Windows."""
 
     def _limit() -> None:
-        import resource
+        resource: Any = __import__("resource")
 
         soft = limit_mb * 1024 * 1024
         resource.setrlimit(resource.RLIMIT_AS, (soft, soft))

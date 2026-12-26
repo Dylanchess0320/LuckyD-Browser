@@ -1299,7 +1299,7 @@ class BrowserControlServer:
             else str(raw_host)
         )
         self.base_url = f"http://{self.host}:{self.port}"
-        self.token = token  # exposed so the app can seed the session cookie
+        self.token = self._token  # exposed so the app can seed the session cookie
         self._thread: threading.Thread | None = None
 
     @property

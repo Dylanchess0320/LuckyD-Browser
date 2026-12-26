@@ -5,9 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [11.3.4] - 2026-12-26
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - Browser: restored the in-app updater on top of the hardened `updater.py`
   (GitHub API with Atom rate-limit fallback, pinned asset selection,
   SHA-256/size verification, retrying download). Startup auto-check is
@@ -53,6 +69,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 One-shot failure exit codes, blocklist hardening, Dependabot cleared.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - One-shot and `--json` runs now exit 1 when the run fails without raising
   (provider unreachable, API error, empty reply, stuck tool loop, budget or
   turn limit, oversized input). `--json` reports these as `error` events.
@@ -321,6 +353,22 @@ The LuckyD Code depth release.
 - **EasyList-scale ad blocking, password manager with in-page autofill, lazy tool loading, git-native workflow with auto-commit and RepoMap, guided `/setup` first-run page.**
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 
 - **LSP hover/diagnostics** - jedi `hover()` replaced with `help()`, engine diagnostics corrected from 1-based lines to 0-based LSP positions, word-level fallback for unresolved symbols.
 - **Diagnostics crash on npm shims** - resolved via `shutil.which`.
@@ -347,6 +395,22 @@ The OpenCode Go provider release.
   session header.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 
 - **Hermetic suite on dev machines that run LuckyD** - `config.load_env()`
   executes at import and injected the developer's real saved keys from
@@ -367,6 +431,22 @@ The OpenCode Go provider release.
 Search-page stability and full version unification.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 
 - **Search-result crash (`0x80000003`)** - the ad/tracker interceptor no
   longer cancels top-level navigation requests. Cancelling a main-frame
@@ -387,6 +467,22 @@ Search-page stability and full version unification.
 ## [10.9.6] - 2026-11-30
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 
 - **Repeated page crashes** - a native overlay with a Reload button replaces
   the retry loop after a URL crashes repeatedly within 60 seconds.
@@ -408,6 +504,22 @@ Agent task review safety gate and interactive /apikey provider setup.
 ## [10.9.4] - 2026-11-25
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 
 - **Sidebar-open search fullscreen crash** — searching with the AI assistant sidebar open could glitch in fullscreen and crash. The web tab is now isolated from the sidebar during element fullscreen: the sidebar is hidden before fullscreen video starts and restored after the window settles, so the dock is never shown/hidden mid-`showFullScreen()`.
 
@@ -551,6 +663,22 @@ Hub unification: one chat, one memory, one-tap providers.
 Agent-mode tab switching, fixed: switching tabs while the AI Assistant's agent was working no longer glitches the screen.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **Screen glitched out when switching tabs during an agent run (AI Assistant → Agent mode)**: the built-in tab agent resolved its target tab LIVE on every step — the JS bridge and the CDP driver both looked up the current tab when each request landed — so a mid-run tab switch retargeted the run at the newly visible tab, which then scrolled itself and flashed orange highlight badges wherever the user was looking. The run is now PINNED to the tab it started in for its whole duration: every JS step, the CDP attach URL, and Undo all target that one tab. If the pinned tab is closed mid-run, the run ends quietly instead of hijacking another tab. Pinned by regression tests (pin policy, bridge pinning behavior, run-start/CDP/undo wiring).
 - **Memory saver could freeze or discard the agent's working tab mid-run**: a switched-away work tab could be Frozen (JS paused — steps stalled out) or Discarded (page unloaded — a blank frame on switch-back). Tabs an agent run is driving are now hands-off for the memory saver, and the hold is released on every run-end path.
 - **Tab-switch compositor churn**: every tab switch re-toggled page visibility on every tab even when nothing changed, churning the renderer exactly while the agent kept pages animating (scroll + highlight JS). Visibility now only changes on an actual change, and a timed-out agent JS request no longer leaks its pending waiter.
@@ -563,6 +691,22 @@ Agent-mode tab switching, fixed: switching tabs while the AI Assistant's agent w
 Settings screen fixed, plus a security update for the AI provider library.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **Settings tabs hidden when "show retired tools" is off**: the Connections settings page was still built when retired tools were hidden, but it was never added to the settings tab list — so it painted visibly on top of the dialog and buried the Privacy, Appearance, and Updates tabs underneath it. The Connections page now always joins the tab stack like every other page, and the tab list — General, Privacy, Appearance, Connections, Updates — is identical whether retired tools are shown or hidden. Pinned by regression tests in both switch states.
 
 ### Security
@@ -576,6 +720,22 @@ Settings screen fixed, plus a security update for the AI provider library.
 Gmail sign-in, fixed: the browser was introducing itself to Google with contradictory identities, and Google refused the sign-in as insecure.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **Google sign-in ("this browser or app may not be secure")**: two defects combined. (1) The user-agent builder called a version method the engine binding doesn't provide; the error was swallowed, so every profile silently fell back to a stale Chrome 126 identity while the engine is Chromium 140. (2) Sign-in pages then had their identity headers rewritten to a different, full version number with a fabricated "Google Chrome" client-hints brand — three identities in one conversation, the exact signature Google's embedded-browser rejection looks for. The engine version is now parsed and validated properly, the browser presents one UA-reduced Chrome/140 identity everywhere (wire headers, page JavaScript, and client hints verified identical), and sign-in requests are never rewritten — identity lives only in the profile. Pinned by regression tests (UA parse/fallback pins, no sign-in rewrites, Twitch HLS and Google auth hosts never blocked or rewritten).
 
 ### Known limitations
@@ -592,6 +752,22 @@ The cleanup pass: the palette, the model pickers, and the status bar — rebuilt
 - **GitHub page, rewritten**: the README is now a proper showcase, the repo is cleaned of files nothing references, and the **Discord invite (discord.gg/CmvErK8bkM) is back on the page**; the docs FAQ again points to the real server.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **Free model lists pruned to models that actually work**: four Cline free-tier ids the gateway now 404s (deepseek-chat, llama-3.2-3b-instruct, qwen3-8b — deprecated, successor paid — and kat-coder-pro) were removed from the free list in **both** the terminal picker and the AI sidebar catalog. Every surviving free model (MiniMax M2.5, DeepSeek R1, Gemini 2.5 Flash, GLM-5, GLM-5.3 Flash, Laguna S 2.1) was verified live against the gateway with streaming probes. The sidebar's default free model is now MiniMax M2.5 instead of the dead deepseek-chat.
 - **Free-tier definition hardened**: the free tier was a positional slice of the catalog — pruning entries would have silently promoted credit-billed models (gpt-4o, claude-sonnet) into "free". It is now an explicit set in both catalogs, pinned by regression tests (including a bridge↔terminal drift pin).
 
@@ -603,6 +779,22 @@ The cleanup pass: the palette, the model pickers, and the status bar — rebuilt
 Agent mode, fixed: the AI Assistant's agent runs work with Cline again.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **AI Assistant Agent mode ignored your provider/model pick**: the coding-agent backend read the browser's saved settings from a location the installed app never writes, so agent runs silently fell back to a default model while Ask mode used your pick. The backend now reads the settings from the same per-user location the browser writes (`%LOCALAPPDATA%/LuckyDBrowser/settings.json`), so Agent mode runs the same working provider + model as Ask mode — Cline included.
 - **Silent model failures became empty replies**: when a gateway reports an error inside a streaming response (an HTTP 200 carrying an error event instead of an answer — e.g. a model id the gateway no longer serves), the failure was swallowed and the run ended with an "empty reply" report. It now surfaces as a real error and the agent **rotates to the next model automatically**. Applies to the coding-agent backend and the built-in assistant client; a partial answer is never discarded.
 
@@ -626,6 +818,22 @@ The polish pass: every finding from real-world testing of 10.8.0 fixed, plus cur
 - **Homepage tips**: all tip/hint text is off the homepage; guidance lives in the keyboard shortcuts page and Help.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **Agent runs ending in silence**: "Run as agent task" could finish with no visible output; the run now falls back on every exit path and always ends with the findings summary in the transcript.
 - **Enter-to-send** in the AI Assistant input bar (Shift+Enter inserts a newline).
 - **Keyboard shortcuts dialog**: capped to ~90% of the screen with a scrollable, compact layout; colors fully theme-derived — readable on Arctic Light.
@@ -656,6 +864,22 @@ The big cleanup release: a rebuilt browser chrome and AI Assistant, with the bro
 - Notification tip toasts and the green status dots/pills (homepage + AI Assistant).
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **Focus Mode toggle**: Ctrl+Shift+F now turns focus mode off as well as on (window-level shortcut).
 - **Gmail sign-in**: Google sign-in pages now receive a consistent, current Chrome identity (user agent + Client Hints pinned on accounts.google.com), fixing the "browser may not be secure" block.
 - **Silent agent runs**: the autonomous agent no longer returns blank results (see findings summaries above).
@@ -665,6 +889,22 @@ The big cleanup release: a rebuilt browser chrome and AI Assistant, with the bro
 Theme-matched native header, visible tab close buttons, Google search removed, HQ stale-harness handshake, reliable Deep Researcher cancellation, and dead free-model cleanup.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **Theme-matched native header**: the Windows title bar now follows the app's dark/light palette (DWM dark mode + caption/text/border colors), including after live theme changes.
 - **Visible tab close buttons**: every tab shows a dedicated close button that is always readable, with danger-red hover styling instead of a hidden/white default glyph.
 - **LuckyD HQ startup and stale backends**: `/health` now reports the harness version, PID, and start time. The browser rejects a harness left behind by an older version with an actionable message instead of silently talking to it, re-seeds the HQ auth cookie after first boot, and stops only the harness it spawned when the app quits.
@@ -690,6 +930,22 @@ Model-routing + stability release: a LiteLLM-powered router gives the AI bridge 
 - **Provider health state**: the router records per-provider successes, failures, consecutive failures, last error/latency, and cooldown deadlines (exponential backoff, capped at 15 minutes; a chain whose providers are all cooling down fails open). Exposed via `AIBridge.router_status()` as the seed for a future provider dashboard.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **Terminal/agent-mesh crash guards**: terminal sessions are capped at 6 (`LUCKYD_TERMINAL_MAX_SESSIONS`) and PTY output is flood-throttled (512KB/s sustained, 256KB burst) in `terminal_server.py`, so a runaway agent session can no longer freeze the browser.
 
 ## [10.7.6] - 2026-10-20
@@ -697,6 +953,22 @@ Model-routing + stability release: a LiteLLM-powered router gives the AI bridge 
 Bug-fix + simplification release: MiniMax Media works in the Agent Mesh, Agent 2 boots everywhere, Ask Lucky answers general questions, HQ never goes blank, and the built-in apps (Deep Researcher, Workflows, Deck Studio) run on the best free models.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **MiniMax Media in the Agent Mesh**: the `mmx` binary probe now checks the npm global locations directly (`%APPDATA%\npm\mmx.cmd`, `~/.npm-global/bin`), so a frozen browser or stale PATH no longer leaves the mesh chip dimmed with every spawn failing "not installed". Install hints corrected to the real packages (`npm i -g mmx-cli`, `npm i -g @minimax-ai/code`), and both MiniMax shells report ready once installed — they authenticate via `mmx auth login` / `mcode login` (or `MINIMAX_API_KEY`), not an env key alone.
 - **Agent 2 terminal slot**: without a Desktop checkout Agent 2 hard-failed while Agent 1 kept working. It now falls back to the Agent 1 CLI with `--agent 2` (same `main.py` build, slot selected by flag + `LUCKYD_AGENT_SLOT=2`), boots in the repo root instead of the bare home directory, and an explicit `terminal_cli2` path that no longer exists raises a clear error instead of spawning garbage.
 - **Ask Lucky (homepage button)**: was a page-QA machine — it snapshotted whatever tab was active (on the homepage, the new-tab page itself) and read it back at you. It is now a general assistant first; page text is attached only for page-referential questions ("summarize this page", "what does this article say", …) or when the caller forces `use_page: true/false` on `POST /ask`.
@@ -715,6 +987,22 @@ Bug-fix + simplification release: MiniMax Media works in the Agent Mesh, Agent 2
 Free-model cleanup: every auto-selected model is now a verified $0 route, dead model ids are pruned, and LuckyD Code falls back to the free rotation on any setting instead of failing on a stale paid pick.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **Free rotation OpenRouter leg**: `deepseek/deepseek-chat-v3.1:free` never existed in the OpenRouter free catalog and 404'd on rotation; the leg now uses the real `openrouter/free` meta-router.
 - **Browser-mirror paywall trap**: a provider saved in the browser AI sidebar (e.g. OpenAI) was mirrored into LuckyD Code even with no API key on the machine, stranding it on an empty-key provider. The mirror is now honored only when the provider can serve right now; otherwise the free-first detection / local Ollama takes over. Explicit `CODING_AGENT_PROVIDER` still always wins.
 - **Cline fallback mislabel**: the Cline-session failure fallback relabeled the config DeepSeek but kept the Cline gateway base URL/model; the provider entry is now reloaded with the label.
@@ -755,6 +1043,22 @@ Lazy session restore, smoother terminal, stable tabs.
 - **Terminal output pump coalescing**: The PTY→WebSocket pump batches small writes for up to 8ms into single frames (still 8KB-sliced on send) and backs its idle poll off exponentially (10ms → 50ms cap). Buffered output is always flushed before the socket closes.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **Tab loading spinners tracked the wrong tab**: Loading state was stored by tab index, so closing/reordering tabs mid-load shifted spinners onto innocent tabs. Now tracked by view identity.
 - **LuckyD Code probes fail soft without httpx**: `_ollama_reachable()` and `should_rotate_free_model()` crashed with `ModuleNotFoundError` when the optional `httpx` dependency was absent, taking down `lucky-code providers`. Both now return `False`.
 - **Stale PE version tuples**: `browser/version_info.txt` filevers/prodvers were stuck at (10, 7, 0, 0) through the 10.7.1/10.7.2 bumps while the string versions moved on; unified at the current release (assertions in `tests/test_security_40.py` aligned).
@@ -842,6 +1146,22 @@ Smarter-agent edition + 402 balance-exhausted failover. Shipped
 as `LuckyDBrowserSetup-10.2.3.exe` + `LuckyDBrowser-Portable-10.2.3.zip`.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **402 balance-exhausted failover** — HQ auto-rotation now treats HTTP 402
   like the other recoverable codes instead of surfacing `[API Error: 402]`
   and stopping. After the same-provider pool, the cross-provider escape
@@ -932,6 +1252,22 @@ as `LuckyDBrowserSetup-10.2.1.exe` + `LuckyDBrowser-Portable-10.2.1.zip`.
   `browser/browser_core/dashboard.py`.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **Ask Lucky reliability** — the dashboard's `/ask` call now surfaces the
   real server error instead of a bare HTTP status, handles `ok: false`
   payloads, guards double-submits with a busy state + 2-minute timeout, and
@@ -977,6 +1313,22 @@ as `LuckyDBrowserSetup-10.2.0.exe` + `LuckyDBrowser-Portable-10.2.0.zip`.
   tests.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **Command-injection risk in `ProcessTool`** — `shell=False` + `shlex`
   parsing with empty/invalid-command guards.
 - **CI green** — ruff format + lint fixes, flaky-test repairs
@@ -1048,6 +1400,22 @@ PCs, code-signing wired into the build, and a fully green CI. Shipped as
   tests.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **3 mypy errors in `browser/browser_core/research_page.py`** that kept the
   9.8 CI red (aliased fallback `AIBridge` import, renamed shadowed config
   variable) — CI is fully green on 9.9.0.
@@ -1107,6 +1475,22 @@ Google-CAPTCHA-proof browser. Shipped as `LuckyDBrowserSetup-9.8.0.exe`.
   tests.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **Stale Zen tests migrated** — `test_ai_bridge_fallback`, `test_cov_ai_bridge`,
   `test_night1_ai_bridge`, `test_cov_providers` now assert the Cline-first
   9.8 behavior; new `tests/test_98_cli.py` covers goals/plugins/providers/ACP/mmx.
@@ -1188,6 +1572,22 @@ Terminal crash fix, on top of everything from 9.4.0.
 Shipped as `LuckyDBrowserSetup-9.5.0.exe`.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **Agent terminal crash on null/non-string Bash `command`** — `BashTool._is_safe`
   passed the command straight into `sandbox.is_safe`, so a tool call with
   `"command": null` raised `AttributeError` out of `execute()` and took down
@@ -1230,6 +1630,22 @@ green across CI:
   (`core/providers.py::list_providers`, `ui.show_providers`).
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **Offline-proof model resolver** — the model cache now falls back to its
   last-known-good models when the catalog fetch fails (no key, offline,
   revoked key) instead of silently dropping to hardcoded defaults; stale
@@ -1284,6 +1700,22 @@ now enforced, and **24 production bugs fixed** across `browser_core`, `core`,
   happening; clearer error copy throughout.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **Ollama proxy-bypass** — local AI is found even with a proxy/VPN set
   (localhost bypasses the proxy on the dashboard check and the chat path).
 - **Honest AI status** — the dashboard pill reports `Ollama not running` /
@@ -1296,7 +1728,7 @@ now enforced, and **24 production bugs fixed** across `browser_core`, `core`,
 - **24 production bugs** — across `browser_core`, `core`, `tools`, and `memory`.
 - **Windows CI fixes** — Windows CI jobs stabilized for the 9.0 cycle.
 
-## [Unreleased]
+## [11.3.4] - 2026-12-26
 
 > Post-9.0: `browser/README.md` documents the shipped userscripts
 > (YouTube Ad-Block, Video Speed); the ruff-format gate is green.
@@ -1331,6 +1763,22 @@ now enforced, and **24 production bugs fixed** across `browser_core`, `core`,
   SHA-256 + size of `LuckyDBrowserSetup-9.0.0.exe`.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **Version strings re-unified to 9.0.0** — `main.py` help/`--version` text and
   `build_nuitka.py` no longer claim `v3.6.0`; the Nuitka sidecar is
   `luckyd-code-v9.0.exe`.
@@ -1365,6 +1813,22 @@ Lucky polish: soul, slim chrome, correct colors — on top of everything in 6.0.
 - **Version unified to 7.0.0** everywhere — package, PyInstaller/Inno metadata, `LuckyDBrowser/7.0` user-agent, and docs.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **Colors on older GPUs** — software path now also disables GPU compositing and rasterization (2022-era AMD driver corrupts composited page tints and video).
 - **Dashboard polish** — duplicate Antigravity tile dropped; Agent Mesh Muse Spark entry removed.
 - **CI and encoding hygiene** — mojibake fixes, runnable Inno build helper.
@@ -1386,6 +1850,22 @@ The agentic frontier, shipped: trust-first AI browsing.
 - **WebMCP hardened against hostile pages** — tool arguments are now validated server-side against the schema captured at discovery, *before* anything is dispatched to the page (a malicious page's own validation can't be trusted), and every dispatch carries a 30-second timeout so a broken or malicious handler can't hang the agent. Discovery returns an opaque **binding token** (rotated on every discovery) that ties the registered tools to the page's origin: calls with a missing, forged, or cross-origin token are refused without touching the page, and stale tool registrations are purged when the tab navigates cross-origin.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **Zero-valued schedule fields preserved** — schedule create/update paths no longer drop legitimate `0` values (e.g. `max_retries=0`) via falsy checks; explicit `is None` checks are used instead (invalid zeros like `max_turns=0` now fail loudly with a validation error).
 - **Overnight hardening sweep** — 32 bug fixes, each with a regression test, from a 4-worker bug hunt across the browser, deep-research, and coding-agent surfaces (research citation handling, streaming/CLI/shell edge cases, memory and file-tool robustness).
 
@@ -1411,6 +1891,22 @@ The final, maxed-out release. Everything in 4.0, polished to a shine:
 - Minimal `Content-Security-Policy` headers on local HTML surfaces.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - `CheckpointManager.undo_to()` could loop forever when a checkpoint's target file was deleted; it now terminates.
 - `undo_last()` no longer retries a checkpoint whose file is already gone.
 - Windows updater exits cleanly on non-Windows systems; `CREATE_NO_WINDOW` is guarded.
@@ -1440,6 +1936,22 @@ The final, maxed-out release. Everything in 4.0, polished to a shine:
 - **Hermes regression test** — `test_hermes_shell_boots_chat` asserts the dock chip, shell label, and `hermes chat` spawn command.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **DeepSeek harness mesh wiring** — Agent Mesh `doctor` now validates the `DEEPSEEK_API_KEY` against the live API instead of reporting a false OK when the key is revoked, and `mesh launch dsh` prints the LuckyD Browser tab workflow with port/auth pre-flight checks.
 
 ## [3.6.0] - 2026-08-27
@@ -1450,6 +1962,22 @@ The final, maxed-out release. Everything in 4.0, polished to a shine:
 - **Resilient Multi-Model Auto-Fallback** — Autonomous agent loop automatically detects free-tier rate limits or transient errors and hot-swaps to top-tier free fallback models (`nemotron-3-ultra-free`, `hy3-free`, `laguna-s-2.1-free`, `nemotron-3.5-lightning-free`, `deepseek-v4-flash-free`, `mimo-v2.5-free`, `muse-spark-1.2-contributor-free`, `big-pickle`).
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **CI/CD Quality & Formatting** — Fixed Black and Ruff linting/formatting issues across Python modules, tests, and CI workflows.
 
 ## [2.5.11] - 2026-08-27
@@ -1461,12 +1989,44 @@ The final, maxed-out release. Everything in 4.0, polished to a shine:
 ## [2.5.10] - 2026-08-25
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **Hardened platform** — `settings.py` now uses `copy.deepcopy(DEFAULTS)` (fixes shared `zoom_levels` mutation), atomic `tmp+replace` saves with corrupt-file backup, and expanded `terminal_cli` migration; `session.py` atomic save with proper `prev` backup and corrupt handling; `terminal_server.py` NUL-sanitizes env block, validates mesh exe, 520-char Desktop buffer, max WS frame 1 MB, and generic spawn error; `control_server.py` now uses `hmac.compare_digest` (constant-time), 1 MB body limit, and DNS-rebinding `Host` check.
 - **Build hygiene** — `browser/version_info.txt` now tracked via `!.gitignore` negation (fresh clones build), large local dirs (`LuckyD App/`, `youtube/`, `archive/*`) ignored.
 
 ## [2.5.9] - 2026-08-25
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **Terminal completely broken (every shell)** — `browser_core/terminal_server.py:_spawn_pty()` passed the environment as a `dict` to `pywinpty.PTY.spawn()`, which expects a NUL-joined block string (`"k=v\0..."`). `cffi` raised `argument env: 'dict' object is not an instance of str` and the bridge replied `[terminal failed to start: ...]` on every WS connection, so Agent 1, Agent 2, PowerShell, CMD, and all nine Agent Mesh CLIs were dead. Now builds `env_block = "\0".join(f"{k}={v}" …) + "\0"` matching `winpty/ptyprocess.py`. Bumped `browser/__init__.py`, `version_info.txt`, `installer/LuckyDBrowser.iss` to 2.5.9.
 
 ## [3.2.0] - 2026-08-12
@@ -1495,6 +2055,22 @@ The final, maxed-out release. Everything in 4.0, polished to a shine:
   (`ui.py`), and web server improvements.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **CI pipeline green and hardened** — secret scanning (gitleaks), dependency
   auditing, and SAST are now blocking gates (no `continue-on-error`); Safety
   replaced with pip-audit (Safety 3.x requires an interactive login that can
@@ -1504,6 +2080,22 @@ The final, maxed-out release. Everything in 4.0, polished to a shine:
 ## [3.1.0] - 2026-08-08
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **Fullscreen video was completely dead** — Qt WebEngine ships with the
   HTML5 Fullscreen API opt-in and OFF, so every player's fullscreen button
   threw "Fullscreen is not supported". Both profiles now enable
@@ -1546,6 +2138,22 @@ The final, maxed-out release. Everything in 4.0, polished to a shine:
 ## [3.0.0] - 2026-08-08
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **YouTube videos resuming mid-content after a blocked ad** — ads share the
   `<video>` element with the content, so the short-circuit skip polluted the
   playback position. The userscript now captures the content position when an
@@ -1719,6 +2327,22 @@ The final, maxed-out release. Everything in 4.0, polished to a shine:
   page.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **Userscript engine was silently dead** — `_glob_to_regex` never escaped
   `/`, so the generated guard wrapper's regex literal terminated early and
   every built-in userscript threw `Uncaught SyntaxError` on every page.
@@ -1785,6 +2409,22 @@ The final, maxed-out release. Everything in 4.0, polished to a shine:
   zoom and screenshot helpers (no Qt needed).
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **Terminal shortcut collision** — `Ctrl+Shift+T` was double-bound (Reopen
   Closed Tab *and* Tools → Terminal), making both unreliable. Terminal moves
   to `` Ctrl+` `` (VS Code-style); Reopen Closed Tab keeps the
@@ -1826,6 +2466,22 @@ The final, maxed-out release. Everything in 4.0, polished to a shine:
   end-to-end API calls against the running browser).
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - **PyInstaller build** — excluded `PIL` from `LuckyDBrowser.spec`: Pillow
   12.3's `Image.py` crashes Python 3.10.0's `dis` during modulegraph scanning
   (`IndexError: tuple index out of range`); the browser never imports PIL at
@@ -1876,6 +2532,22 @@ The final, maxed-out release. Everything in 4.0, polished to a shine:
 - `tools/mcp_tools.py` — MCP tool adapter + `MCPList` management tool.
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - `switch_provider()` now rebuilds `llm_client` with new credentials (was
   only updating the router, so runtime provider switching was broken).
 - Streaming now captures token usage (`include_usage`) for cost tracking.
@@ -1891,6 +2563,22 @@ The final, maxed-out release. Everything in 4.0, polished to a shine:
 - `core/agent_loop.py` — fixed parameter names (`on_token`/`on_think`), added `_emit_event()`, added `try/except` around `chat_stream`
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - SyntaxError: stray `]` in `logging_setup.py`
 - `ProjectDetector().detect()` throwing `AttributeError` (missing `_detect_package_manager`)
 - `toml` hard dependency in `config.py` — now falls back to JSON if `pyproject.toml` missing
@@ -1928,6 +2616,22 @@ The final, maxed-out release. Everything in 4.0, polished to a shine:
 - Project version bumped from 1.3.6 → 2.0.0
 
 ### Fixed
+- Browser: control server is fail-closed — a token is generated when the
+  caller passes none, so tab/JS control is never unauthenticated on
+  loopback; the exposed `server.token` now carries the real token for
+  session-cookie seeding.
+- LuckyD Code HQ: `/api/write-file` is gated behind the trust approval
+  hook; read/write file access is audit-logged; the path denylist now
+  covers `.env.*` (except `.env.example`), private keys
+  (`id_rsa`/`id_ed25519`/`*.pem`/`*.key`/`*.pfx`/`*.p12`),
+  `hq_token`, `browser_api_token.txt`, `.netrc` and `.pypirc`,
+  resolved before the project-root check.
+- LuckyD Code: LSP `file://` URI round-trip fixed on Windows for legacy
+  4-slash URIs; zero-mypy-debt holds on Windows too (Unix-only
+  `resource`/`fcntl` imports typed as `Any`).
+- Tests: contract tests for the HQ file gate and control-server
+  fail-closed token (real loopback HTTP, no handler mocks).
+- Repo hygiene: generated `coverage.xml` removed and gitignored.
 - [List fixed issues]
 
 ### Security
