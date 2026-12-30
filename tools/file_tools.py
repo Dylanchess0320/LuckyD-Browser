@@ -6,8 +6,13 @@ These are the core tools every coding agent needs.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import difflib
 import fnmatch
+import os
 import re
+import stat
+import tempfile
 from pathlib import Path
 
 from .base import ToolBase, ToolOutput
@@ -50,6 +55,66 @@ def _is_sensitive_path(path: Path) -> bool:
     if name_lower in _SENSITIVE_PATH_MARKERS:
         return True
     return any(part.lower() in _SENSITIVE_PATH_MARKERS for part in path.parts)
+
+
+_MAX_DIFF_CHARS = 4000
+
+
+def _atomic_write_text(path: Path, content: str) -> None:
+    """Write *content* atomically: temp file in the same dir + os.replace.
+
+    A plain ``write_text`` truncates the target first, so a crash or kill
+    mid-write leaves a torn file. The temp file preserves the original
+    permission bits (mkstemp defaults to 0600, which would silently
+    tightened every edited file) and is fsynced before the rename.
+    The parent directory must exist (callers mkdir first).
+    """
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
+        if path.exists():
+            os.chmod(tmp, stat.S_IMODE(path.stat().st_mode))
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
+
+
+def _unified_diff(old: str, new: str, name: str) -> str:
+    """Capped unified diff (empty string for a no-op change)."""
+    diff = "".join(
+        difflib.unified_diff(
+            old.splitlines(keepends=True),
+            new.splitlines(keepends=True),
+            fromfile=f"a/{name}",
+            tofile=f"b/{name}",
+        )
+    )
+    if len(diff) > _MAX_DIFF_CHARS:
+        return diff[:_MAX_DIFF_CHARS] + "\n... [diff truncated]"
+    return diff
+
+
+def _suggest_near_miss(text: str, old_string: str) -> str:
+    """'Did you mean line N: ...' hint for a not-found old_string (no auto-apply)."""
+    lines = text.splitlines()
+    target = old_string.strip().splitlines()[0].strip() if old_string.strip() else ""
+    if not target or not lines:
+        return ""
+    stripped = [ln.strip() for ln in lines]
+    matches = difflib.get_close_matches(target, stripped, n=3, cutoff=0.6)
+    if not matches:
+        return ""
+    hints = []
+    for match in matches:
+        lineno = stripped.index(match) + 1
+        hints.append(f"line {lineno}: {match[:120]}")
+    return " Closest existing line(s): " + "; ".join(hints) + "."
 
 
 class ReadTool(ToolBase):
@@ -143,7 +208,7 @@ class WriteTool(ToolBase):
                 old_content = path.read_text(encoding="utf-8", errors="replace")
             path.parent.mkdir(parents=True, exist_ok=True)
             existed = path.exists()
-            path.write_text(content, encoding="utf-8")
+            _atomic_write_text(path, content)
             size = path.stat().st_size
             # Record checkpoint
             try:
@@ -163,10 +228,19 @@ class WriteTool(ToolBase):
                 commit_note = get_autocommit().record_change(str(path), "write")
             except Exception:
                 pass
+            # Overwrites carry the unified diff so the model (and any
+            # approval surface reading this result) sees exactly what
+            # changed; brand-new files have nothing to diff against.
+            diff_text = ""
+            metadata: dict = {"file": str(path), "size": size, "created": not existed}
+            if existed and old_content is not None:
+                diff_text = _unified_diff(old_content, content, path.name)
+                if diff_text:
+                    metadata["diff"] = diff_text
             return ToolOutput(
-                text=f"{verb} {path} ({size:,} bytes){commit_note}",
+                text=f"{verb} {path} ({size:,} bytes){commit_note}\n{diff_text}".rstrip(),
                 title=f"{verb} {path.name}",
-                metadata={"file": str(path), "size": size, "created": not existed},
+                metadata=metadata,
             )
         except Exception as e:
             return ToolOutput(text=f"Error writing file: {e}", error=True)
@@ -208,12 +282,16 @@ class EditTool(ToolBase):
             if not old_string:
                 return ToolOutput(text="Error: old_string must not be empty", error=True)
 
+            def _not_found(original: str) -> ToolOutput:
+                hint = _suggest_near_miss(original, old_string)
+                return ToolOutput(text=f"Error: old_string not found in file.{hint}", error=True)
+
             def _do_edit() -> ToolOutput | tuple[int, str, str]:
                 original = path.read_text(encoding="utf-8")
                 if not replace_all:
                     count = original.count(old_string)
                     if count == 0:
-                        return ToolOutput(text="Error: old_string not found in file", error=True)
+                        return _not_found(original)
                     if count > 1:
                         return ToolOutput(
                             text=f"Error: old_string found {count} times in file. Use replace_all=True or make it more specific.",
@@ -223,10 +301,10 @@ class EditTool(ToolBase):
                 else:
                     count = original.count(old_string)
                     if count == 0:
-                        return ToolOutput(text="Error: old_string not found in file", error=True)
+                        return _not_found(original)
                     new_content = original.replace(old_string, new_string)
 
-                path.write_text(new_content, encoding="utf-8")
+                _atomic_write_text(path, new_content)
                 return count, original, new_content
 
             result = await asyncio.to_thread(_do_edit)
@@ -248,10 +326,17 @@ class EditTool(ToolBase):
                 commit_note = get_autocommit().record_change(str(path), "edit")
             except Exception:
                 pass
+            diff_text = _unified_diff(original, new_content, path.name)
+            metadata = {"file": str(path), "replacements": count}
+            if diff_text:
+                metadata["diff"] = diff_text
+            text_out = f"Replaced {count} occurrence(s) in {path.name}{commit_note}"
+            if diff_text:
+                text_out += f"\n{diff_text}"
             return ToolOutput(
-                text=f"Replaced {count} occurrence(s) in {path.name}{commit_note}",
+                text=text_out,
                 title=f"Edited {path.name}",
-                metadata={"file": str(path), "replacements": count},
+                metadata=metadata,
             )
         except Exception as e:
             return ToolOutput(text=f"Error editing file: {e}", error=True)
