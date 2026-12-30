@@ -270,7 +270,7 @@ def _bwrap_argv(argv: list[str], *, tmpdir: str, python_executable: str) -> list
     inner = [strict_python if a == python_executable else a for a in argv]
     wrapped += [
         "--tmpfs",
-        "/tmp",
+        "/tmp",  # nosec B108 -- bubblewrap mount target inside the sandbox namespace, not a path this process creates
         "--bind",
         tmpdir,
         tmpdir,
