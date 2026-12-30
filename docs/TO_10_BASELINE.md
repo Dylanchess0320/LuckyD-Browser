@@ -1,0 +1,106 @@
+# LuckyD to-10 overhaul — Phase 0 baseline & plan
+
+Measured 2026-12-30 on this machine (Linux, Python 3.12.3, repo `.venv`),
+branch `feat/to-10-overhaul`, base commit `10ab81f` (v11.3.4).
+Every number below was executed this session; anything not executed is
+labelled **unverified**.
+
+## Baseline metrics
+
+| Metric | Measured |
+|---|---|
+| CLI cold start, `python main.py --help` (5 runs) | min 79 ms, median **81 ms**, max 84 ms, rc=0 |
+| `import main` (warm interpreter) | **47 ms**; `-X importtime` cumulative for `main` 67 ms |
+| Heaviest import chains under `main` | `asyncio` 34 ms cumulative, `config` 2.4 ms, `core.providers` 1.9 ms — no `langgraph`/`trafilatura`/`playwright`/`fastapi` on the `--help` path |
+| Browser cold start / idle RAM | **Not cleanly measurable this session:** a pre-existing user browser instance (PID 2253, started 12:10) was running; an offscreen launch (12 s, `LUCKYD_CDP_DEBUG=0`) stayed alive at ~365 MB RSS for the main process and appears to have single-instance-forwarded into the running instance. Re-measure with no instance running before Phase 4 claims any RAM delta. The pre-existing instance was not touched. |
+| Tests collected, `pytest -m "not llm and not slow"` | **5,242** (2.21 s collect); 4,882 `test_` functions in `tests/test_*.py` |
+| `ruff format --check .` | pass (570 files already formatted) |
+| `ruff check .` | pass (all checks passed) |
+| `mypy tools llm memory project features core browser` | pass — **0 errors, 235 source files** |
+| `bandit …` | **unverified locally** — bandit is not installed in this `.venv` (`No module named bandit`); CI installs it from `requirements-dev.txt`. Install before claiming this gate. |
+| Coverage % | **unverified this session** (requires a full `--cov` run). README claims "~90% measured"; CI gate is `--cov-fail-under=60`. |
+| LOC, product code (packages + root modules, excl. tests/archive/build) | **81,976** (86,959 incl. all non-test `.py` found by `wc -l`) |
+| Optional deps importable in `.venv` | `langgraph`, `trafilatura`, `fastapi`, `googleapiclient`, `PySide6` 6.11.3 present; `playwright` **absent** |
+
+### Largest product files (top 15, `wc -l`, excl. tests)
+
+| LOC | File |
+|---:|---|
+| 3,436 | `main.py` |
+| 2,752 | `browser/browser_ui/main_window.py` |
+| 2,346 | `browser/browser_core/control_server.py` |
+| 2,331 | `core/agent_loop.py` |
+| 1,928 | `browser/browser_core/ai_bridge.py` |
+| 1,883 | `browser/browser_ui/ai_sidebar.py` |
+| 1,703 | `browser/browser_core/terminal_server.py` |
+| 1,424 | `ui.py` |
+| 1,389 | `core/llm_client.py` |
+| 1,331 | `web_server.py` |
+| 1,212 | `browser/selftest.py` |
+| 1,158 | `tools/browser_tools.py` |
+| 1,122 | `core/code_sandbox.py` |
+| 1,068 | `browser/browser_core/agent.py` |
+| 1,018 | `core/providers.py` |
+
+Matches the phase-4 list in the overhaul brief (verified, not assumed).
+
+## Current-state findings (verified by reading code)
+
+- **Sandbox is AST/blocklist + in-process limits only.** `core/code_sandbox.py`
+  (1,122 lines) does AST forbidden-node checks and a `setrlimit` memory hook;
+  its own comments note Windows Job Objects and OS isolation are *not*
+  implemented (stdlib has no binding). `sandbox.py` (479) and
+  `tools/bash_tool.py` (432) likewise have no `bwrap`/`sandbox-exec`/Job
+  Object enforcement. `bwrap` **is** present on this machine (`/usr/bin/bwrap`).
+- **Updater** (`browser/browser_core/updater.py`, 495 lines) verifies HTTPS +
+  SHA-256 (`asset_sha256`) only; no Ed25519/Minisign detached-signature path.
+- **Password manager** (`browser/browser_core/password_manager.py`, 276 lines)
+  is built around Windows DPAPI (per `browser_app.py` wiring); no OS-keyring
+  (`keyring`/SecretService/Keychain) path for Linux/macOS.
+- **Local-model default:** `install-linux.sh` defaults to `llama3.2:3b` blindly;
+  `core/free_detection.py` (575) detects *free cloud* models, not local
+  hardware (CPU/RAM/VRAM) capacity.
+- **Evals:** `docs/coding_eval_baseline.json` and `tests/evals/*.yaml`
+  (3 scripted fixtures) exist; no live-LLM eval suite yet.
+- **README** (`README.md:26,199`): "5,200+ tests", "5,209 tests passing",
+  "~90% measured coverage" — test count has already drifted to 5,242
+  collected; coverage figure is unverified this session. The 11.2.4 section
+  (line 213) is a *historical* changelog heading, not a current-version
+  claim, but lines 211 and 215 both say "64 gated improvement cycles" for
+  two different releases — likely a copy error to fix in Phase 5.
+
+## Phased plan (each phase ends with the full gate set green)
+
+Gates after every phase: `ruff format --check .`, `ruff check .`,
+`mypy tools llm memory project features core browser` (0 errors),
+`pytest -m "not llm and not slow"`, bandit (once installed).
+
+1. **Phase 1 — Security:** OS-level sandbox tiers (bwrap/Landlock → Seatbelt →
+   Windows Job Objects) behind capability detection with an honest
+   `OS-isolated` vs `restricted-fallback` status line + adversarial bypass
+   tests; Ed25519/Minisign verification in the updater + tamper tests;
+   cross-platform keyring passwords with DPAPI migration.
+2. **Phase 2 — Benchmarks & local AI:** opt-in live-LLM coding/browser eval
+   suites with JSON+Markdown scorecards (separate from scripted results);
+   hardware-aware local-model recommendation in `doctor`; edit-reliability
+   audit (atomic edits, diffs, test feedback, rollback).
+3. **Phase 3 — Browser agent:** Shadow DOM / same-origin iframe coverage,
+   full interaction set, Set-of-Mark grounding, scoped loopback input,
+   action checkpoints/undo, multi-tab orchestration, injection regressions.
+4. **Phase 4 — Decompose monoliths:** split the 9 largest modules
+   behavior-preservingly (tests green after each extraction), lazy-load heavy
+   optionals, lazy-start backend/terminal; re-measure vs this baseline.
+   *Requires a clean browser RAM re-measurement first (see above).*
+5. **Phase 5 — Daily-driver parity:** `docs/ADR_BROWSER_ENGINE.md` decision
+   record (Qt WebEngine vs CEF/native Chromium/Electron — **no engine swap
+   without explicit owner approval**), import wizard/session restore,
+   optional E2E-encrypted sync bundle, packaging recipes, VS Code extension
+   upgrade, `docs/ARCHITECTURE.md`, README hygiene.
+
+## External blockers (owner-only; never faked)
+
+- Authenticode/SignPath signing certificate; Apple notarization identity.
+- Widevine CDM licence (if the engine ADR goes the Chromium route).
+- Ed25519 release-signing keypair + public key to pin in the updater.
+- Paid LLM keys / local Ollama models for live evals (Phase 2).
+- Engine decision (Phase 5 ADR must be approved before any migration).
