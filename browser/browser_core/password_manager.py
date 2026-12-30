@@ -1,10 +1,11 @@
-"""Password-manager core: CRUD + page matching on top of DPAPI logins.
+"""Password-manager core: CRUD + page matching on top of encrypted logins.
 
 Dylan's import workstream (browser_core/importer.py + storage.py) owns
 the ``logins`` table, ``Storage.add_login`` and ``Storage.list_logins``
-(passwords encrypted at rest with Windows DPAPI, current-user scope).
-This module adds the pieces a manager UI needs WITHOUT touching that
-workstream:
+(passwords encrypted at rest with the platform credential backend:
+Windows DPAPI, or OS-keyring AES-GCM on Linux/macOS — see
+``storage.password_encrypt``).
+This module adds the pieces a manager UI needs:
 
 * normalized origins (scheme://host[:port]) for reliable matching,
 * update + delete (short-lived SQLite connection to the same WAL db —
@@ -17,8 +18,9 @@ workstream:
 Security notes:
 * ``list_entries`` never returns passwords; ``find_for_url`` does (the
   caller is the in-process autofill bridge / fill-JS path).
-* DPAPI is Windows-only: every mutator surfaces a clean error off
-  Windows instead of raising out of the UI.
+* When no credential backend is reachable (no OS keyring off Windows),
+  every mutator surfaces a clean error dict instead of raising out of
+  the UI — and nothing is ever stored in plaintext.
 """
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ import sqlite3
 import time
 from urllib.parse import urlsplit
 
-from browser_core.storage import Storage, dpapi_encrypt
+from browser_core.storage import Storage, password_encrypt
 
 
 def normalize_origin(origin_url: str) -> str:
@@ -130,7 +132,7 @@ class PasswordManager:
             return {"state": "error", "error": "password is required"}
         try:
             self._storage.add_login(origin, user, str(password))
-        except RuntimeError as exc:  # DPAPI off Windows
+        except RuntimeError as exc:  # no credential backend reachable
             return {"state": "error", "error": str(exc)}
         except Exception as exc:
             return {"state": "error", "error": f"could not save login: {exc}"}
@@ -146,8 +148,9 @@ class PasswordManager:
     ) -> dict[str, object]:
         """Edit one login (matched by exact origin + username).
 
-        The replacement uses Storage's DPAPI primitive and one SQLite
-        transaction, so a failed insert can never delete the original.
+        The replacement uses Storage's platform credential primitive and
+        one SQLite transaction, so a failed insert can never delete the
+        original.
         """
         origin = normalize_origin(origin_url)
         user = str(username or "").strip()
@@ -159,19 +162,19 @@ class PasswordManager:
         if new_password:
             return self._replace(origin, user, final_origin, final_user, str(new_password))
         # No new password: keep the old one by re-adding its decrypted
-        # value (in-process only, never leaves DPAPI-backed storage).
+        # value (in-process only, never leaves encrypted storage).
         _, _, old_pw, _ = row
         return self._replace(origin, user, final_origin, final_user, old_pw)
 
     def _replace(
         self, origin: str, user: str, new_origin: str, new_user: str, password: str
     ) -> dict[str, object]:
-        """Delete + reinsert atomically, reusing Storage's exact DPAPI path."""
+        """Delete + reinsert atomically, reusing Storage's credential path."""
         conn: sqlite3.Connection | None = None
         try:
-            # Encrypt BEFORE opening the transaction: DPAPI failures leave the
-            # old row untouched and do not hold a SQLite write lock.
-            encrypted = dpapi_encrypt(password.encode("utf-8"))
+            # Encrypt BEFORE opening the transaction: backend failures leave
+            # the old row untouched and do not hold a SQLite write lock.
+            encrypted = password_encrypt(password.encode("utf-8"))
             conn = sqlite3.connect(str(self._storage.db_path), timeout=5)
             conn.execute("BEGIN IMMEDIATE")
             cur = conn.execute(

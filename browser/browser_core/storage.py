@@ -1,9 +1,20 @@
-"""SQLite-backed browsing history and bookmarks storage."""
+"""SQLite-backed browsing history and bookmarks storage.
+
+Saved passwords are encrypted at rest with the platform credential
+backend: Windows DPAPI (unchanged wire format, so existing profiles keep
+working) or — off Windows — AES-256-GCM under a random data key held in
+the OS keyring (SecretService on Linux, Keychain on macOS) via the
+``keyring`` package. If no OS keyring is reachable the failures are clean
+``RuntimeError``\\ s surfaced to the UI; passwords are NEVER stored in
+plaintext or under an invented fallback key.
+"""
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import os
+import secrets
 import sqlite3
 import sys
 import time
@@ -221,11 +232,12 @@ class Storage:
 
     # ── logins ─────────────────────────────────────────────────────────
     # Saved logins imported from Chromium browsers (see importer.py).
-    # Passwords are stored encrypted at rest with Windows DPAPI
-    # (current-user scope) and decrypted only on read.
+    # Passwords are stored encrypted at rest with the platform credential
+    # backend (Windows DPAPI / OS-keyring AES-GCM — see password_encrypt)
+    # and decrypted only on read.
 
     def add_login(self, origin_url: str, username: str, password_plaintext: str) -> None:
-        encrypted = dpapi_encrypt(password_plaintext.encode("utf-8"))
+        encrypted = password_encrypt(password_plaintext.encode("utf-8"))
         self._conn.execute(
             "INSERT INTO logins (origin_url, username, password_encrypted, created)"
             " VALUES (?, ?, ?, ?)",
@@ -236,8 +248,9 @@ class Storage:
     def list_logins(self) -> list[tuple[str, str, str, float]]:
         """All saved logins as (origin_url, username, password, created).
 
-        Rows whose password cannot be decrypted (e.g. DPAPI key changed)
-        are skipped rather than raising.
+        Rows whose password cannot be decrypted (e.g. DPAPI key changed,
+        or a Windows DPAPI blob read on Linux) are skipped rather than
+        raising.
         """
         cur = self._conn.execute(
             "SELECT origin_url, username, password_encrypted, created FROM logins "
@@ -246,7 +259,7 @@ class Storage:
         rows = []
         for origin_url, username, blob, created in cur.fetchall():
             try:
-                password = dpapi_decrypt(bytes(blob)).decode("utf-8")
+                password = password_decrypt(bytes(blob)).decode("utf-8")
             except Exception:
                 continue
             rows.append((origin_url, username, password, created))
@@ -309,3 +322,148 @@ def dpapi_decrypt(data: bytes) -> bytes:
         return bytes(ctypes.string_at(out_blob.pbData, out_blob.cbData))
     finally:
         ctypes.windll.kernel32.LocalFree(out_blob.pbData)
+
+
+# ── Cross-platform credential encryption ──────────────────────────────────
+# Windows keeps the raw DPAPI blob format above (existing profiles decrypt
+# unchanged). Everywhere else, passwords are AES-256-GCM-encrypted under a
+# random 32-byte data key stored in the OS keyring (SecretService/Keychain
+# via `keyring`); blobs carry the _LOGIN_BLOB_PREFIX marker so decryption
+# dispatches correctly even for a profile copied between Linux machines.
+
+_LOGIN_BLOB_PREFIX = b"LK1:"
+_KEYRING_SERVICE = "LuckyDBrowser"
+_KEYRING_USERNAME = "login-encryption-key-v1"
+
+
+class _CorruptKeyringEntryError(RuntimeError):
+    """The stored keyring entry exists but is unusable — never overwrite it."""
+
+
+def _keyring_data_key() -> bytes:
+    """The AES data key from the OS keyring, created on first use.
+
+    Raises RuntimeError (never returns a weak/invented key) when the
+    `keyring` package is missing, no backend is reachable (e.g. headless
+    Linux without SecretService), or the stored entry is corrupt — a
+    corrupt entry is left untouched rather than overwritten, which would
+    orphan every login encrypted under it. Backend exceptions of any type
+    (including a bare RuntimeError from deep in keyring/dbus) are wrapped
+    with context instead of leaking through unwrapped.
+    """
+    try:
+        import keyring
+    except ImportError as exc:
+        raise RuntimeError(
+            "OS keyring unavailable: the `keyring` package is not installed "
+            "(install it with: pip install keyring)"
+        ) from exc
+    try:
+        stored = keyring.get_password(_KEYRING_SERVICE, _KEYRING_USERNAME)
+        if stored:
+            try:
+                raw = base64.b64decode(stored, validate=True)
+            except Exception as exc:
+                raise _CorruptKeyringEntryError(
+                    "stored login-encryption key in the OS keyring is corrupt; "
+                    "refusing to overwrite it (existing logins would be orphaned)"
+                ) from exc
+            if len(raw) != 32:
+                raise _CorruptKeyringEntryError(
+                    "stored login-encryption key in the OS keyring has the wrong "
+                    "length; refusing to overwrite it (existing logins would be orphaned)"
+                )
+            return raw
+        # First use: mint a key, store it, then re-read — if a concurrent
+        # process won the race, its key (already used for its rows) wins.
+        keyring.set_password(
+            _KEYRING_SERVICE,
+            _KEYRING_USERNAME,
+            base64.b64encode(secrets.token_bytes(32)).decode("ascii"),
+        )
+        reread = keyring.get_password(_KEYRING_SERVICE, _KEYRING_USERNAME)
+        if reread:
+            raw = base64.b64decode(reread)
+            if len(raw) == 32:
+                return raw
+    except _CorruptKeyringEntryError:
+        raise
+    except Exception as exc:
+        raise RuntimeError(
+            f"OS keyring unavailable ({exc}); unlock your SecretService/Keychain "
+            "or log in to a desktop session to save passwords"
+        ) from exc
+    raise RuntimeError("OS keyring accepted no login-encryption key; cannot save passwords")
+
+
+def credential_backend_status() -> dict:
+    """Which backend protects saved passwords here (never raises)."""
+    if sys.platform == "win32":
+        return {
+            "platform": sys.platform,
+            "backend": "windows-dpapi",
+            "detail": "Windows DPAPI, current-user scope",
+        }
+    try:
+        import keyring
+
+        backend_name = "unknown"
+        get_keyring = getattr(keyring, "get_keyring", None)
+        if callable(get_keyring):
+            with contextlib.suppress(Exception):
+                backend_name = type(get_keyring()).__name__
+        return {
+            "platform": sys.platform,
+            "backend": "os-keyring",
+            "detail": f"`keyring` package present (active backend: {backend_name})",
+        }
+    except Exception as exc:
+        return {
+            "platform": sys.platform,
+            "backend": "unavailable",
+            "detail": f"no OS keyring reachable: {exc}",
+        }
+
+
+def password_encrypt(data: bytes) -> bytes:
+    """Encrypt a saved password with the platform credential backend."""
+    if sys.platform == "win32":
+        return dpapi_encrypt(data)
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    except ImportError as exc:
+        raise RuntimeError(
+            "password encryption unavailable: the `cryptography` package is not installed"
+        ) from exc
+    nonce = secrets.token_bytes(12)
+    ciphertext = AESGCM(_keyring_data_key()).encrypt(nonce, data, None)
+    return _LOGIN_BLOB_PREFIX + nonce + ciphertext
+
+
+def password_decrypt(data: bytes) -> bytes:
+    """Decrypt a saved password (dispatches DPAPI vs keyring by blob)."""
+    blob = bytes(data)
+    if blob.startswith(_LOGIN_BLOB_PREFIX):
+        try:
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        except ImportError as exc:
+            raise RuntimeError(
+                "password decryption unavailable: the `cryptography` package is not installed"
+            ) from exc
+        body = blob[len(_LOGIN_BLOB_PREFIX) :]
+        if len(body) < 12:
+            raise RuntimeError("corrupt encrypted login blob")
+        try:
+            return AESGCM(_keyring_data_key()).decrypt(body[:12], body[12:], None)
+        except RuntimeError:
+            raise
+        except Exception as exc:
+            raise RuntimeError(
+                "saved login could not be decrypted (keyring key mismatch or corrupt data)"
+            ) from exc
+    if sys.platform == "win32":
+        return dpapi_decrypt(blob)
+    raise RuntimeError(
+        "this login was encrypted with Windows DPAPI and cannot be decrypted "
+        f"on {sys.platform}; re-save it on this machine"
+    )
