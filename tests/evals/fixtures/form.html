@@ -1,0 +1,24 @@
+<!doctype html>
+<html><head><title>Form fixture</title></head>
+<body>
+<h1>Form fixture</h1>
+<form id="sample">
+  <label>Name <input id="name" type="text" placeholder="Your name"></label>
+  <label>Color
+    <select id="color">
+      <option value="red">Red</option>
+      <option value="green">Green</option>
+      <option value="blue">Blue</option>
+    </select>
+  </label>
+  <label><input id="agree" type="checkbox"> I agree</label>
+  <button id="submit" type="submit">Submit Form</button>
+</form>
+<p id="form-result">not-submitted</p>
+<script>
+  document.getElementById('sample').addEventListener('submit', (e) => {
+    e.preventDefault();
+    document.getElementById('form-result').textContent = 'submitted';
+  });
+</script>
+</body></html>

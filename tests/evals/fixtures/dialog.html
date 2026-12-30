@@ -1,0 +1,21 @@
+<!doctype html>
+<html><head><title>Dialog fixture</title></head>
+<body>
+<h1>Dialog fixture</h1>
+<button id="open-dialog">Open Dialog</button>
+<dialog id="confirm-dialog">
+  <p>Please confirm</p>
+  <button id="confirm-btn">Confirm</button>
+</dialog>
+<p id="dialog-result">not-confirmed</p>
+<script>
+  const dialog = document.getElementById('confirm-dialog');
+  document.getElementById('open-dialog').addEventListener('click', () => {
+    dialog.showModal();
+  });
+  document.getElementById('confirm-btn').addEventListener('click', () => {
+    dialog.close();
+    document.getElementById('dialog-result').textContent = 'confirmed';
+  });
+</script>
+</body></html>

@@ -1,0 +1,11 @@
+<!doctype html>
+<html><head><title>Inner frame</title></head>
+<body>
+<button id="inner-btn">Inner Button</button>
+<p id="inner-result">inner-not-clicked</p>
+<script>
+  document.getElementById('inner-btn').addEventListener('click', () => {
+    document.getElementById('inner-result').textContent = 'inner-clicked';
+  });
+</script>
+</body></html>

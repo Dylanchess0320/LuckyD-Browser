@@ -1,0 +1,14 @@
+<!doctype html>
+<html><head><title>SPA state fixture</title></head>
+<body>
+<h1>SPA state fixture</h1>
+<p id="count">Count: 0</p>
+<button id="increment">Increment</button>
+<script>
+  let n = 0;
+  document.getElementById('increment').addEventListener('click', () => {
+    n += 1;
+    document.getElementById('count').textContent = 'Count: ' + n;
+  });
+</script>
+</body></html>

@@ -1,0 +1,17 @@
+<!doctype html>
+<html><head><title>Shadow DOM fixture</title></head>
+<body>
+<h1>Shadow DOM fixture</h1>
+<div id="host"></div>
+<p id="result">not-clicked</p>
+<script>
+  const root = document.getElementById('host').attachShadow({mode: 'open'});
+  const btn = document.createElement('button');
+  btn.id = 'shadow-btn';
+  btn.textContent = 'Shadow Button';
+  btn.addEventListener('click', () => {
+    document.getElementById('result').textContent = 'shadow-clicked';
+  });
+  root.appendChild(btn);
+</script>
+</body></html>

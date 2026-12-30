@@ -1,0 +1,18 @@
+<!doctype html>
+<html><head><title>Dynamic table fixture</title></head>
+<body>
+<h1>Dynamic table fixture</h1>
+<table id="rows">
+  <tr><td>initial-row</td></tr>
+</table>
+<button id="add-row">Add Row</button>
+<script>
+  document.getElementById('add-row').addEventListener('click', () => {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.textContent = 'appended-row';
+    tr.appendChild(td);
+    document.getElementById('rows').appendChild(tr);
+  });
+</script>
+</body></html>
