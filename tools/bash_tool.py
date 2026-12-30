@@ -134,6 +134,31 @@ ALLOWED_PREFIXES = [
 IS_WINDOWS = platform.system() == "Windows"
 
 
+def shell_sandbox_status() -> dict:
+    """OS-isolation tier for shell execution, stated honestly.
+
+    The Bash/PowerShell tools run *approved developer commands* in the real
+    workspace, so they are deliberately NOT bubblewrap-wrapped (a wrapped
+    `git`/`ssh`/`curl` would break normal dev flows). OS isolation applies
+    to untrusted-code execution (core.code_sandbox) and isolated-workspace
+    runs (sandbox.execute_isolated). This helper reports that tier so
+    `doctor`/UI surfaces never imply the shell path is OS-confined when it
+    is not.
+    """
+    try:
+        from core.code_sandbox import sandbox_status
+
+        status = sandbox_status().to_dict()
+    except Exception as exc:
+        status = {"tier": "restricted-fallback", "backend": "none", "detail": str(exc)}
+    status["shell_wrapped"] = False
+    status["detail"] = (
+        "Bash/PowerShell dev commands run unwrapped in the workspace by design; "
+        f"OS isolation (where available) covers untrusted code only. {status.get('detail', '')}"
+    )
+    return status
+
+
 def check_command_safe(cmd: str) -> tuple[bool, str]:
     """Shared command gate for every shell-spawning tool.
 
@@ -331,6 +356,7 @@ class BashTool(ToolBase):
                 "exit_code": proc.returncode,
                 "command": command,
                 "cwd": work_dir,
+                "sandbox_tier": shell_sandbox_status()["tier"],
             },
             error=proc.returncode != 0,
         )

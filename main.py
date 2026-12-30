@@ -2944,6 +2944,20 @@ def _cli_doctor(args: list[str]) -> None:
     cline_exhausted = is_cline_credit_exhausted()
     ollama_ready = any(p.get("id") == "ollama" and p.get("configured") for p in list_providers())
     free_fallback = detect_provider() or "ollama"
+    # OS-sandbox tier for untrusted-code execution (Phase 1): reported
+    # honestly — "restricted-fallback" whenever no OS mechanism is active.
+    try:
+        from core.code_sandbox import sandbox_status
+
+        _sb = sandbox_status()
+        sandbox_info: dict = {**_sb.to_dict(), "status_line": _sb.status_line()}
+    except Exception as _sb_exc:  # doctor must never die on diagnostics
+        sandbox_info = {
+            "tier": "restricted-fallback",
+            "backend": "none",
+            "detail": f"could not determine sandbox status: {_sb_exc}",
+            "status_line": "[sandbox] restricted-fallback (status unavailable)",
+        }
 
     if "--json" in args:
         payload = {
@@ -2953,6 +2967,7 @@ def _cli_doctor(args: list[str]) -> None:
             "ollama_ready": ollama_ready,
             "recommended_fallback": free_fallback,
             "mesh_backends": mesh_rows,
+            "sandbox": sandbox_info,
         }
         print(json.dumps(payload, indent=2))
         return
@@ -2966,6 +2981,7 @@ def _cli_doctor(args: list[str]) -> None:
     print(
         f"  Local Ollama    : {'READY (models installed)' if ollama_ready else 'offline / no models'}"
     )
+    print(f"  Code Sandbox    : {sandbox_info['status_line']}")
     print("\nMulti Agent Terminal Backends (free vs keyed vs credit-billed):")
     print(f"  {'Backend':<18} {'Tier':<14} {'Binary':<10} {'Auth/Env':<12} Status")
     print("  " + "-" * 64)

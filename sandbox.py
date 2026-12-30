@@ -135,10 +135,44 @@ def is_safe(command: str, cwd: str | None = None) -> tuple[bool, str]:
     return True, "ok"
 
 
-def execute(command: str, cwd: str | None = None, timeout: int | None = None) -> CommandResult:
+def os_sandbox_status() -> dict:
+    """OS-isolation status dict (delegates to core.code_sandbox).
+
+    ``execute_isolated`` wraps its command in bubblewrap on Linux when the
+    machine supports it; the general ``execute`` path (approved dev
+    commands) is NOT wrapped — it runs in the real workspace by design.
+    This dict says which tier is active instead of letting callers guess.
+    """
+    try:
+        from core.code_sandbox import sandbox_status
+
+        status = sandbox_status().to_dict()
+    except Exception as exc:  # core package unavailable in embedded layouts
+        status = {
+            "tier": "restricted-fallback",
+            "backend": "none",
+            "detail": f"core.code_sandbox unavailable: {exc}",
+            "platform": sys.platform,
+        }
+    status["isolated_execute_wrapped"] = status.get("tier") == "os-isolated"
+    return status
+
+
+def execute(
+    command: str,
+    cwd: str | None = None,
+    timeout: int | None = None,
+    _os_isolate: bool = False,
+) -> CommandResult:
     """
     Execute a shell command safely.
     Returns a CommandResult with exit_code, stdout, stderr, and blocked flag.
+
+    ``_os_isolate`` (internal, used by execute_isolated): when True and
+    bubblewrap is available, the shell runs OS-confined (namespaces,
+    tmpfs $HOME, only *cwd* writable). A bubblewrap launch failure retries
+    once unwrapped with a loud stderr warning — restricted-fallback is
+    never silent.
     """
     if timeout is None:
         timeout = COMMAND_TIMEOUT_SEC
@@ -168,8 +202,21 @@ def execute(command: str, cwd: str | None = None, timeout: int | None = None) ->
         else:
             shell_cmd = ["bash", "-c", command]
 
+        run_cmd = shell_cmd
+        isolated = False
+        if _os_isolate:
+            try:
+                from core.code_sandbox import _bwrap_argv, _is_bwrap_launch_failure, sandbox_status
+
+                if sandbox_status().tier == "os-isolated":
+                    resolved = [shutil.which(shell_cmd[0]) or shell_cmd[0], *shell_cmd[1:]]
+                    run_cmd = _bwrap_argv(resolved, tmpdir=cwd, python_executable=sys.executable)
+                    isolated = True
+            except Exception:
+                run_cmd, isolated = shell_cmd, False
+
         proc = subprocess.run(
-            shell_cmd,
+            run_cmd,
             cwd=cwd,
             capture_output=True,
             text=True,
@@ -177,6 +224,25 @@ def execute(command: str, cwd: str | None = None, timeout: int | None = None) ->
             shell=False,
             stdin=subprocess.DEVNULL,
         )
+        if isolated and _is_bwrap_launch_failure(proc.returncode, proc.stderr or ""):
+            # bubblewrap itself refused to start: retry once direct, marked.
+            proc = subprocess.run(
+                shell_cmd,
+                cwd=cwd,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                shell=False,
+                stdin=subprocess.DEVNULL,
+            )
+            return CommandResult(
+                proc.returncode,
+                proc.stdout or "",
+                "[sandbox] bubblewrap failed to start; ran WITHOUT OS isolation "
+                "(restricted-fallback)\n" + (proc.stderr or ""),
+                False,
+                int((time.time() - start) * 1000),
+            )
         elapsed = int((time.time() - start) * 1000)
 
         stdout = proc.stdout or ""
@@ -285,7 +351,7 @@ def execute_isolated(
         # Copy requested files into the sandbox
         _copy_files_to_workspace(copy_files, workspace)
 
-        return execute(command, cwd=workspace, timeout=timeout)
+        return execute(command, cwd=workspace, timeout=timeout, _os_isolate=True)
 
 
 def execute_python_isolated(
@@ -305,8 +371,14 @@ def execute_python_isolated(
         # Copy any additional files
         _copy_files_to_workspace(copy_files, workspace)
 
-        # Run the script
-        return execute(f'"{sys.executable}" "{script_path}"', cwd=workspace, timeout=timeout)
+        # Run the script (OS-isolated: the workspace is a throwaway copy,
+        # so bubblewrap confinement costs nothing and buys a real boundary)
+        return execute(
+            f'"{sys.executable}" "{script_path}"',
+            cwd=workspace,
+            timeout=timeout,
+            _os_isolate=True,
+        )
 
 
 _CHECKPOINT_IGNORE_DIRS = frozenset({".git", "__pycache__", "node_modules", ".venv"})

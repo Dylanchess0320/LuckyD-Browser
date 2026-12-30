@@ -191,7 +191,10 @@ def test_execute_runner_wraps_code(sandbox):
     seen: dict = {}
 
     def fake_run(cmd, **kwargs):
-        seen["script"] = Path(cmd[2]).read_text(encoding="utf-8")
+        # The command may be bubblewrap-wrapped (OS isolation): the runner
+        # script is whichever argument names it, not a fixed position.
+        script_arg = next(a for a in cmd if str(a).endswith("_sandbox_main.py"))
+        seen["script"] = Path(script_arg).read_text(encoding="utf-8")
         return _completed()
 
     with patch.object(sandbox_mod.subprocess, "run", side_effect=fake_run):

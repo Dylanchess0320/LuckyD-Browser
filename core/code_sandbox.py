@@ -10,6 +10,15 @@ Runs untrusted (or semi-trusted) Python code in an isolated subprocess with:
   - AST-based static checks: syntax validation, lint, forbidden-node blocking
   - Temp-dir isolation so executed code's file writes land in a scratch dir
   - Test generation and cProfile-based profiling helpers
+  - OS-level isolation where available (defense in depth, Layer 2 under the
+    AST gate): on Linux the child runs under ``bubblewrap`` (user/pid/net
+    namespaces, read-only system tree, a fresh tmpfs over ``$HOME`` so
+    ``~/.ssh``/``~/.aws``/``.env`` files are invisible, only the sandbox
+    temp dir writable). macOS Seatbelt and Windows Job Objects are NOT
+    wired yet — :func:`sandbox_status` reports those platforms honestly as
+    ``restricted-fallback`` instead of pretending isolation is active.
+    Set ``LUCKYD_DISABLE_OS_SANDBOX=1`` (or ``os_isolation=False``) to force
+    the fallback explicitly.
 
 Windows-compatible: uses CREATE_NEW_PROCESS_GROUP so the child can be killed
 cleanly, and avoids Unix-only APIs unless guarded by a platform check.
@@ -24,6 +33,7 @@ import io
 import json
 import os
 import pstats
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -119,6 +129,175 @@ FORBIDDEN_DUNDER_ATTRS: frozenset[str] = frozenset(
 # ── Result Types ───────────────────────────────────────────────────────
 
 
+@dataclass(frozen=True)
+class SandboxStatus:
+    """Which isolation tier is actually active — never overstated.
+
+    ``tier`` is ``"os-isolated"`` only when an OS mechanism (today:
+    bubblewrap on Linux) will really wrap the child. Everything else is
+    ``"restricted-fallback"``: the AST gate, env scrubbing, temp-dir cwd,
+    timeouts and rlimits still apply, but there is no OS boundary and the
+    status line must say so.
+    """
+
+    tier: str  # "os-isolated" | "restricted-fallback"
+    backend: str  # "bubblewrap" | "none"
+    detail: str
+    platform: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    def status_line(self) -> str:
+        """One-line human status for `doctor` / `/sandbox` output."""
+        if self.tier == "os-isolated":
+            return f"[sandbox] OS-isolated ({self.backend}): {self.detail}"
+        return f"[sandbox] restricted-fallback (no OS isolation): {self.detail}"
+
+
+def sandbox_status() -> SandboxStatus:
+    """Report the OS-isolation capability of this machine, honestly.
+
+    Pure capability check (no subprocess spawn): platform + ``bwrap`` on
+    PATH. macOS Seatbelt and Windows Job Objects are intentionally reported
+    as restricted-fallback until a tested wrapper ships for them — claiming
+    isolation that was never executed on that platform would be a lie.
+    """
+    platform_name = sys.platform
+    if os.environ.get("LUCKYD_DISABLE_OS_SANDBOX") == "1":
+        return SandboxStatus(
+            tier="restricted-fallback",
+            backend="none",
+            detail="OS isolation disabled via LUCKYD_DISABLE_OS_SANDBOX=1",
+            platform=platform_name,
+        )
+    if platform_name.startswith("linux"):
+        bwrap = shutil.which("bwrap")
+        if bwrap:
+            return SandboxStatus(
+                tier="os-isolated",
+                backend="bubblewrap",
+                detail=(
+                    f"{bwrap}: pid/net namespaces, read-only system tree, "
+                    "tmpfs over $HOME, only the sandbox temp dir writable"
+                ),
+                platform=platform_name,
+            )
+        return SandboxStatus(
+            tier="restricted-fallback",
+            backend="none",
+            detail="bubblewrap (bwrap) not found on PATH; install it (e.g. apt install bubblewrap) for OS isolation",
+            platform=platform_name,
+        )
+    if platform_name == "darwin":
+        return SandboxStatus(
+            tier="restricted-fallback",
+            backend="none",
+            detail="macOS Seatbelt (sandbox-exec) wrapper not yet implemented/tested on this platform",
+            platform=platform_name,
+        )
+    if platform_name == "win32":
+        return SandboxStatus(
+            tier="restricted-fallback",
+            backend="none",
+            detail="Windows Job Objects wrapper not yet implemented/tested on this platform",
+            platform=platform_name,
+        )
+    return SandboxStatus(
+        tier="restricted-fallback",
+        backend="none",
+        detail=f"no OS sandbox backend for platform {platform_name}",
+        platform=platform_name,
+    )
+
+
+def _bwrap_argv(argv: list[str], *, tmpdir: str, python_executable: str) -> list[str]:
+    """Wrap *argv* in bubblewrap: RO system, ephemeral $HOME, bound tmpdir.
+
+    Mount order matters (bubblewrap applies mounts in argument order):
+    read-only ``/`` first, then a tmpfs over ``$HOME`` hides everything in
+    the real home (``~/.ssh``, ``~/.aws``, browser profiles, ``.env``),
+    then interpreter prefixes that live under $HOME (a ``.venv``) are
+    re-bound read-only so Python still runs, then a tmpfs over ``/tmp``
+    with only the sandbox dir bound writable. PID + network namespaces
+    and ``--die-with-parent`` complete the boundary.
+    """
+    # Mask every plausible "home": $HOME (Path.home) AND the passwd entry.
+    # The child env deliberately drops HOME, so expanduser() falls back to
+    # the passwd entry — masking only $HOME would leave the real home
+    # visible read-only through the passwd path.
+    homes: list[str] = []
+    for cand in (str(Path.home()),):
+        if cand and cand not in homes:
+            homes.append(cand)
+    try:
+        import pwd
+
+        pw_dir = pwd.getpwuid(os.getuid()).pw_dir
+        if pw_dir and pw_dir not in homes:
+            homes.append(pw_dir)
+    except Exception:
+        pass
+    wrapped: list[str] = [
+        shutil.which("bwrap") or "bwrap",
+        "--die-with-parent",
+        "--new-session",
+        "--unshare-pid",
+        "--unshare-net",
+        "--cap-drop",
+        "ALL",
+        "--ro-bind",
+        "/",
+        "/",
+    ]
+    for home in homes:
+        if home != "/":
+            wrapped += ["--tmpfs", home]
+    # Interpreter trees under $HOME (e.g. <repo>/.venv) vanish under the
+    # home tmpfs — re-bind them read-only so the child python can start.
+    prefixes: list[str] = []
+    for cand in (sys.prefix, str(Path(python_executable).resolve().parent.parent)):
+        if cand and cand not in prefixes and Path(cand).is_dir():
+            prefixes.append(cand)
+    for prefix in prefixes:
+        if any(
+            prefix == home or prefix.startswith(home.rstrip("/") + "/")
+            for home in homes
+            if home != "/"
+        ):
+            wrapped += ["--ro-bind", prefix, prefix]
+    strict_python = str(Path(python_executable).resolve())
+    inner = [strict_python if a == python_executable else a for a in argv]
+    wrapped += [
+        "--tmpfs",
+        "/tmp",
+        "--bind",
+        tmpdir,
+        tmpdir,
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--chdir",
+        tmpdir,
+        "--",
+        *inner,
+    ]
+    return wrapped
+
+
+def _is_bwrap_launch_failure(returncode: int | None, stderr: str) -> bool:
+    """True when bubblewrap itself refused to start the child.
+
+    Distinguishes a broken sandbox (no user namespaces, bad mount) from
+    user code that merely exited non-zero: bwrap reports its own startup
+    failures on stderr lines beginning ``bwrap: ``.
+    """
+    if not returncode:
+        return False
+    return any(line.startswith("bwrap:") for line in (stderr or "").splitlines())
+
+
 @dataclass
 class ExecutionResult:
     """Outcome of a sandboxed code execution."""
@@ -130,6 +309,9 @@ class ExecutionResult:
     duration_ms: float = 0.0
     timed_out: bool = False
     error_type: str | None = None  # "timeout" | "syntax" | "forbidden" | "runtime" | None
+    #: Isolation tier that actually ran this execution (see SandboxStatus).
+    sandbox_tier: str = "restricted-fallback"
+    sandbox_backend: str = "none"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -174,6 +356,7 @@ class CodeExecutionSandbox:
         trusted: bool = False,
         memory_limit_mb: int | None = None,
         keep_temp: bool = False,
+        os_isolation: bool = True,
     ):
         """
         Args:
@@ -182,11 +365,28 @@ class CodeExecutionSandbox:
             memory_limit_mb: RLIMIT_AS cap on Unix; ignored on Windows
                              (Job Objects would be needed — stdlib has no API).
             keep_temp: keep the sandbox temp dir after execution (debugging).
+            os_isolation: wrap the child with the OS sandbox (bubblewrap on
+                Linux) when the machine supports it. If bubblewrap itself
+                fails to launch, the run is retried without it and the
+                result is marked ``restricted-fallback`` with a warning —
+                the fallback is never hidden.
         """
         self.python = python_executable or sys.executable
         self.trusted = trusted
         self.memory_limit_mb = memory_limit_mb
         self.keep_temp = keep_temp
+        self.os_isolation = os_isolation
+
+    def status(self) -> SandboxStatus:
+        """Isolation status for this sandbox instance (see sandbox_status)."""
+        if not self.os_isolation:
+            return SandboxStatus(
+                tier="restricted-fallback",
+                backend="none",
+                detail="OS isolation disabled for this sandbox (os_isolation=False)",
+                platform=sys.platform,
+            )
+        return sandbox_status()
 
     # ── Public API ─────────────────────────────────────────────────────
 
@@ -199,6 +399,7 @@ class CodeExecutionSandbox:
     ) -> ExecutionResult:
         """Run *code* in an isolated subprocess and return an ExecutionResult."""
         start = time.perf_counter()
+        status = self.status()
 
         # 1. Syntax gate — fail fast without spawning a process.
         ok, err = self.validate_syntax(code)
@@ -209,6 +410,8 @@ class CodeExecutionSandbox:
                 exit_code=None,
                 duration_ms=_elapsed_ms(start),
                 error_type="syntax",
+                sandbox_tier=status.tier,
+                sandbox_backend=status.backend,
             )
 
         # 2. Static forbidden-node gate (untrusted mode only).
@@ -221,6 +424,8 @@ class CodeExecutionSandbox:
                     exit_code=None,
                     duration_ms=_elapsed_ms(start),
                     error_type="forbidden",
+                    sandbox_tier=status.tier,
+                    sandbox_backend=status.backend,
                 )
 
         # 3. Spawn the child inside a temp dir so file writes are isolated.
@@ -256,17 +461,42 @@ class CodeExecutionSandbox:
             # (CreateJobObject / SetInformationJobObject). The stdlib exposes
             # no binding, so on Windows this limit is advisory only.
 
-            try:
-                proc = subprocess.run(cmd, timeout=timeout, **kwargs)
+            # Layer 2 (OS isolation): wrap with bubblewrap when available.
+            # The AST gate above already passed; bubblewrap is the boundary
+            # that stops a *trusted-mode* or AST-evading program from reading
+            # ~/.ssh, escaping to the parent dir, or reaching the network.
+            tier = status.tier
+            backend = status.backend
+            run_cmd = (
+                _bwrap_argv(cmd, tmpdir=tmpdir, python_executable=self.python)
+                if tier == "os-isolated"
+                else cmd
+            )
+
+            def _result_from(proc: Any, *, warn_fallback: bool = False) -> ExecutionResult:
+                stderr_text = _cap(proc.stderr)
+                if warn_fallback:
+                    stderr_text = (
+                        "[sandbox] bubblewrap failed to start; ran WITHOUT OS "
+                        f"isolation (restricted-fallback)\n{stderr_text}"
+                    )
                 return ExecutionResult(
                     success=proc.returncode == 0,
                     stdout=_cap(proc.stdout),
-                    stderr=_cap(proc.stderr),
+                    stderr=stderr_text,
                     exit_code=proc.returncode,
                     duration_ms=_elapsed_ms(start),
                     error_type=None if proc.returncode == 0 else "runtime",
+                    sandbox_tier="restricted-fallback" if warn_fallback else tier,
+                    sandbox_backend="none" if warn_fallback else backend,
                 )
+
+            try:
+                proc = subprocess.run(run_cmd, timeout=timeout, **kwargs)
             except subprocess.TimeoutExpired as exc:
+                # Never retry a timeout: the time is already spent, and a
+                # direct retry would just double the wait. (--die-with-parent
+                # makes bubblewrap take the child down with it.)
                 return ExecutionResult(
                     success=False,
                     stdout=_cap(exc.stdout if isinstance(exc.stdout, str) else ""),
@@ -276,15 +506,84 @@ class CodeExecutionSandbox:
                     duration_ms=_elapsed_ms(start),
                     timed_out=True,
                     error_type="timeout",
+                    sandbox_tier=tier,
+                    sandbox_backend=backend,
                 )
             except OSError as exc:
-                return ExecutionResult(
-                    success=False,
-                    stderr=f"Failed to spawn sandbox subprocess: {exc}",
-                    exit_code=None,
-                    duration_ms=_elapsed_ms(start),
-                    error_type="runtime",
-                )
+                if tier != "os-isolated":
+                    return ExecutionResult(
+                        success=False,
+                        stderr=f"Failed to spawn sandbox subprocess: {exc}",
+                        exit_code=None,
+                        duration_ms=_elapsed_ms(start),
+                        error_type="runtime",
+                        sandbox_tier=tier,
+                        sandbox_backend=backend,
+                    )
+                # bubblewrap binary vanished/raced — retry direct, marked.
+                try:
+                    proc = subprocess.run(cmd, timeout=timeout, **kwargs)
+                    return _result_from(proc, warn_fallback=True)
+                except subprocess.TimeoutExpired as timeout_exc:
+                    return ExecutionResult(
+                        success=False,
+                        stdout=_cap(
+                            timeout_exc.stdout if isinstance(timeout_exc.stdout, str) else ""
+                        ),
+                        stderr=_cap(
+                            timeout_exc.stderr if isinstance(timeout_exc.stderr, str) else ""
+                        )
+                        or f"Execution timed out after {timeout}s",
+                        exit_code=None,
+                        duration_ms=_elapsed_ms(start),
+                        timed_out=True,
+                        error_type="timeout",
+                        sandbox_tier="restricted-fallback",
+                        sandbox_backend="none",
+                    )
+                except OSError as retry_exc:
+                    return ExecutionResult(
+                        success=False,
+                        stderr=f"Failed to spawn sandbox subprocess: {retry_exc}",
+                        exit_code=None,
+                        duration_ms=_elapsed_ms(start),
+                        error_type="runtime",
+                        sandbox_tier="restricted-fallback",
+                        sandbox_backend="none",
+                    )
+
+            if tier == "os-isolated" and _is_bwrap_launch_failure(
+                proc.returncode, proc.stderr or ""
+            ):
+                # bubblewrap refused to start (e.g. user namespaces disabled
+                # in a container): retry once directly, loudly marked.
+                try:
+                    proc = subprocess.run(cmd, timeout=timeout, **kwargs)
+                    return _result_from(proc, warn_fallback=True)
+                except subprocess.TimeoutExpired as exc:
+                    return ExecutionResult(
+                        success=False,
+                        stdout=_cap(exc.stdout if isinstance(exc.stdout, str) else ""),
+                        stderr=_cap(exc.stderr if isinstance(exc.stderr, str) else "")
+                        or f"Execution timed out after {timeout}s",
+                        exit_code=None,
+                        duration_ms=_elapsed_ms(start),
+                        timed_out=True,
+                        error_type="timeout",
+                        sandbox_tier="restricted-fallback",
+                        sandbox_backend="none",
+                    )
+                except OSError as exc:
+                    return ExecutionResult(
+                        success=False,
+                        stderr=f"Failed to spawn sandbox subprocess: {exc}",
+                        exit_code=None,
+                        duration_ms=_elapsed_ms(start),
+                        error_type="runtime",
+                        sandbox_tier="restricted-fallback",
+                        sandbox_backend="none",
+                    )
+            return _result_from(proc)
         finally:
             if not self.keep_temp:
                 _remove_tree(tmpdir)
@@ -436,8 +735,20 @@ class CodeExecutionSandbox:
             if sys.platform != "win32" and self.memory_limit_mb:
                 kwargs["preexec_fn"] = _make_memory_limiter(self.memory_limit_mb)
 
+            # Same OS-isolation layer as execute() (see there).
+            status = self.status()
+            run_cmd = (
+                _bwrap_argv(cmd, tmpdir=tmpdir, python_executable=self.python)
+                if status.tier == "os-isolated"
+                else cmd
+            )
+
             try:
-                proc = subprocess.run(cmd, timeout=timeout, **kwargs)
+                proc = subprocess.run(run_cmd, timeout=timeout, **kwargs)
+                if status.tier == "os-isolated" and _is_bwrap_launch_failure(
+                    proc.returncode, proc.stderr or ""
+                ):
+                    proc = subprocess.run(cmd, timeout=timeout, **kwargs)
             except subprocess.TimeoutExpired:
                 return ProfileResult(success=False, error="timeout")
             except OSError as exc:
