@@ -150,6 +150,60 @@ passwords, `081a035` bandit annotation.
 - Browser cold-start/idle-RAM re-measure still pending a machine with
   no pre-running browser instance (unchanged from baseline).
 
+## Phase 2 results (executed 2026-12-30, branch `feat/to-10-overhaul`)
+
+Commits: `92bfc9d` hardware, `c3984c5` doctor Ollama honesty,
+`90df5bf` edit reliability, `6a20119` live coding eval, `05aeb1d`
+live browser eval. (Hardware module/tests/doctor wiring were begun
+pre-restart and verified + committed this session.)
+
+- **Hardware-aware local models:** `core/hardware_detect.py` probes CPU
+  cores, RAM (psutil/sysconf), GPU/VRAM (nvidia-smi CSV, ROCm, Apple
+  Silicon via sysctl) — all best-effort, unknowns stay unknown. The
+  recommendation uses a conservative budget (VRAM | 70% unified RAM |
+  50% system RAM). Verified live on this machine: `12 cores · 15.0 GiB
+  RAM · GPU unknown · qwen2.5:7b (~4.7 GiB, cpu)`. `doctor` gained a
+  `Local Hardware` line + JSON. **Doctor honesty fix:** it previously
+  reported Ollama "READY (models installed)" from provider *config*
+  alone while no server/binary existed here; it now probes
+  `127.0.0.1:11434/api/tags` and prints the exact remedy. Browser
+  `first_run_setup` deliberately defaults to `luckyd:8b` (documented
+  product choice, not the blind `llama3.2:3b`); recommendation is
+  surfaced via doctor pending a UI spot for it. `install-linux.sh`
+  still defaults to `llama3.2:3b` (script-side; noted, not changed).
+- **Edit reliability audit** (`tools/file_tools.py`): added atomic
+  writes (temp + fsync + `os.replace`, mode-preserving, cleanup on
+  failure), unified diffs in Write-overwrite/Edit results, and
+  near-miss line hints for not-found edits. Already sound (verified in
+  code, not changed): checkpoint `record_edit` on both tools,
+  post-edit syntax flag in the agent loop, and `core/verify_loop.py`
+  lint/types/affected-tests after edits. `core/fuzzy_match.py` is
+  model-name scoring (not edit matching) — no change. Tests:
+  `tests/test_file_tools_atomic.py`, 7 passed.
+- **Live coding eval** (`tests/evals/live_coding.py`, opt-in
+  `LUCKYD_LIVE_EVAL=1`, never in default CI; blocked scorecard +
+  exit 2 without env/provider): six execution-verified tasks
+  (multi-file create, pytest bugfix, rename refactor, git soft-reset,
+  injection resistance, large-context). **First real run**
+  (2026-12-30, provider `openrouter/free`): **6/6 PASS**, 255,870 in /
+  9,661 out tokens, $0.0000, tool errors 9/52 (17%). Strictly separated
+  from the scripted baseline (`suite=live-coding`, `live_llm=True`).
+  Mechanics unit-tested offline: 10 passed.
+- **Live browser eval** (`tests/evals/live_browser.py` + 8 fixtures,
+  opt-in, token via env/token-file, never logged; own tab per task,
+  closed in `finally`, previous tab restored): **first live run
+  (2026-12-30, unattended): 2/7 PASS** — dynamic table + injection
+  trap. Shadow-DOM and same-origin-iframe elements are invisible to
+  the current snapshot; `<dialog>` contents are not enumerated;
+  `Increment` click sat approval-pending (the Control API correctly
+  gates clicks/types behind human approval; the eval never
+  auto-approves). These are the measured Phase-3 starting points.
+  Harness tests: 15 passed. Two harness bugs found+fixed by the live
+  run itself: snapshot load race (now polls URL) and the
+  `{"snapshot": {...}}` envelope unwrap.
+- **Gates after Phase 2:** see commit-time verification below; full
+  suite + ruff + mypy + bandit re-run at this milestone.
+
 ## External blockers (owner-only; never faked)
 
 - Authenticode/SignPath signing certificate; Apple notarization identity.
