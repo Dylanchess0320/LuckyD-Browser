@@ -97,6 +97,59 @@ Gates after every phase: `ruff format --check .`, `ruff check .`,
    optional E2E-encrypted sync bundle, packaging recipes, VS Code extension
    upgrade, `docs/ARCHITECTURE.md`, README hygiene.
 
+## Phase 1 results (executed 2026-12-30, branch `feat/to-10-overhaul`)
+
+Commits: `c07b85b` sandbox, `b09e675` updater signing, `d0ebd67` keyring
+passwords, `081a035` bandit annotation.
+
+- **OS sandbox (Linux, real):** `core/code_sandbox.py` now wraps
+  `execute()`/`profile()` in bubblewrap when available — pid+net
+  namespaces, read-only system tree, tmpfs over `$HOME` *and* the passwd
+  home (child env drops HOME, so `expanduser` falls back to passwd),
+  only the sandbox temp dir writable. `sandbox_status()` reports the
+  tier honestly; `ExecutionResult` carries `sandbox_tier`/`backend`;
+  bwrap launch failures retry once unwrapped, marked
+  `restricted-fallback` with a stderr warning. `sandbox.py`
+  `execute_isolated`/`execute_python_isolated` get the same wrap.
+  Adversarial tests execute real escapes (home `.ssh`/`.aws`/`.env`,
+  symlink, parent dir, subprocess spawn, network, env leak, fork gate,
+  memory rlimit) — `tests/test_sandbox_os_isolation.py`, 15 passed.
+  **Not done (labelled, not claimed):** macOS Seatbelt and Windows Job
+  Objects wrappers — status reports `restricted-fallback` there until a
+  tested wrapper exists. The Bash/PowerShell dev tools stay unwrapped by
+  design (approved commands in the real workspace) and now say so in
+  metadata (`shell_sandbox_status()`); `luckyd-code doctor` prints the
+  exact tier (text + `--json`), verified live: `OS-isolated (bubblewrap)`.
+- **Signed updates:** detached Ed25519 verification in
+  `browser/browser_core/updater.py` (raw/base64/hex + Minisign blocks;
+  verified against the *pinned* key, never a key embedded in the file).
+  `ReleaseDownloader` verifies before rename-into-place; tampered bytes,
+  undecodable signature, signed-but-no-pinned-key, and non-HTTPS `.sig`
+  URLs all refuse to install. GitHub source detects `<installer>.sig`;
+  payload carries `trust_status`. **No public key is pinned yet** —
+  `RELEASE_SIGNING_PUBLIC_KEY`/`LUCKYD_RELEASE_PUBKEY` are empty, so
+  releases honestly report "unsigned" until the owner generates the
+  release keypair (external blocker below). Tests:
+  `tests/test_updater_signing.py` (incl. a regression for
+  `bytes.strip()` corrupting raw signatures), 17 passed.
+- **Cross-platform passwords:** `storage.password_encrypt/decrypt` —
+  DPAPI unchanged on Windows; AES-256-GCM under an OS-keyring-held data
+  key (`LK1:` blobs) on Linux/macOS; clean `RuntimeError` → error-dict
+  when no keyring is reachable; corrupt keyring entries never
+  overwritten. Verified with a fake keyring **and** a real keyring
+  round-trip on this Linux machine (`credential_backend_status()` →
+  `os-keyring`). Tests: `tests/test_password_keyring.py`, 10 passed.
+- **Gates after Phase 1 (all executed):** `ruff format --check .` pass
+  (574 files); `ruff check .` pass; `mypy …` pass, 0 errors, 235 files;
+  `bandit … --severity medium` rc=0 (one `nosec` annotation on the bwrap
+  `/tmp` mount target, with justification); full suite
+  `pytest -m "not llm and not slow"`: **5,272 passed, 12 skipped** —
+  identical under xdist `-n 4` (73 s) and the prescribed serial run
+  (268 s, rc=0). `gitleaks` binary not installed locally — CI action
+  remains the unverified-locally gate.
+- Browser cold-start/idle-RAM re-measure still pending a machine with
+  no pre-running browser instance (unchanged from baseline).
+
 ## External blockers (owner-only; never faked)
 
 - Authenticode/SignPath signing certificate; Apple notarization identity.
