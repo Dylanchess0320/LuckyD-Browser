@@ -2958,6 +2958,17 @@ def _cli_doctor(args: list[str]) -> None:
             "detail": f"could not determine sandbox status: {_sb_exc}",
             "status_line": "[sandbox] restricted-fallback (status unavailable)",
         }
+    # Hardware-aware local-model advice (Phase 2): detected honestly —
+    # unknown GPU/RAM is reported as unknown, never guessed.
+    try:
+        from core.hardware_detect import hardware_report
+
+        hardware_info: dict = hardware_report()
+    except Exception as _hw_exc:  # doctor must never die on diagnostics
+        hardware_info = {
+            "recommended_model": {"model": "llama3.2:3b"},
+            "status_line": f"hardware detection unavailable: {_hw_exc}",
+        }
 
     if "--json" in args:
         payload = {
@@ -2968,6 +2979,7 @@ def _cli_doctor(args: list[str]) -> None:
             "recommended_fallback": free_fallback,
             "mesh_backends": mesh_rows,
             "sandbox": sandbox_info,
+            "hardware": hardware_info,
         }
         print(json.dumps(payload, indent=2))
         return
@@ -2982,6 +2994,7 @@ def _cli_doctor(args: list[str]) -> None:
         f"  Local Ollama    : {'READY (models installed)' if ollama_ready else 'offline / no models'}"
     )
     print(f"  Code Sandbox    : {sandbox_info['status_line']}")
+    print(f"  Local Hardware  : {hardware_info['status_line']}")
     print("\nMulti Agent Terminal Backends (free vs keyed vs credit-billed):")
     print(f"  {'Backend':<18} {'Tier':<14} {'Binary':<10} {'Auth/Env':<12} Status")
     print("  " + "-" * 64)
