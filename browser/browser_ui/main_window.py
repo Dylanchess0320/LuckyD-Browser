@@ -2631,6 +2631,8 @@ class MainWindow(QMainWindow):
             int(info.get("installer_size") or 0),
             str(info.get("installer_sha256") or ""),
             parent=self,
+            expected_signature=str(info.get("installer_signature") or ""),
+            signature_url=str(info.get("signature_url") or ""),
         )
         self._release_dl = dl
         self._update_progress = progress

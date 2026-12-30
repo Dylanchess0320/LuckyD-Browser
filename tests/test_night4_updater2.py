@@ -294,6 +294,11 @@ def test_checker_newer_version_payload_shape(signals, monkeypatch) -> None:
         "installer_url": "https://x/setup.exe",
         "installer_size": 7,
         "installer_sha256": "ab" * 32,
+        # Phase 1: detached-signature fields ride along (empty here) and the
+        # trust label honestly says "unsigned" for a signature-less release.
+        "installer_signature": "",
+        "signature_url": "",
+        "trust_status": updater.TRUST_UNSIGNED,
         "notes": "n",
         "name": "9.1.0",
     }

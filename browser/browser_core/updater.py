@@ -23,14 +23,28 @@ Security notes
   expected byte size when the provider supplies one.
 * Only HTTPS endpoints are used. GitHub release assets come from github.com /
   objects.githubusercontent.com.
+* Detached Ed25519 signatures (Phase 1): when a release ships a
+  ``<installer>.sig`` asset (raw/base64/hex Ed25519 signature, or a Minisign
+  signature block — see :func:`verify_detached_signature`) the downloader
+  verifies it against the pinned public key (:data:`RELEASE_SIGNING_PUBLIC_KEY`
+  or the ``LUCKYD_RELEASE_PUBKEY`` environment variable) BEFORE the installer
+  is renamed into place, and refuses to install on any mismatch — so a
+  compromised release host cannot serve a tampered installer with a matching
+  SHA-256. A signed release with no pinned key configured also fails closed.
+  Unsigned releases keep the legacy HTTPS + SHA-256 path but carry an
+  unmistakable ``trust_status`` saying so. The release-signing keypair itself
+  is an owner-held secret and is deliberately NOT in this repo; until the
+  owner pins a public key, ``trust_status`` honestly reports "unsigned".
 """
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import hashlib
 import html as _html
 import json
+import os
 import re
 import time
 import urllib.error
@@ -38,6 +52,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from PySide6.QtCore import QThread, Signal
 
@@ -123,6 +138,152 @@ _USER_AGENT = f"LuckyDBrowser/{CURRENT_VERSION} (+https://luckycode.xyz)"
 _TIMEOUT = 12  # seconds for the metadata call
 
 
+# ── Release signing (Ed25519, detached) ─────────────────────────────────────
+# The owner pins the release-signing PUBLIC key here (base64-encoded raw
+# 32-byte Ed25519 key, or PEM) or via the LUCKYD_RELEASE_PUBKEY env var.
+# Empty = no key pinned yet: signed releases then fail closed and unsigned
+# releases are labelled as such. The private key never lives in this repo.
+RELEASE_SIGNING_PUBLIC_KEY = ""
+_SIGNING_KEY_ENV = "LUCKYD_RELEASE_PUBKEY"
+
+TRUST_UNSIGNED = (
+    "unsigned: HTTPS + SHA-256 only (no Ed25519 release signature — "
+    "a compromised release host could serve a tampered installer)"
+)
+TRUST_SIGNED_PENDING = (
+    "signed: Ed25519 signature present — will verify against the pinned release key before install"
+)
+TRUST_SIGNED_VERIFIED = "signed: Ed25519 signature verified against the pinned release key"
+
+
+def pinned_signing_key() -> str:
+    """Configured release public key (env override wins over the constant)."""
+    return os.environ.get(_SIGNING_KEY_ENV, "").strip() or RELEASE_SIGNING_PUBLIC_KEY.strip()
+
+
+def release_trust_status(signature_present: bool, *, verified: bool = False) -> str:
+    """Unmistakable trust label for a release/update payload."""
+    if verified:
+        return TRUST_SIGNED_VERIFIED
+    if signature_present:
+        return TRUST_SIGNED_PENDING
+    return TRUST_UNSIGNED
+
+
+def _decode_signature_material(material: str | bytes) -> bytes:
+    """Decode a detached Ed25519 signature to its raw 64 bytes (``b""`` if junk).
+
+    Accepted forms: raw 64 bytes; hex (128 chars); base64 (raw 64 bytes);
+    a Minisign signature block (comment lines + base64 of
+    ``b"Ed" || keynum[8] || sig[64]`` — the signature is extracted and
+    verified against our pinned key, never the keynum embedded in the file).
+    Never raises.
+    """
+    try:
+        if isinstance(material, bytes):
+            # Raw signature bytes are arbitrary binary — never strip() them
+            # (a leading/trailing 0x09/0x0A/0x20 byte is data, not padding).
+            decoded = _try_decode_sig_blob(material)
+            if decoded:
+                return decoded
+            text = material.decode("utf-8", "replace")
+        else:
+            text = material
+        blob = _try_decode_sig_blob(text.strip().encode("utf-8", "ignore"))
+        if blob:
+            return blob
+        # Multi-line material (Minisign file): each line gets a chance.
+        for line in text.splitlines():
+            got = _try_decode_sig_blob(line.strip().encode("utf-8", "ignore"))
+            if got:
+                return got
+    except Exception:
+        return b""
+    return b""
+
+
+def _try_decode_sig_blob(blob: bytes) -> bytes:
+    if not blob:
+        return b""
+    if len(blob) == 64:
+        return blob
+    # Minisign: base64(0x45 0x64 || keynum || sig) == 74 bytes decoded.
+    if len(blob) == 74 and blob[:2] == b"Ed":
+        return bytes(blob[10:])
+    try:
+        text = blob.decode("ascii").strip()
+    except Exception:
+        return b""
+    compact = "".join(text.split())
+    if re.fullmatch(r"[0-9a-fA-F]{128}", compact):
+        return bytes.fromhex(compact)
+    try:
+        decoded = base64.b64decode(compact, validate=True)
+    except Exception:
+        return b""
+    if len(decoded) == 64:
+        return decoded
+    if len(decoded) == 74 and decoded[:2] == b"Ed":
+        return decoded[10:]
+    return b""
+
+
+def _load_ed25519_public_key(material: str | bytes) -> Any:
+    """Load an Ed25519 public key from PEM / hex / base64-raw32. Raises ValueError."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+    if isinstance(material, str):
+        text = material.strip()
+        if "BEGIN" in text:
+            key = serialization.load_pem_public_key(text.encode("utf-8"))
+            if not isinstance(key, Ed25519PublicKey):
+                raise ValueError("pinned release key is not Ed25519")
+            return key
+        compact = "".join(text.split())
+        if re.fullmatch(r"[0-9a-fA-F]{64}", compact):
+            return Ed25519PublicKey.from_public_bytes(bytes.fromhex(compact))
+        try:
+            raw = base64.b64decode(compact, validate=True)
+        except Exception as exc:
+            raise ValueError("pinned release key is not valid base64/hex/PEM") from exc
+    else:
+        raw = bytes(material)  # raw key bytes: no strip() — edge bytes are data
+        if b"BEGIN" in raw:
+            key = serialization.load_pem_public_key(raw)
+            if not isinstance(key, Ed25519PublicKey):
+                raise ValueError("pinned release key is not Ed25519")
+            return key
+    if len(raw) != 32:
+        raise ValueError("pinned release key must be a raw 32-byte Ed25519 key")
+    return Ed25519PublicKey.from_public_bytes(bytes(raw))
+
+
+def verify_detached_signature(
+    data: bytes,
+    signature: str | bytes,
+    public_key: str | bytes | None = None,
+) -> bool:
+    """True iff *signature* is a valid Ed25519 signature of *data*.
+
+    *public_key* defaults to :func:`pinned_signing_key`. Never raises:
+    missing ``cryptography``, an unconfigured/garbage key, a malformed
+    signature, or a plain mismatch all return False (fail closed).
+    """
+    try:
+        key_material = public_key if public_key is not None else pinned_signing_key()
+        if not key_material:
+            return False
+        sig = _decode_signature_material(signature)
+        if len(sig) != 64:
+            return False
+        key = _load_ed25519_public_key(key_material)
+        key.verify(sig, data)
+        return True
+    except Exception:
+        return False
+
+
 @dataclass
 class ReleaseInfo:
     """A newer version that is available for download."""
@@ -134,6 +295,9 @@ class ReleaseInfo:
     installer_sha256: str = ""  # GitHub asset digest, when published
     notes: str = ""  # release notes / changelog
     name: str = ""  # release title
+    installer_signature: str = ""  # inline detached Ed25519 signature, when supplied
+    signature_url: str = ""  # URL of the <installer>.sig asset, when published
+    trust_status: str = ""  # TRUST_* label; empty means "not assessed yet"
 
 
 def parse_version(text: str) -> tuple:
@@ -242,6 +406,18 @@ class GitHubReleasesSource:
             info.installer_url = best.get("browser_download_url") or ""
             info.installer_size = int(best.get("size") or 0)
             info.installer_sha256 = asset_sha256(best)
+            # Detached Ed25519 signature asset (<installer>.sig / .minisig):
+            # its presence upgrades the trust label and makes the downloader
+            # fail closed unless the signature verifies (see ReleaseDownloader).
+            installer_name = str(best.get("name") or "").casefold()
+            for asset in assets:
+                asset_name = str(asset.get("name") or "").casefold()
+                if asset_name in (installer_name + ".sig", installer_name + ".minisig"):
+                    info.signature_url = asset.get("browser_download_url") or ""
+                    break
+        info.trust_status = release_trust_status(
+            bool(info.installer_signature or info.signature_url)
+        )
         return info
 
     def fetch_latest_atom(self) -> ReleaseInfo:
@@ -380,6 +556,10 @@ class UpdateChecker(QThread):
                     "installer_url": info.installer_url,
                     "installer_size": info.installer_size,
                     "installer_sha256": info.installer_sha256,
+                    "installer_signature": info.installer_signature,
+                    "signature_url": info.signature_url,
+                    "trust_status": info.trust_status
+                    or release_trust_status(bool(info.installer_signature or info.signature_url)),
                     "notes": info.notes,
                     "name": info.name,
                 }
@@ -410,16 +590,81 @@ class ReleaseDownloader(QThread):
         expected_size: int = 0,
         expected_sha256: str = "",
         parent=None,
+        expected_signature: str = "",
+        signature_url: str = "",
+        signing_public_key: str = "",
     ):
         super().__init__(parent)
         self.url = url
         self.dest = Path(dest)
         self.expected_size = expected_size
         self.expected_sha256 = expected_sha256.lower()
+        #: Inline detached Ed25519 signature (base64/hex/raw/Minisign), if any.
+        self.expected_signature = expected_signature
+        #: URL of the <installer>.sig asset, fetched + verified pre-rename.
+        self.signature_url = signature_url
+        #: Explicit pinned key override; empty -> pinned_signing_key().
+        self.signing_public_key = signing_public_key
+        #: TRUST_* label; upgraded to TRUST_SIGNED_VERIFIED only after a
+        #: real verification this run. Unsigned downloads stay labelled.
+        self.trust_status = release_trust_status(bool(expected_signature or signature_url))
 
     def cancel(self) -> None:
         """Request cooperative cancellation rather than killing a live I/O thread."""
         self.requestInterruption()
+
+    def _fetch_signature_bytes(self) -> bytes:
+        """Detached signature bytes from the inline value or the .sig URL.
+
+        HTTPS-only and size-capped; raises on fetch failure so a signed
+        release whose signature cannot be loaded fails closed.
+        """
+        if self.expected_signature:
+            return _decode_signature_material(self.expected_signature)
+        if not self.signature_url:
+            return b""
+        if urllib.parse.urlparse(self.signature_url).scheme.lower() != "https":
+            raise ValueError(f"Unsupported signature URL: {self.signature_url!r}")
+        req = urllib.request.Request(self.signature_url, headers={"User-Agent": _USER_AGENT})
+        with urllib.request.urlopen(req, timeout=30) as resp:  # nosec B310
+            final_url = resp.geturl() if hasattr(resp, "geturl") else self.signature_url
+            if final_url and urllib.parse.urlparse(final_url).scheme.lower() != "https":
+                raise ValueError(f"Refusing insecure signature redirect: {final_url!r}")
+            body = resp.read(65537)
+        if len(body) > 65536:
+            raise RuntimeError("Release signature file is unreasonably large; refusing")
+        return _decode_signature_material(body)
+
+    def _verify_release_signature(self, tmp: Path) -> None:
+        """Enforce the detached Ed25519 signature before the rename into place.
+
+        No signature advertised -> legacy path (``self.trust_status`` stays
+        TRUST_UNSIGNED, loudly). Signature advertised but unusable (no
+        pinned key, unfetchable, malformed, or invalid) -> RuntimeError,
+        which the caller turns into a failed signal with the partial file
+        removed. Fail closed, always.
+        """
+        if not (self.expected_signature or self.signature_url):
+            return
+        sig = self._fetch_signature_bytes()
+        if len(sig) != 64:
+            raise RuntimeError("Release signature could not be decoded; refusing to install")
+        key = self.signing_public_key or pinned_signing_key()
+        if not key:
+            raise RuntimeError(
+                "Release is Ed25519-signed but no pinned release public key is "
+                f"configured (set {_SIGNING_KEY_ENV} or RELEASE_SIGNING_PUBLIC_KEY); "
+                "refusing to install an unverifiable signed update"
+            )
+        # Ed25519 verification is one-shot in `cryptography`; the downloaded
+        # installer is read back from the .part file (already size-checked
+        # against the release asset above).
+        if not verify_detached_signature(tmp.read_bytes(), sig, key):
+            raise RuntimeError(
+                "Ed25519 release signature verification FAILED — "
+                "the downloaded installer does not match the signed release; refusing to install"
+            )
+        self.trust_status = TRUST_SIGNED_VERIFIED
 
     def run(self) -> None:
         tmp: Path | None = None
@@ -463,6 +708,7 @@ class ReleaseDownloader(QThread):
                     with contextlib.suppress(OSError):
                         tmp.unlink()
                     raise RuntimeError("Downloaded update SHA-256 did not match the release asset")
+            self._verify_release_signature(tmp)
             # Windows Defender (or another AV) often grabs a lock on a
             # freshly-written .exe to scan it right as we try to rename it
             # into place -- the rename loses that race with a transient
