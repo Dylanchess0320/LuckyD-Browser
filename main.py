@@ -2927,7 +2927,6 @@ def _cli_doctor(args: list[str]) -> None:
     from core.providers import (
         detect_provider,
         is_cline_credit_exhausted,
-        list_providers,
         resolve_provider_config,
     )
 
@@ -2942,8 +2941,20 @@ def _cli_doctor(args: list[str]) -> None:
     cfg = resolve_provider_config()
     mesh_rows = mesh_doctor()
     cline_exhausted = is_cline_credit_exhausted()
-    ollama_ready = any(p.get("id") == "ollama" and p.get("configured") for p in list_providers())
     free_fallback = detect_provider() or "ollama"
+    # Ollama *configuration* is not server health (Phase 2 honesty fix):
+    # probe the server directly so "READY" means models really answer.
+    try:
+        from core.hardware_detect import ollama_server_status
+
+        ollama_info: dict = ollama_server_status()  # type: ignore[assignment]
+    except Exception as _ol_exc:  # doctor must never die on diagnostics
+        ollama_info = {
+            "reachable": False,
+            "models": [],
+            "detail": f"ollama probe unavailable: {_ol_exc}",
+        }
+    ollama_ready = bool(ollama_info.get("reachable") and ollama_info.get("models"))
     # OS-sandbox tier for untrusted-code execution (Phase 1): reported
     # honestly — "restricted-fallback" whenever no OS mechanism is active.
     try:
@@ -2976,6 +2987,7 @@ def _cli_doctor(args: list[str]) -> None:
             "active_model": cfg.get("model", ""),
             "cline_credit_exhausted": cline_exhausted,
             "ollama_ready": ollama_ready,
+            "ollama_server": ollama_info,
             "recommended_fallback": free_fallback,
             "mesh_backends": mesh_rows,
             "sandbox": sandbox_info,
@@ -2990,9 +3002,15 @@ def _cli_doctor(args: list[str]) -> None:
     print(
         f"  Cline Credits   : {'EXHAUSTED ($0 — auto-degrades to ' + free_fallback + ')' if cline_exhausted else 'OK / not tripped'}"
     )
-    print(
-        f"  Local Ollama    : {'READY (models installed)' if ollama_ready else 'offline / no models'}"
-    )
+    if ollama_ready:
+        _models = ", ".join(str(m) for m in ollama_info.get("models", [])[:4])
+        _ollama_line = f"READY ({len(ollama_info.get('models', []))} model(s): {_models})"
+    elif ollama_info.get("reachable"):
+        _rec_model = str(hardware_info.get("recommended_model", {}).get("model") or "llama3.2:3b")
+        _ollama_line = f"no models pulled — try: ollama pull {_rec_model}"
+    else:
+        _ollama_line = str(ollama_info.get("detail") or "offline / no models")
+    print(f"  Local Ollama    : {_ollama_line}")
     print(f"  Code Sandbox    : {sandbox_info['status_line']}")
     print(f"  Local Hardware  : {hardware_info['status_line']}")
     print("\nMulti Agent Terminal Backends (free vs keyed vs credit-billed):")

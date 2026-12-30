@@ -6,6 +6,7 @@ from core.hardware_detect import (
     HardwareProfile,
     detect_hardware,
     hardware_report,
+    ollama_server_status,
     parse_nvidia_smi_csv,
     recommend_local_model,
     status_line,
@@ -60,6 +61,56 @@ def test_unknown_hardware_gets_smallest_model_and_says_so() -> None:
     line = status_line(HardwareProfile(), rec)
     assert "GPU unknown" in line
     assert "? cores" in line
+
+
+class _FakeOllamaResponse:
+    def __init__(self, payload: bytes):
+        self._payload = payload
+
+    def read(self, _n=-1):
+        return self._payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+def test_ollama_server_status_reachable_with_models(monkeypatch) -> None:
+    import json
+
+    body = json.dumps({"models": [{"name": "qwen2.5:7b"}, {"name": "llama3.2:3b"}]}).encode()
+    monkeypatch.setattr(
+        "urllib.request.urlopen", lambda req, timeout=None: _FakeOllamaResponse(body)
+    )
+    status = ollama_server_status()
+    assert status["reachable"] is True
+    assert status["models"] == ["qwen2.5:7b", "llama3.2:3b"]
+
+
+def test_ollama_server_status_reachable_no_models(monkeypatch) -> None:
+    import json
+
+    body = json.dumps({"models": []}).encode()
+    monkeypatch.setattr(
+        "urllib.request.urlopen", lambda req, timeout=None: _FakeOllamaResponse(body)
+    )
+    status = ollama_server_status()
+    assert status["reachable"] is True
+    assert status["models"] == []
+    assert "no models pulled" in str(status["detail"])
+
+
+def test_ollama_server_status_unreachable_is_honest(monkeypatch) -> None:
+    def refused(req, timeout=None):
+        raise ConnectionRefusedError("no server")
+
+    monkeypatch.setattr("urllib.request.urlopen", refused)
+    status = ollama_server_status()
+    assert status["reachable"] is False
+    assert status["models"] == []
+    assert "ollama serve" in str(status["detail"])
 
 
 def test_detect_hardware_never_raises_and_is_sane() -> None:

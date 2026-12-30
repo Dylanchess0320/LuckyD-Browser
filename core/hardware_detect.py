@@ -235,3 +235,44 @@ def hardware_report() -> dict[str, object]:
         "recommended_model": rec.to_dict(),
         "status_line": status_line(profile, rec),
     }
+
+
+def ollama_server_status(timeout_s: float = 1.5) -> dict[str, object]:
+    """Is a local Ollama server actually answering, and with which models?
+
+    Provider *configuration* is not server health: an absent Ollama binary
+    used to make `doctor` claim "READY (models installed)". This probes
+    127.0.0.1:11434/api/tags directly (short timeout, never raises) so the
+    status line can say exactly what is true and what to do about it.
+    """
+    import json
+    import urllib.request
+
+    url = "http://127.0.0.1:11434/api/tags"
+    try:
+        req = urllib.request.Request(url, headers={"Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:  # nosec B310 -- fixed loopback URL, no redirects followed to file://
+            payload = json.loads(resp.read(1_000_000).decode("utf-8", "replace"))
+    except Exception as exc:
+        return {
+            "reachable": False,
+            "models": [],
+            "detail": (
+                f"no Ollama server answering at 127.0.0.1:11434 ({type(exc).__name__}); "
+                "install Ollama and run `ollama serve`, or ignore local models"
+            ),
+        }
+    models = [
+        str(m.get("name") or "")
+        for m in payload.get("models", [])
+        if isinstance(m, dict) and m.get("name")
+    ]
+    return {
+        "reachable": True,
+        "models": models,
+        "detail": (
+            f"Ollama server reachable with {len(models)} model(s)"
+            if models
+            else "Ollama server reachable but no models pulled yet"
+        ),
+    }
