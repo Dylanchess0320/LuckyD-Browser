@@ -104,7 +104,7 @@ def test_aria_only_label_cannot_earn_readonly_exemption():
     # "(aria) Read more" — invisible attacker text on a real button.
     req = approval_request_for({"action": "click", "index": 2}, SNAP)
     assert req is not None
-    assert "aria-label only" in req["detail"]
+    assert "non-visible label" in req["detail"]
 
 
 def test_press_gate():

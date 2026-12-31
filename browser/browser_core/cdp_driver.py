@@ -26,10 +26,29 @@ from browser_core.agent import (
     _HIGHLIGHT_JS,
     _SELECT_JS,
     _SNAPSHOT_JS,
+    _SOM_CLEAR_JS,
+    _SOM_JS,
     _with_find,
     parse_key_combo,
 )
 from browser_core.screenshot import CDP_HTTP, _find_target
+
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def _assert_loopback(url: str, what: str) -> None:
+    """Refuse any non-loopback CDP endpoint.
+
+    The trusted-input channel must stay scoped to this machine: a
+    tampered DevTools endpoint must never be able to aim Input.* (or
+    DOM.setFileInputFiles) at a remote browser profile.
+    """
+    from urllib.parse import urlparse
+
+    host = urlparse(url).hostname or ""
+    if host not in _LOOPBACK_HOSTS:
+        raise RuntimeError(f"refusing non-loopback CDP {what}: {url!r}")
+
 
 _KEY_CODES = {"Enter": (13, "\r"), "Tab": (9, ""), "Escape": (27, "")}
 
@@ -86,10 +105,12 @@ class CdpPage:
             from websockets import connect
         except ImportError as exc:
             raise RuntimeError("pip install websockets") from exc
+        _assert_loopback(CDP_HTTP + "/json", "HTTP endpoint")
         resp = await asyncio.to_thread(httpx.get, CDP_HTTP + "/json", timeout=3.0)
         target = _find_target(resp.json(), url)
         if target is None:
             raise RuntimeError("no CDP page targets")
+        _assert_loopback(str(target["webSocketDebuggerUrl"]), "websocket target")
         ws = await asyncio.wait_for(
             connect(target["webSocketDebuggerUrl"], open_timeout=timeout),
             timeout=timeout,
@@ -296,9 +317,20 @@ class CdpDriver:
         ):
             snap.setdefault(key, default)
         if self._vision:
-            # vision is best-effort; the DOM snapshot still works
-            with contextlib.suppress(Exception):
-                snap["shot_b64"] = await self._page.screenshot_b64()
+            # Set-of-Mark: stamp numbered badges for every tagged element
+            # (incl. shadow/iframe ones) before capturing, then clear them
+            # so the badges never persist into the user's page. Vision is
+            # best-effort; the DOM snapshot still works without it.
+            try:
+                await self._page.evaluate(_SOM_JS)
+                try:
+                    snap["shot_b64"] = await self._page.screenshot_b64()
+                finally:
+                    with contextlib.suppress(Exception):
+                        await self._page.evaluate(_SOM_CLEAR_JS)
+            except Exception:
+                with contextlib.suppress(Exception):
+                    snap["shot_b64"] = await self._page.screenshot_b64()
         return snap
 
     async def act(self, action: dict) -> str:

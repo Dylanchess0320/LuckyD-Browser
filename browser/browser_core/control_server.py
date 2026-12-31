@@ -196,8 +196,9 @@ _ROUTES = (
     ("POST /snapshot", "URL, title, numbered interactive elements, visible text"),
     (
         "POST /act",
-        '{"action": "click|type|press|select|scroll|navigate|back|undo|wait",'
-        ' "index": N, "text": "…", "url": "https://…"}',
+        '{"action": "click|dblclick|hover|drag|type|press|select|upload|scroll|'
+        'navigate|back|undo|wait|open_tab|switch_tab|close_tab",'
+        ' "index": N, "to_index": M, "text": "…", "url": "https://…"}',
     ),
     ("GET  /undo/stack", "reversible browser actions recorded in the active tab"),
     ("POST /undo", "revert the most recent reversible browser action"),
@@ -2243,6 +2244,28 @@ class QtBrowserBackend:
             self.run_js("history.back()")
             self._wait_settled(prev, timeout=4.0)
             return "went back"
+        elif kind == "open_tab":
+            if not url.startswith(("http://", "https://")):
+                return "refused: invalid url"
+            opened = self.new_tab(url)
+            self._wait_settled(prev, timeout=8.0)
+            return f"opened tab {opened}: {url}"
+        elif kind == "switch_tab":
+            if index < 0:
+                return "switch_tab needs a tab index"
+            try:
+                activated = self.activate_tab(index)
+            except Exception as exc:
+                return f"switch_tab refused: {exc}"
+            return f"switched to tab {activated}"
+        elif kind == "close_tab":
+            if index < 0:
+                return "close_tab needs a tab index"
+            try:
+                closed = self.close_tab(index)
+            except Exception as exc:
+                return f"close_tab refused: {exc}"
+            return f"closed tab {closed}"
         else:
             return f"unknown action: {kind!r}"
 
