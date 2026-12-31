@@ -126,6 +126,20 @@ class ControlClient:
         if self.tab_index is not None:
             self.tab_activate(self.tab_index)
 
+    def locate_tab(self, url_fragment: str) -> bool:
+        """Re-resolve our tab by URL after index shifts (tabs opened or
+        closed by the user/another session shift every later index)."""
+        try:
+            _status, payload = self.request("GET", "/tabs")
+        except Exception:
+            return False
+        for tab in payload.get("tabs", []) or []:
+            if isinstance(tab, dict) and url_fragment in str(tab.get("url") or ""):
+                self.tab_index = int(tab.get("index", -1))
+                self.tab_activate(self.tab_index)
+                return True
+        return False
+
     def request(self, method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
         headers = {"Authorization": f"Bearer {self._token}"} if self._token else None
         try:
@@ -485,6 +499,10 @@ def _wait_until_loaded(client: ControlClient, fixture: str, timeout_s: float = 2
     last: dict = {}
     while time.monotonic() < deadline:
         last = client.snapshot()
+        if fixture not in str(last.get("url") or ""):
+            # Wrong page under us: our index may have shifted — re-resolve
+            # the fixture tab by URL and try again.
+            client.locate_tab(fixture)
         if fixture in str(last.get("url") or ""):
             # Outer URL matched — also wait for same-origin frames to
             # finish loading, otherwise their elements are missing from

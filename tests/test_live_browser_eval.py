@@ -356,6 +356,52 @@ def test_snapshot_reactivates_task_tab():
     assert calls == ["/snapshot"]  # no re-activation when no task tab is owned
 
 
+def test_wait_relocates_tab_by_url_after_index_shift():
+    state = {"located": False}
+
+    def transport(method, url, body, headers):
+        from urllib.parse import urlparse
+
+        path = urlparse(url).path
+        if path == "/tabs":
+            return 200, {
+                "ok": True,
+                "tabs": [
+                    {"index": 0, "url": "https://example.com/", "title": "X", "active": True},
+                    {
+                        "index": 5,
+                        "url": "http://127.0.0.1:9/spa.html",
+                        "title": "SPA",
+                        "active": False,
+                    },
+                ],
+            }
+        if path == "/tab/activate":
+            return 200, {"ok": True}
+        if path == "/snapshot":
+            page_url = "http://127.0.0.1:9/spa.html" if state["located"] else "https://example.com/"
+            return 200, {"ok": True, "snapshot": {"url": page_url, "elements": "", "text": ""}}
+        if path == "/eval":
+            return 200, {"ok": True, "result": True}
+        return 200, {"ok": True}
+
+    client = _client(transport)
+    client.tab_index = 2  # stale index (shifted)
+    orig_locate = client.locate_tab
+
+    def locate(fragment):
+        found = orig_locate(fragment)
+        if found:
+            assert client.tab_index == 5
+            state["located"] = True
+        return found
+
+    client.locate_tab = locate  # type: ignore[method-assign]
+    snap = live._wait_until_loaded(client, "spa.html", timeout_s=5.0)
+    assert snap["url"].endswith("spa.html")
+    assert state["located"] is True
+
+
 # ── scorecards ───────────────────────────────────────────────────────────
 
 
