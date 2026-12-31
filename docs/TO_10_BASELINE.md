@@ -258,6 +258,14 @@ Commits: `4e720cd` snapshot piercing, `71fc5fe` interactions + gate,
   frame readiness, `/snapshot` envelope unwrap, denial-string
   surfacing, per-call tab re-activation + URL-based re-location when
   indexes shift under concurrent use.
+- **Full-suite regression caught + fixed:** a top-level
+  `const __ldFind` threw "already declared" on the second action in a
+  page realm (real-page injection test); finder is now a guarded
+  window property. Gates after Phase 3 (executed): `ruff
+  format --check .` pass (584 files); `ruff check .` pass; `mypy …`
+  pass, 0 errors, 236 files; `bandit … --severity medium` rc=0;
+  `pytest -m "not llm and not slow"` **5,362 passed, 12 skipped**
+  (xdist, rc=0).
 
 ## External blockers (owner-only; never faked)
 
