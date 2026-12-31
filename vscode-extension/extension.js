@@ -26,7 +26,9 @@ function activate(context) {
         vscode.commands.registerCommand('luckyd-code.openChat', openChat),
         vscode.commands.registerCommand('luckyd-code.fixThis', fixThis),
         vscode.commands.registerCommand('luckyd-code.explainThis', explainThis),
-        vscode.commands.registerCommand('luckyd-code.generateTests', generateTests)
+        vscode.commands.registerCommand('luckyd-code.generateTests', generateTests),
+        vscode.commands.registerCommand('luckyd-code.runTestsForFile', runTestsForFile),
+        vscode.commands.registerCommand('luckyd-code.revertLastEdit', revertLastEdit)
     );
 
     const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
@@ -252,6 +254,76 @@ async function explainThis() {
 
     openChat();
     await handleUserMessage('Explain this code:\n\n```\n' + text + '\n```');
+}
+
+async function runTestsForFile() {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor) return vscode.window.showWarningMessage('No active editor');
+
+    const fileName = editor.document.fileName;
+    openChat();
+    await handleUserMessage(
+        'Run the tests affected by the current file and report the result.\n' +
+        'File: ' + fileName + '\n' +
+        'Use the verify loop / affected-test discovery (tests/test_* next to the ' +
+        'file), run them, and tell me pass/fail counts. If a test fails because ' +
+        'of a recent edit, explain why before changing anything.'
+    );
+}
+
+async function revertLastEdit() {
+    // Real checkpoint revert (not a prompt): spawn the agent's own
+    // CheckpointManager in the agent checkout and undo the last recorded
+    // edit. Reports exactly which file was restored (or that the
+    // checkpoint file was removed for a create).
+    const config = vscode.workspace.getConfiguration('luckyd-code');
+    const pythonCmd = config.get('pythonCommand', 'python');
+    const agentPath = config.get('agentPath') || getDefaultAgentPath();
+    const script = [
+        'import json',
+        'from core.checkpoint import get_checkpoint_manager',
+        'diff = get_checkpoint_manager().undo_last()',
+        'if diff is None:',
+        '    print(json.dumps({"restored": False}))',
+        'else:',
+        '    print(json.dumps({"restored": True, "file": diff.file_path,',
+        '                      "additions": diff.additions, "deletions": diff.deletions,',
+        '                      "diff": diff.diff_text[:4000]}))',
+    ].join('\n');
+
+    await new Promise((resolve) => {
+        const child = spawn(pythonCmd, ['-c', script], { cwd: agentPath });
+        let out = '';
+        let err = '';
+        child.stdout.on('data', (d) => { out += d.toString(); });
+        child.stderr.on('data', (d) => { err += d.toString(); });
+        child.on('error', (e) => {
+            vscode.window.showErrorMessage('LuckyD revert failed to start: ' + e.message);
+            resolve();
+        });
+        child.on('close', () => {
+            try {
+                const parsed = JSON.parse(out.trim().split('\n').pop());
+                if (parsed.restored) {
+                    vscode.window.showInformationMessage(
+                        'LuckyD reverted: ' + parsed.file +
+                        ' (+' + parsed.additions + '/-' + parsed.deletions + ')');
+                    if (chatPanel) {
+                        chatPanel.webview.postMessage({
+                            type: 'addToolResult',
+                            text: 'Reverted last edit: ' + parsed.file + '\n' + (parsed.diff || ''),
+                        });
+                    }
+                } else {
+                    vscode.window.showWarningMessage('LuckyD: nothing to undo (no checkpoint).');
+                }
+            } catch (e) {
+                vscode.window.showErrorMessage(
+                    'LuckyD revert failed: ' + (err.trim().split('\n').pop() || out.trim() || e.message));
+            }
+            resolve();
+        });
+    });
 }
 
 async function generateTests() {

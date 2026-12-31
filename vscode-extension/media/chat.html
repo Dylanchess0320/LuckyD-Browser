@@ -223,6 +223,12 @@
   .msg-label .dot.tool { background: var(--warn); }
   .msg-label .dot.error { background: var(--danger); }
   .msg-body { white-space: pre-wrap; }
+  .diff-body { font-family: ui-monospace, Consolas, monospace; font-size: 0.92em; }
+  .diff-line { white-space: pre; overflow-x: auto; padding: 0 4px; }
+  .diff-add { background: rgba(46, 160, 67, 0.18); }
+  .diff-del { background: rgba(248, 81, 73, 0.18); }
+  .diff-hunk { color: #8ab4f8; background: rgba(56, 139, 253, 0.12); }
+  .diff-file { font-weight: bold; color: #c9d1d9; }
   .msg-body code {
     background: #0b1018;
     padding: 1px 5px;
@@ -391,7 +397,37 @@
   }
 
   function addToolResult(text) {
-    addMessage('tool-result', text);
+    // Unified diffs (Edit/Write results, checkpoint reverts) render with
+    // per-line +/- coloring; everything is set via textContent so tool
+    // output can never inject markup into the webview.
+    var looksLikeDiff = /(^|\n)(--- |\+\+\+ |@@ )/.test(text || '') &&
+      /(^|\n)[+-][^+-]/.test(text || '');
+    if (!looksLikeDiff) {
+      addMessage('tool-result', text);
+      return;
+    }
+    hideEmpty();
+    var div = document.createElement('div');
+    div.className = 'message tool-result';
+    var label = document.createElement('div');
+    label.className = 'msg-label';
+    label.innerHTML = labelFor('tool-result');
+    div.appendChild(label);
+    var body = document.createElement('div');
+    body.className = 'msg-body diff-body';
+    (text || '').split('\n').forEach(function (line) {
+      var span = document.createElement('div');
+      span.className = 'diff-line';
+      if (line.indexOf('+++') === 0 || line.indexOf('---') === 0) span.className += ' diff-file';
+      else if (line.indexOf('@@') === 0) span.className += ' diff-hunk';
+      else if (line.indexOf('+') === 0) span.className += ' diff-add';
+      else if (line.indexOf('-') === 0) span.className += ' diff-del';
+      span.textContent = line;
+      body.appendChild(span);
+    });
+    div.appendChild(body);
+    chat.appendChild(div);
+    scrollBottom();
   }
 
   function showTyping() {
