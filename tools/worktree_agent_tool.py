@@ -33,12 +33,17 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
 from .base import ToolBase, ToolOutput
 from .delegate import quarantine_result
 from .registry import register_tool
+
+# git worktree add/remove mutate shared .git/worktrees state; parallel
+# subagents racing them hit "failed to read .git/worktrees/.../commondir".
+_WORKTREE_GIT_LOCK = threading.Lock()
 
 _WORKTREE_ROOT = Path.home() / ".luckyd" / "worktrees"
 _DATA_ROOT = Path.home() / ".luckyd" / "worktree-data"
@@ -104,7 +109,8 @@ class WorktreeAgentTool(ToolBase):
         target = _WORKTREE_ROOT / name
         if target.exists():
             raise RuntimeError(f"worktree dir already exists: {target}")
-        result = _run_git(["worktree", "add", str(target), "-b", branch], cwd=repo)
+        with _WORKTREE_GIT_LOCK:
+            result = _run_git(["worktree", "add", str(target), "-b", branch], cwd=repo)
         if result.returncode != 0:
             raise RuntimeError(
                 f"git worktree add failed: {(result.stderr or result.stdout).strip()[:300]}"
@@ -121,7 +127,8 @@ class WorktreeAgentTool(ToolBase):
         holding only ignored artifacts (__pycache__ from the real child) —
         still remove fine without it.
         """
-        result = _run_git(["worktree", "remove", str(path)], cwd=repo)
+        with _WORKTREE_GIT_LOCK:
+            result = _run_git(["worktree", "remove", str(path)], cwd=repo)
         if result.returncode != 0:
             return False  # dirty or busy — keep it, never destroy work
         _run_git(["branch", "-D", branch], cwd=repo)
