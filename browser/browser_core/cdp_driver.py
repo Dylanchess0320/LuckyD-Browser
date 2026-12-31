@@ -16,19 +16,41 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+from pathlib import Path
 
 import httpx
 
 # Same JS payloads the JS driver uses (agent.py owns the protocol).
 from browser_core.agent import (
+    _FIND_JS,
     _HIGHLIGHT_JS,
     _SELECT_JS,
     _SNAPSHOT_JS,
     _with_find,
+    parse_key_combo,
 )
 from browser_core.screenshot import CDP_HTTP, _find_target
 
 _KEY_CODES = {"Enter": (13, "\r"), "Tab": (9, ""), "Escape": (27, "")}
+
+# Windows virtual-key codes for dispatchKeyEvent (named keys + letters/digits).
+_VK_NAMED = {
+    "Enter": 13,
+    "Tab": 9,
+    "Escape": 27,
+    "Backspace": 8,
+    "Delete": 46,
+    "Insert": 45,
+    "Home": 36,
+    "End": 35,
+    "PageUp": 33,
+    "PageDown": 34,
+    "ArrowUp": 38,
+    "ArrowDown": 40,
+    "ArrowLeft": 37,
+    "ArrowRight": 39,
+    " ": 32,
+}
 
 # Center coordinates of an indexed element, in MAIN-frame viewport space
 # (CDP Input events are main-frame relative). Elements inside same-origin
@@ -106,32 +128,111 @@ class CdpPage:
             return None
         return inner.get("value")
 
+    async def evaluate_handle(self, expression: str) -> str | None:
+        """Like evaluate() but returns the remote objectId (for DOM.* calls)."""
+        result = await self.cmd(
+            "Runtime.evaluate",
+            {"expression": expression, "returnByValue": False},
+        )
+        inner = result.get("result")
+        if not isinstance(inner, dict):
+            return None
+        object_id = inner.get("objectId")
+        return object_id if isinstance(object_id, str) else None
+
     async def screenshot_b64(self, quality: int = 60) -> str:
         result = await self.cmd("Page.captureScreenshot", {"format": "jpeg", "quality": quality})
         data = result.get("data")
         return data if isinstance(data, str) else ""
 
-    async def click_at(self, x: float, y: float) -> None:
+    async def click_at(self, x: float, y: float, click_count: int = 1) -> None:
         await self.cmd("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y})
         for event_type in ("mousePressed", "mouseReleased"):
             await self.cmd(
                 "Input.dispatchMouseEvent",
-                {"type": event_type, "x": x, "y": y, "button": "left", "clickCount": 1},
+                {
+                    "type": event_type,
+                    "x": x,
+                    "y": y,
+                    "button": "left",
+                    "clickCount": click_count,
+                },
             )
+
+    async def drag_at(self, x1: float, y1: float, x2: float, y2: float) -> None:
+        """Trusted mouse drag: press at source, move in steps, release at target."""
+        await self.cmd("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x1, "y": y1})
+        await self.cmd(
+            "Input.dispatchMouseEvent",
+            {"type": "mousePressed", "x": x1, "y": y1, "button": "left", "clickCount": 1},
+        )
+        for step in range(1, 6):
+            frac = step / 5
+            await self.cmd(
+                "Input.dispatchMouseEvent",
+                {
+                    "type": "mouseMoved",
+                    "x": x1 + (x2 - x1) * frac,
+                    "y": y1 + (y2 - y1) * frac,
+                    "button": "left",
+                },
+            )
+        await self.cmd(
+            "Input.dispatchMouseEvent",
+            {"type": "mouseReleased", "x": x2, "y": y2, "button": "left", "clickCount": 1},
+        )
+
+    async def set_file_input(self, index: int, abspath: str) -> bool:
+        """Attach a local file to the indexed <input type=file> (CDP DOM domain).
+
+        The page-JS path cannot do this (by design); CDP is the sanctioned
+        channel. Returns False when the element is missing/not a file input.
+        """
+        await self.cmd("DOM.enable")
+        object_id = await self.evaluate_handle(_FIND_JS + f"__ldFind({index})")
+        if not object_id:
+            return False
+        node = await self.cmd("DOM.requestNode", {"objectId": object_id})
+        node_id = node.get("nodeId")
+        if not isinstance(node_id, int):
+            return False
+        await self.cmd("DOM.setFileInputFiles", {"files": [abspath], "nodeId": node_id})
+        return True
 
     async def insert_text(self, text: str) -> None:
         await self.cmd("Input.insertText", {"text": text})
 
-    async def press_key(self, key: str) -> None:
-        vk, text = _KEY_CODES.get(key, _KEY_CODES["Enter"])
+    async def press_combo(self, combo: dict) -> None:
+        key = combo["key"]
+        vk, text = _KEY_CODES.get(key, (0, ""))
+        if not vk:
+            if key in _VK_NAMED:
+                vk = _VK_NAMED[key]
+            elif len(key) == 1:
+                vk = ord(key.upper())
+                text = key if len(key) == 1 and key.isprintable() else ""
+            else:
+                vk = 0
+        # Modifier bitmask per CDP Input.dispatchKeyEvent: Alt=1, Ctrl=2, Meta=4, Shift=8.
+        modifiers = 0
+        if combo.get("alt"):
+            modifiers |= 1
+        if combo.get("ctrl"):
+            modifiers |= 2
+        if combo.get("meta"):
+            modifiers |= 4
+        if combo.get("shift"):
+            modifiers |= 8
         # CDP ignores `text` on rawKeyDown (the protocol marks it "not needed
         # for keyUp and rawKeyDown events"), so a rawKeyDown Enter never fired
         # the keypress phase or the implicit form submission — the agent could
         # click and type but "press Enter" could not submit a form. Chromium
         # only honors text on keyDown/char; Puppeteer, Playwright and
         # chromedriver all dispatch Enter as keyDown + text "\r". Textless
-        # keys (Tab/Escape) stay rawKeyDown so no stray char fires.
-        down_type = "keyDown" if text else "rawKeyDown"
+        # keys (Tab/Escape) stay rawKeyDown so no stray char fires, and
+        # modifier combos never carry text (Ctrl+A must not type "a").
+        has_modifiers = bool(modifiers)
+        down_type = "keyDown" if text and not has_modifiers else "rawKeyDown"
         for event_type in (down_type, "keyUp"):
             await self.cmd(
                 "Input.dispatchKeyEvent",
@@ -139,10 +240,18 @@ class CdpPage:
                     "type": event_type,
                     "windowsVirtualKeyCode": vk,
                     "key": key,
-                    "code": key,
-                    "text": text,
+                    "code": combo.get("code") or key,
+                    "text": "" if has_modifiers else text,
+                    "modifiers": modifiers,
                 },
             )
+
+    async def press_key(self, key: str) -> None:
+        """Legacy single-key entry point (Enter/Tab/Escape only)."""
+        combo = parse_key_combo(key)
+        if combo is None:
+            raise ValueError(f"unsupported key: {key!r}")
+        await self.press_combo(combo)
 
     async def close(self) -> None:
         with contextlib.suppress(Exception):
@@ -204,6 +313,52 @@ class CdpDriver:
             await self._page.click_at(coords["x"], coords["y"])
             await self._wait_loaded(timeout=2.5, initial=0.3)
             return f"trusted-click at ({coords['x']:.0f},{coords['y']:.0f})"
+        if kind == "dblclick":
+            index = int(action.get("index", -1))
+            await self._page.evaluate(_with_find(_HIGHLIGHT_JS, i=index))
+            await asyncio.sleep(0.15)
+            coords = await self._coords(index)
+            if coords is None:
+                return "element not found"
+            await self._page.click_at(coords["x"], coords["y"], click_count=2)
+            await self._wait_loaded(timeout=2.5, initial=0.3)
+            return f"trusted-dblclick at ({coords['x']:.0f},{coords['y']:.0f})"
+        if kind == "hover":
+            index = int(action.get("index", -1))
+            coords = await self._coords(index)
+            if coords is None:
+                return "element not found"
+            await self._page.cmd(
+                "Input.dispatchMouseEvent",
+                {"type": "mouseMoved", "x": coords["x"], "y": coords["y"]},
+            )
+            await asyncio.sleep(0.2)
+            return f"hovered at ({coords['x']:.0f},{coords['y']:.0f})"
+        if kind == "drag":
+            index = int(action.get("index", -1))
+            target = int(action.get("to_index", action.get("target_index", -1)))
+            if target < 0:
+                return "drag needs to_index"
+            src = await self._coords(index)
+            dst = await self._coords(target)
+            if src is None or dst is None:
+                return "element not found"
+            await self._page.drag_at(src["x"], src["y"], dst["x"], dst["y"])
+            await self._wait_loaded(timeout=2.5, initial=0.3)
+            return f"trusted-drag ({src['x']:.0f},{src['y']:.0f})->({dst['x']:.0f},{dst['y']:.0f})"
+        if kind == "upload":
+            index = int(action.get("index", -1))
+            raw_path = str(action.get("text", ""))
+            if not raw_path:
+                return "upload needs a file path in text"
+            abspath = str(Path(raw_path).expanduser().resolve())
+            if not Path(abspath).is_file():
+                return f"upload refused: no such file {Path(raw_path).name!r}"
+            ok = await self._page.set_file_input(index, abspath)
+            if not ok:
+                return "element not found (no file input at index)"
+            await asyncio.sleep(0.2)
+            return f"uploaded {Path(abspath).name} via CDP"
         if kind == "type":
             index = int(action.get("index", -1))
             text = str(action.get("text", ""))
@@ -220,12 +375,12 @@ class CdpDriver:
             await asyncio.sleep(0.2)
             return f"typed {len(text)} chars (trusted)"
         if kind == "press":
-            key = str(action.get("text", "Enter"))
-            if key not in _KEY_CODES:
-                key = "Enter"
-            await self._page.press_key(key)
+            combo = parse_key_combo(str(action.get("text", "Enter")))
+            if combo is None:
+                return f"unsupported key: {action.get('text', '')!r}"
+            await self._page.press_combo(combo)
             await self._wait_loaded(timeout=2.5, initial=0.35)
-            return f"pressed {key} (trusted)"
+            return f"pressed {combo['label']} (trusted)"
         if kind == "select":
             index = int(action.get("index", -1))
             text = json.dumps(str(action.get("text", "")))

@@ -53,7 +53,10 @@ _export_env_to_os()
 
 from browser_core.agent import (
     _CLICK_JS,
+    _DBLCLICK_JS,
+    _DRAG_JS,
     _HIGHLIGHT_JS,
+    _HOVER_JS,
     _PRESS_JS,
     _READ_VALUE_JS,
     _SELECT_JS,
@@ -62,6 +65,7 @@ from browser_core.agent import (
     ActionUndoStack,
     _with_find,
     approval_request_for,
+    parse_key_combo,
 )
 from browser_core.chat_page import chat_html
 from browser_core.dashboard import dashboard_html, netmon_html
@@ -2124,6 +2128,39 @@ class QtBrowserBackend:
                     }
                 )
             return str(result)
+        elif kind == "dblclick":
+            if index < 0:
+                return "dblclick needs an element index"
+            self.run_js(_with_find(_HIGHLIGHT_JS, i=index))
+            time.sleep(0.15)
+            result = self.run_js(_with_find(_DBLCLICK_JS, i=index))
+            self._wait_settled(prev)
+            return str(result)
+        elif kind == "hover":
+            if index < 0:
+                return "hover needs an element index"
+            result = self.run_js(_with_find(_HOVER_JS, i=index))
+            time.sleep(0.2)
+            return str(result)
+        elif kind == "drag":
+            if index < 0:
+                return "drag needs an element index"
+            target = int(action.get("to_index", action.get("target_index", -1)))
+            if target < 0:
+                return "drag needs to_index"
+            self.run_js(_with_find(_HIGHLIGHT_JS, i=index))
+            time.sleep(0.15)
+            result = self.run_js(_with_find(_DRAG_JS, i=index, j=target))
+            self._wait_settled(prev)
+            return str(result)
+        elif kind == "upload":
+            # The JS backend cannot attach local files (page JS restriction);
+            # the CDP driver implements DOM.setFileInputFiles. The approval
+            # gate has already run by the time we get here.
+            return (
+                "upload unsupported on the JS control backend (needs CDP "
+                "DOM.setFileInputFiles); no file was uploaded"
+            )
         elif kind == "type":
             if index < 0:
                 return "type needs an element index"
@@ -2144,10 +2181,12 @@ class QtBrowserBackend:
                     }
                 )
         elif kind == "press":
-            key = text if text in ("Enter", "Tab", "Escape") else "Enter"
-            # _PRESS_JS uses a __KEY__ token (its JS braces are literal), so
+            combo = parse_key_combo(text or "Enter")
+            if combo is None:
+                return f"unsupported key: {text!r}"
+            # _PRESS_JS uses a __PLAIN__ token (its JS braces are literal), so
             # substitute by replace — str.format would choke on the JS.
-            result = self.run_js(_PRESS_JS.replace("__KEY__", json.dumps(key)))
+            result = self.run_js(_PRESS_JS.replace("__PLAIN__", json.dumps(combo)))
         elif kind == "select":
             if index < 0:
                 return "select needs an element index"

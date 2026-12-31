@@ -16,6 +16,7 @@ import json
 import re
 import threading
 import time
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from PySide6.QtCore import QObject, Qt, Signal
@@ -30,14 +31,18 @@ You control the user's current tab. Each turn you receive a snapshot (URL,
 title, numbered interactive elements, visible text). Reply with EXACTLY ONE
 JSON object — no markdown fences, no commentary:
 
-{"actions": [{"action": "click|type|press|select|scroll|navigate|back|undo|wait|done",
- "index": <element number>, "text": "<type text / Enter|Tab|Escape / option
- text / up / seconds / final answer>", "url": "<absolute url>",
- "reason": "<2-6 words>"}]}
+{"actions": [{"action": "click|dblclick|hover|drag|type|press|select|upload|scroll|navigate|back|undo|wait|done",
+ "index": <element number>, "to_index": <target element for drag>,
+ "text": "<type text / key or combo like Control+A / option
+ text / absolute file path for upload / up / seconds / final answer>",
+ "url": "<absolute url>", "reason": "<2-6 words>"}]}
 
 Rules:
-- click: index. type: index + text. press: Enter|Tab|Escape (submits the
-  focused field — use right after typing). select: index + option text.
+- click: index. dblclick: index. hover: index (reveals menus; read-only).
+  drag: index + to_index. type: index + text (works on contenteditable too).
+  press: key or combo ("Enter" submits the focused field — use right after
+  typing; "Control+A" selects all). select: index + option text.
+  upload: index of a file input + text = absolute file path (CDP driver only).
   scroll: "up" or empty. navigate: absolute http/https url.
   back: previous page. undo: revert your last reversible action (type/select/scroll/navigate).
   wait: text = seconds (max 5) for spinners/loading.
@@ -246,17 +251,144 @@ _HIGHLIGHT_JS = (
 )
 
 
+_DBLCLICK_JS = (
+    "(() => {{ const e = __ldFind({i});"
+    " if (!e) return 'element not found';"
+    " e.scrollIntoView({{block:'center'}});"
+    " const o = {{bubbles:true, cancelable:true, view: window}};"
+    " e.dispatchEvent(new MouseEvent('mousedown', o));"
+    " e.dispatchEvent(new MouseEvent('mouseup', o));"
+    " e.click();"
+    " e.dispatchEvent(new MouseEvent('dblclick', o));"
+    " return 'dblclicked <' + e.tagName.toLowerCase() + '> ' +"
+    " (e.innerText || e.value || '').trim().slice(0, 60); }})()"
+)
+_HOVER_JS = (
+    "(() => {{ const e = __ldFind({i});"
+    " if (!e) return 'element not found';"
+    " e.scrollIntoView({{block:'center'}});"
+    " const o = {{bubbles:true, cancelable:true, view: window}};"
+    " e.dispatchEvent(new MouseEvent('mouseover', o));"
+    " e.dispatchEvent(new MouseEvent('mouseenter', o));"
+    " e.dispatchEvent(new MouseEvent('mousemove', o));"
+    " return 'hovered <' + e.tagName.toLowerCase() + '>'; }})()"
+)
+_DRAG_JS = (
+    "(() => {{ const s = __ldFind({i}), t = __ldFind({j});"
+    " if (!s || !t) return 'element not found';"
+    " s.scrollIntoView({{block:'center'}}); t.scrollIntoView({{block:'center'}});"
+    " const o = {{bubbles:true, cancelable:true, view: window}};"
+    " s.dispatchEvent(new DragEvent('dragstart', o));"
+    " t.dispatchEvent(new DragEvent('dragenter', o));"
+    " t.dispatchEvent(new DragEvent('dragover', o));"
+    " t.dispatchEvent(new DragEvent('drop', o));"
+    " s.dispatchEvent(new DragEvent('dragend', o));"
+    " return 'dragged <' + s.tagName.toLowerCase() + '> onto <' +"
+    " t.tagName.toLowerCase() + '>'; }})()"
+)
+
 _PRESS_JS = r"""
 (() => {
-  const key = __KEY__;
+  const p = __PLAIN__;
   const e = document.activeElement || document.body;
-  const opts = {key: key, code: key, bubbles: true, cancelable: true};
+  const opts = {key: p.key, code: p.code || p.key, bubbles: true, cancelable: true,
+    ctrlKey: !!p.ctrl, altKey: !!p.alt, shiftKey: !!p.shift, metaKey: !!p.meta};
   e.dispatchEvent(new KeyboardEvent('keydown', opts));
   e.dispatchEvent(new KeyboardEvent('keyup', opts));
-  if (key === 'Enter' && e.form) e.form.requestSubmit();
-  return 'pressed ' + key + ' on <' + e.tagName.toLowerCase() + '>';
+  if (p.key === 'Enter' && !p.ctrl && !p.alt && !p.meta && e.form) e.form.requestSubmit();
+  return 'pressed ' + p.label + ' on <' + e.tagName.toLowerCase() + '>';
 })()
 """
+
+_NAMED_KEYS = frozenset(
+    {
+        "enter",
+        "tab",
+        "escape",
+        "backspace",
+        "delete",
+        "insert",
+        "home",
+        "end",
+        "pageup",
+        "pagedown",
+        "arrowup",
+        "arrowdown",
+        "arrowleft",
+        "arrowright",
+        "space",
+        *(f"f{n}" for n in range(1, 13)),
+    }
+)
+_MODIFIER_NAMES = {
+    "ctrl": "ctrl",
+    "control": "ctrl",
+    "alt": "alt",
+    "shift": "shift",
+    "meta": "meta",
+    "cmd": "meta",
+    "command": "meta",
+}
+
+
+def parse_key_combo(text: str) -> dict | None:
+    """Parse a press action's key text into a KeyboardEvent descriptor.
+
+    Accepts plain keys (``Enter``, ``Tab``, ``Escape``, single characters,
+    named keys) and modifier combos (``Control+A``, ``Shift+Tab``,
+    ``Alt+ArrowDown``). Returns None for anything else — callers must
+    refuse rather than silently substitute Enter (the old clamp turned
+    typos into form submissions).
+    """
+    raw = str(text or "").strip()
+    if not raw:
+        return None
+    parts = [p.strip() for p in raw.split("+")]
+    if not parts or len(parts) > 5 or any(p == "" for p in parts):
+        return None
+    mods = {"ctrl": False, "alt": False, "shift": False, "meta": False}
+    for part in parts[:-1]:
+        name = _MODIFIER_NAMES.get(part.lower())
+        if name is None:
+            return None
+        mods[name] = True
+    base = parts[-1]
+    if len(base) == 1:
+        if not base.isprintable():
+            return None
+        key = base if mods["shift"] or not base.isalpha() else base.lower()
+        if base.isalpha():
+            code = f"Key{base.upper()}"
+        elif base.isdigit():
+            code = f"Digit{base}"
+        else:
+            code = base
+        return {**mods, "key": key, "code": code, "label": raw}
+    lowered = base.lower()
+    if lowered not in _NAMED_KEYS:
+        return None
+    canonical = {
+        "enter": "Enter",
+        "tab": "Tab",
+        "escape": "Escape",
+        "backspace": "Backspace",
+        "delete": "Delete",
+        "insert": "Insert",
+        "home": "Home",
+        "end": "End",
+        "pageup": "PageUp",
+        "pagedown": "PageDown",
+        "arrowup": "ArrowUp",
+        "arrowdown": "ArrowDown",
+        "arrowleft": "ArrowLeft",
+        "arrowright": "ArrowRight",
+        "space": " ",
+    }.get(lowered)
+    if canonical is None:  # F1..F12
+        canonical = lowered.upper()
+    code = "Space" if lowered == "space" else canonical
+    return {**mods, "key": canonical, "code": code, "label": raw}
+
 
 _SELECT_JS = (
     "(() => {{ const e = __ldFind({i});"
@@ -490,6 +622,35 @@ class JsDriver:
                         }
                     )
             return result
+        if kind == "dblclick":
+            index = int(action.get("index", -1))
+            await self._js(_with_find(_HIGHLIGHT_JS, i=index))
+            await asyncio.sleep(0.15)
+            result = str(await self._js(_with_find(_DBLCLICK_JS, i=index)))
+            await self._wait_loaded(timeout=2.5, initial=0.3)
+            return result
+        if kind == "hover":
+            index = int(action.get("index", -1))
+            result = str(await self._js(_with_find(_HOVER_JS, i=index)))
+            await asyncio.sleep(0.2)
+            return result
+        if kind == "drag":
+            index = int(action.get("index", -1))
+            target = int(action.get("to_index", action.get("target_index", -1)))
+            if target < 0:
+                return "drag needs to_index"
+            await self._js(_with_find(_HIGHLIGHT_JS, i=index))
+            await asyncio.sleep(0.15)
+            result = str(await self._js(_with_find(_DRAG_JS, i=index, j=target)))
+            await self._wait_loaded(timeout=2.5, initial=0.3)
+            return result
+        if kind == "upload":
+            # Page JS cannot set input.files from a local path (by design);
+            # real uploads need the CDP driver's DOM.setFileInputFiles.
+            return (
+                "upload unsupported on the JS driver (needs CDP "
+                "DOM.setFileInputFiles); no file was uploaded"
+            )
         if kind == "type":
             index = int(action.get("index", -1))
             raw_text = str(action.get("text", ""))
@@ -513,10 +674,12 @@ class JsDriver:
             await asyncio.sleep(0.2)
             return result
         if kind == "press":
-            key = str(action.get("text", "Enter"))
-            if key not in ("Enter", "Tab", "Escape"):
-                key = "Enter"
-            result = str(await self._js(_PRESS_JS.replace("__KEY__", json.dumps(key))))
+            combo = parse_key_combo(str(action.get("text", "Enter")))
+            if combo is None:
+                # Refuse — never clamp an unknown key to Enter (that turns
+                # typos into surprise form submissions).
+                return f"unsupported key: {action.get('text', '')!r}"
+            result = str(await self._js(_PRESS_JS.replace("__PLAIN__", json.dumps(combo))))
             await self._wait_loaded(timeout=2.5, initial=0.35)
             return result
         if kind == "select":
@@ -743,7 +906,7 @@ def approval_request_for(action: dict, snap: dict, task: str = "") -> dict | Non
         "url": str(action.get("url") or ""),
         "reason": str(action.get("reason") or ""),
     }
-    if kind == "navigate":
+    if kind in ("navigate", "open_tab"):
         url = str(base["url"])
         if _origin_of(url) is None or _origin_of(url) != _origin_of(site):
             return {**base, "detail": f"Navigate away from {site or '(unknown site)'} to {url}"}
@@ -756,16 +919,26 @@ def approval_request_for(action: dict, snap: dict, task: str = "") -> dict | Non
             )
             return {**base, "detail": f"Navigate on {site} to {url} (URL carries {why})"}
         return None
-    if kind == "click":
+    if kind in ("click", "dblclick", "drag"):
         label = _element_line(str(snap.get("elements") or ""), action.get("index"))
         base["label"] = label
+        verb = {"click": "Click", "dblclick": "Double-click", "drag": "Drag"}[kind]
         # Snapshot format: "<tag>[kind] <label> → <href>" for links.
         text_part, _, href = label.partition(" → ")
         visible = re.sub(r"^<\w+>(?:\[[^\]]*\])?\s*", "", text_part)
         tag_m = re.match(r"<(\w+)>", label)
         tag = tag_m.group(1).lower() if tag_m else ""
         if "[submit]" in label or _DESTRUCTIVE_RE.search(text_part):
-            return {**base, "detail": f"Click {label!r} on {site}"}
+            return {**base, "detail": f"{verb} {label!r} on {site}"}
+        # Aria-spoof guard: a label that exists ONLY as aria-label (marked
+        # "(aria)" by the snapshot) is attacker-controlled invisible text —
+        # it must never earn the read-only exemption below ("Read more"
+        # aria-label on a delete button).
+        if visible.startswith("(aria)"):
+            return {
+                **base,
+                "detail": f"{verb} {label!r} on {site} (aria-label only — visible label unverifiable)",
+            }
         if tag == "a":
             # Links navigate; the href is ground truth even when the
             # visible label says "Continue". Ask when the href signals a
@@ -799,7 +972,7 @@ def approval_request_for(action: dict, snap: dict, task: str = "") -> dict | Non
             return None
         return {
             **base,
-            "detail": f"Click {label!r} on {site} (effect of this control cannot be verified from its label)",
+            "detail": f"{verb} {label!r} on {site} (effect of this control cannot be verified from its label)",
         }
     if kind == "type":
         label = _element_line(str(snap.get("elements") or ""), action.get("index"))
@@ -819,12 +992,36 @@ def approval_request_for(action: dict, snap: dict, task: str = "") -> dict | Non
             **base,
             "detail": f"Type into {label!r} on {site}",
         }
-    if kind == "press":
-        key = str(action.get("text") or "Enter")
-        # The drivers turn any unrecognised key into Enter.
-        if key not in ("Tab", "Escape"):
-            return {**base, "detail": f"Press Enter on {site} (may submit a form)"}
+    if kind == "hover":
+        # Read-only by construction (mouseover/mouseenter dispatch only);
+        # revealing a menu cannot commit anything.
         return None
+    if kind == "upload":
+        # Always consequential: a local file leaves the machine. The
+        # request shows only the basename — never the full user path.
+        fname = Path(str(base["text"])).name or "(file)"
+        return {
+            **base,
+            "action": {**action, "text": fname},
+            "text": fname,
+            "detail": f"Upload file {fname!r} to {site or '(unknown site)'}",
+        }
+    if kind == "press":
+        combo = parse_key_combo(str(base["text"] or "Enter"))
+        if combo is None:
+            return {
+                **base,
+                "detail": f"Press {str(base['text'])!r} on {site} (unrecognized key combo)",
+            }
+        # Plain Tab/Escape (optionally Shift) only moves focus — free.
+        if combo["key"] in ("Tab", "Escape") and not (
+            combo["ctrl"] or combo["alt"] or combo["meta"]
+        ):
+            return None
+        detail = f"Press {str(base['text'])!r} on {site}"
+        if combo["key"] == "Enter" and combo["ctrl"] is False and combo["alt"] is False:
+            detail += " (may submit a form)"
+        return {**base, "detail": detail}
     if kind == "select":
         label = _element_line(str(snap.get("elements") or ""), action.get("index"))
         base["label"] = label
