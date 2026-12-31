@@ -317,6 +317,45 @@ def test_approval_denial_string_surfaced_not_ignored():
     assert transport.tabs_closed == [7]
 
 
+def test_snapshot_reactivates_task_tab():
+    """snapshot/act/eval act on the ACTIVE tab; when the runner owns a
+    task tab it must re-activate it first (a human switching tabs
+    mid-task otherwise redirects every step)."""
+    calls: list[str] = []
+
+    def transport(method, url, body, headers):
+        from urllib.parse import urlparse
+
+        path = urlparse(url).path
+        calls.append(path)
+        if path == "/snapshot":
+            return 200, {"ok": True, "snapshot": {"url": "u", "elements": "", "text": ""}}
+        if path == "/eval":
+            return 200, {"ok": True, "result": True}
+        if path == "/act":
+            return 200, {"ok": True, "result": "ok"}
+        return 200, {"ok": True}
+
+    client = _client(transport)
+    client.tab_index = 7
+    client.snapshot()
+    client.act({"action": "click", "index": 0})
+    client.eval_js("1")
+    assert calls == [
+        "/tab/activate",
+        "/snapshot",
+        "/tab/activate",
+        "/act",
+        "/tab/activate",
+        "/eval",
+    ]
+
+    client.tab_index = None
+    calls.clear()
+    client.snapshot()
+    assert calls == ["/snapshot"]  # no re-activation when no task tab is owned
+
+
 # ── scorecards ───────────────────────────────────────────────────────────
 
 

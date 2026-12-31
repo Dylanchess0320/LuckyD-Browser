@@ -116,6 +116,15 @@ class ControlClient:
         self.base_url = base_url.rstrip("/")
         self._token = token
         self._transport = transport or _urllib_transport
+        # When set (during a task), snapshot/act/eval re-activate this tab
+        # first: those routes act on the ACTIVE tab, and a human (or any
+        # other session) switching tabs mid-task would otherwise silently
+        # redirect every step at the wrong page.
+        self.tab_index: int | None = None
+
+    def _ensure_active(self) -> None:
+        if self.tab_index is not None:
+            self.tab_activate(self.tab_index)
 
     def request(self, method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
         headers = {"Authorization": f"Bearer {self._token}"} if self._token else None
@@ -197,6 +206,7 @@ class ControlClient:
                 self.tab_activate(int(ref["index"]))
 
     def snapshot(self) -> dict:
+        self._ensure_active()
         status, payload = self.request("POST", "/snapshot", {})
         if status != 200:
             raise ControlError(f"/snapshot failed: HTTP {status} {payload.get('error', '')}")
@@ -205,6 +215,7 @@ class ControlClient:
         return inner if isinstance(inner, dict) else payload
 
     def act(self, action: dict) -> str:
+        self._ensure_active()
         try:
             status, payload = self.request("POST", "/act", action)
         except ControlError as exc:
@@ -220,6 +231,7 @@ class ControlClient:
         return str(payload.get("result") or payload.get("message") or "")
 
     def eval_js(self, js: str) -> Any:
+        self._ensure_active()
         status, payload = self.request("POST", "/eval", {"js": js})
         if status != 200:
             raise ControlError(f"/eval failed: HTTP {status} {payload.get('error', '')}")
@@ -497,8 +509,13 @@ def run_one_task(task: BrowserTask, client: ControlClient, fixture_base: str) ->
     try:
         index = client.tab_new(f"{fixture_base}/{task.fixture}")
         client.tab_activate(index)
-        _wait_until_loaded(client, task.fixture)
-        ok, detail = task.run(client, fixture_base)
+        previous_tab_index = client.tab_index
+        client.tab_index = index
+        try:
+            _wait_until_loaded(client, task.fixture)
+            ok, detail = task.run(client, fixture_base)
+        finally:
+            client.tab_index = previous_tab_index
         return BrowserTaskResult(
             task.id, task.category, ok, (time.monotonic() - start) * 1000, detail=detail
         )
