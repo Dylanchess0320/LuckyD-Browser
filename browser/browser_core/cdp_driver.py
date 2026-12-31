@@ -24,19 +24,30 @@ from browser_core.agent import (
     _HIGHLIGHT_JS,
     _SELECT_JS,
     _SNAPSHOT_JS,
+    _with_find,
 )
 from browser_core.screenshot import CDP_HTTP, _find_target
 
 _KEY_CODES = {"Enter": (13, "\r"), "Tab": (9, ""), "Escape": (27, "")}
 
-# Center coordinates of an indexed element, in viewport space.
+# Center coordinates of an indexed element, in MAIN-frame viewport space
+# (CDP Input events are main-frame relative). Elements inside same-origin
+# iframes report rects in their own document, so walk the frameElement
+# chain adding offsets; shadow-DOM elements share the host document.
 _COORDS_JS = (
-    '(() => {{ const e = document.querySelector("[data-ld-agent={i}]");'
+    "(() => {{ const e = __ldFind({i});"
     " if (!e) return null;"
     " e.scrollIntoView({{block:'center'}});"
     " const r = e.getBoundingClientRect();"
-    " return JSON.stringify({{x: r.left + r.width / 2,"
-    " y: r.top + r.height / 2}}); }})()"
+    " let x = r.left + r.width / 2, y = r.top + r.height / 2;"
+    " let doc = e.ownerDocument;"
+    " while (doc && doc !== document) {{"
+    " const fe = doc.defaultView && doc.defaultView.frameElement;"
+    " if (!fe) break;"
+    " const fr = fe.getBoundingClientRect();"
+    " x += fr.left; y += fr.top;"
+    " doc = fe.ownerDocument; }}"
+    " return JSON.stringify({{x: x, y: y}}); }})()"
 )
 
 
@@ -170,6 +181,9 @@ class CdpDriver:
             ("text", ""),
             ("dialog", ""),
             ("more_below", False),
+            ("cross_origin_frames", 0),
+            ("frames_total", 0),
+            ("cross_origin_srcs", []),
         ):
             snap.setdefault(key, default)
         if self._vision:
@@ -182,7 +196,7 @@ class CdpDriver:
         kind = action.get("action")
         if kind == "click":
             index = int(action.get("index", -1))
-            await self._page.evaluate(_HIGHLIGHT_JS.format(i=index))
+            await self._page.evaluate(_with_find(_HIGHLIGHT_JS, i=index))
             await asyncio.sleep(0.15)
             coords = await self._coords(index)
             if coords is None:
@@ -193,7 +207,7 @@ class CdpDriver:
         if kind == "type":
             index = int(action.get("index", -1))
             text = str(action.get("text", ""))
-            await self._page.evaluate(_HIGHLIGHT_JS.format(i=index))
+            await self._page.evaluate(_with_find(_HIGHLIGHT_JS, i=index))
             await asyncio.sleep(0.15)
             coords = await self._coords(index)
             if coords is None:
@@ -215,9 +229,9 @@ class CdpDriver:
         if kind == "select":
             index = int(action.get("index", -1))
             text = json.dumps(str(action.get("text", "")))
-            await self._page.evaluate(_HIGHLIGHT_JS.format(i=index))
+            await self._page.evaluate(_with_find(_HIGHLIGHT_JS, i=index))
             await asyncio.sleep(0.15)
-            result = await self._page.evaluate(_SELECT_JS.format(i=index, text=text))
+            result = await self._page.evaluate(_with_find(_SELECT_JS, i=index, text=text))
             await asyncio.sleep(0.2)
             return str(result)
         if kind == "scroll":
@@ -247,7 +261,7 @@ class CdpDriver:
         return "no-op"
 
     async def _coords(self, index: int) -> dict | None:
-        raw = await self._page.evaluate(_COORDS_JS.format(i=index))
+        raw = await self._page.evaluate(_with_find(_COORDS_JS, i=index))
         if not raw:
             return None
         try:

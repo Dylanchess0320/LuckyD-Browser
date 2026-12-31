@@ -60,6 +60,7 @@ from browser_core.agent import (
     _SNAPSHOT_JS,
     _TYPE_JS,
     ActionUndoStack,
+    _with_find,
     approval_request_for,
 )
 from browser_core.chat_page import chat_html
@@ -2105,9 +2106,9 @@ class QtBrowserBackend:
         if kind == "click":
             if index < 0:
                 return "click needs an element index"
-            self.run_js(_HIGHLIGHT_JS.format(i=index))
+            self.run_js(_with_find(_HIGHLIGHT_JS, i=index))
             time.sleep(0.15)
-            result = self.run_js(_CLICK_JS.format(i=index))
+            result = self.run_js(_with_find(_CLICK_JS, i=index))
             self._wait_settled(prev)
             cur = None
             with contextlib.suppress(Exception):
@@ -2128,10 +2129,10 @@ class QtBrowserBackend:
                 return "type needs an element index"
             old_val = None
             with contextlib.suppress(Exception):
-                old_val = self.run_js(_READ_VALUE_JS.format(i=index))
-            self.run_js(_HIGHLIGHT_JS.format(i=index))
+                old_val = self.run_js(_with_find(_READ_VALUE_JS, i=index))
+            self.run_js(_with_find(_HIGHLIGHT_JS, i=index))
             time.sleep(0.15)
-            result = self.run_js(_TYPE_JS.format(i=index, text=json.dumps(text)))
+            result = self.run_js(_with_find(_TYPE_JS, i=index, text=json.dumps(text)))
             if not str(result).startswith("element not found"):
                 self._undo_stack.push(
                     {
@@ -2152,10 +2153,10 @@ class QtBrowserBackend:
                 return "select needs an element index"
             old_val = None
             with contextlib.suppress(Exception):
-                old_val = self.run_js(_READ_VALUE_JS.format(i=index))
-            self.run_js(_HIGHLIGHT_JS.format(i=index))
+                old_val = self.run_js(_with_find(_READ_VALUE_JS, i=index))
+            self.run_js(_with_find(_HIGHLIGHT_JS, i=index))
             time.sleep(0.15)
-            result = self.run_js(_SELECT_JS.format(i=index, text=json.dumps(text)))
+            result = self.run_js(_with_find(_SELECT_JS, i=index, text=json.dumps(text)))
             # _SELECT_JS answers "selected <opt>" on success; its failure
             # strings are "not a select" / "no matching option" (agent.py).
             # The old prefix pair ("element not found" / "no option
