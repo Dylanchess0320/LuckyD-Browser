@@ -267,6 +267,42 @@ Commits: `4e720cd` snapshot piercing, `71fc5fe` interactions + gate,
   `pytest -m "not llm and not slow"` **5,362 passed, 12 skipped**
   (xdist, rc=0).
 
+## Phase 4 + 5 results (executed 2026-12-31, branch `feat/to-10-overhaul`)
+
+Commits: `4c834e9` Phase-4 extractions, `227fb15` sync bundle,
+`c5ae83b` VS Code upgrade, `c75f3f1` docs/packaging/README.
+
+- **Phase 4 (behavior-preserving decomposition):** `main._cli_doctor`
+  → `cli/doctor.py` (main.py 3,436→3,385 lines); control route catalog
+  (181 lines) → `browser_core/control_routes.py` (re-exported as
+  `_ROUTES`); HQ token persistence → `web_auth.py` with wrappers.
+  Lazy-load audit measured: `--help` 80 ms (baseline 81 ms), import
+  `main` ~41 ms dominated by stdlib asyncio — heavy optionals were
+  already off the cold path, no change needed. Remaining monoliths
+  (`core/agent_loop.py`, `browser_ui/main_window.py`, …) deliberately
+  untouched this pass: extractions chosen were the ones with clean
+  seams + test cover; deeper splits remain available work.
+- **Phase 5:** `docs/ADR_BROWSER_ENGINE.md` (Proposed; recommends
+  staying on Qt WebEngine for 11.x, gated Electron spike path if
+  extensions/Widevine become requirements — no swap without owner
+  approval); `docs/ARCHITECTURE.md`; zero-knowledge encrypted sync
+  bundle (`browser_core/sync_bundle.py`, scrypt + AES-GCM, one-shot
+  local/HTTPS user-owned storage, 9 tests); VS Code extension diff
+  rendering + test-runner + real checkpoint-revert commands (2.3.0,
+  `node --check` clean); packaging recipes (`packaging/linux/`,
+  syntax-verified, maintainer-built artifacts) + `docs/PACKAGING.md`
+  with the owner's Windows build/signing steps; README truth fixes
+  (measured 5,377 passing / 87% coverage / mypy 238 files at final
+  gate run, duplicated "64 cycles" claim removed).
+- **Gates (final, executed):** `ruff format --check .` pass (594
+  files); `ruff check .` pass; `mypy …` pass, 0 errors, 238 files;
+  `bandit … --severity medium` rc=0; full suite **5,377 passed,
+  12 skipped** (xdist rc=0; coverage run 87% TOTAL over
+  core+browser+tools+llm+memory+project+features). One xdist+
+  coverage flake observed once (`test_chat_routes_end_to_end`
+  Request-attribute pollution) — green on re-run and standalone;
+  pre-existing class, not introduced here.
+
 ## External blockers (owner-only; never faked)
 
 - Authenticode/SignPath signing certificate; Apple notarization identity.
