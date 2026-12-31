@@ -178,10 +178,13 @@ async def test_press_key_known_code() -> None:
 
 @pytest.mark.asyncio()
 async def test_press_key_unknown_falls_back_to_enter() -> None:
+    # Phase 3: F-keys are first-class named keys now (VK 112+num) instead
+    # of clamping to Enter; truly unknown combos are refused by the
+    # driver-level parse (see test_agent_interactions).
     ws = _FakeWS([_reply(1, {}), _reply(2, {})])
     page = CdpPage(ws)
     await page.press_key("F12")
-    assert ws.sent[0]["params"]["windowsVirtualKeyCode"] == 13
+    assert ws.sent[0]["params"]["windowsVirtualKeyCode"] == 123
     assert ws.sent[0]["params"]["key"] == "F12"  # original key name kept
 
 
@@ -257,7 +260,8 @@ async def test_connect_happy_path(monkeypatch) -> None:
 
     class _Resp:
         def json(self):
-            return [{"webSocketDebuggerUrl": "ws://x/devtools"}]
+            # Loopback only: the Phase-3 guard refuses non-loopback targets.
+            return [{"webSocketDebuggerUrl": "ws://127.0.0.1:9222/devtools/page/1"}]
 
     monkeypatch.setattr(cdp_mod.httpx, "get", lambda *a, **k: _Resp())
     # cdp_driver binds _find_target at import: patch it in ITS namespace.
@@ -329,7 +333,17 @@ async def test_snapshot_non_string_value_becomes_empty(fast_sleep) -> None:
 
 @pytest.mark.asyncio()
 async def test_snapshot_vision_attaches_screenshot(fast_sleep) -> None:
-    page = CdpPage(_FakeWS([_reply(1, {"result": {"value": "{}"}}), _reply(2, {"data": "Zm9v"})]))
+    # Phase 3 Set-of-Mark: snapshot -> SOM mark -> screenshot -> SOM clear.
+    page = CdpPage(
+        _FakeWS(
+            [
+                _reply(1, {"result": {"value": "{}"}}),
+                _reply(2, {"result": {"value": "3"}}),
+                _reply(3, {"data": "Zm9v"}),
+                _reply(4, {"result": {"value": "cleared"}}),
+            ]
+        )
+    )
     drv = CdpDriver(page, vision=True)
     snap = await drv.snapshot()
     assert snap["shot_b64"] == "Zm9v"
@@ -429,6 +443,9 @@ async def test_act_type(fast_sleep) -> None:
 
 @pytest.mark.asyncio()
 async def test_act_press_unknown_key_becomes_enter(fast_sleep) -> None:
+    # Phase 3: F7 is a valid named key (VK 118) — dispatched as itself,
+    # never clamped to Enter. Unknown combos are refused (covered in
+    # test_agent_interactions).
     drv, ws = _act_driver(
         [
             _reply(1, {}),  # rawKeyDown
@@ -437,8 +454,8 @@ async def test_act_press_unknown_key_becomes_enter(fast_sleep) -> None:
         ]
     )
     result = await drv.act({"action": "press", "text": "F7"})
-    assert result == "pressed Enter (trusted)"
-    assert ws.sent[0]["params"]["windowsVirtualKeyCode"] == 13
+    assert result == "pressed F7 (trusted)"
+    assert ws.sent[0]["params"]["windowsVirtualKeyCode"] == 118
 
 
 @pytest.mark.asyncio()

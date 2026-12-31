@@ -126,9 +126,11 @@ async def test_act_type_quotes_text_safely(fast_sleep) -> None:
 
 @pytest.mark.asyncio()
 async def test_act_press_unknown_key_becomes_enter(fast_sleep) -> None:
-    drv, calls = _driver(seq=["pressed Enter on <input>", "complete"])
-    assert await drv.act({"action": "press", "text": "F9"}) == "pressed Enter on <input>"
-    assert '"Enter"' in calls[0]
+    # Phase 3: F9 is a valid named key — dispatched as itself via the
+    # combo descriptor, never clamped to Enter (unknown combos refused).
+    drv, calls = _driver(seq=["pressed F9 on <input>", "complete"])
+    assert await drv.act({"action": "press", "text": "F9"}) == "pressed F9 on <input>"
+    assert '"key": "F9"' in calls[0]
 
 
 @pytest.mark.asyncio()

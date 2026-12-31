@@ -150,6 +150,7 @@ from browser_core.control_server import (
     QtBrowserBackend,
     _export_env_to_os,
     _QuietHTTPServer,
+    _with_find,
     make_handler,
 )
 
@@ -212,7 +213,7 @@ class _ScriptedPage:
                 cb(f"state-{self._settle_n}")
         else:
             for i in range(64):
-                if js == _CLICK_JS.format(i=i):
+                if js == _with_find(_CLICK_JS, i=i):
                     cb(self._click_results.get(i, "clicked"))
                     return
             cb("ok")
@@ -1273,16 +1274,16 @@ def test_perform_act_indexed_kinds_need_index():
 def test_perform_act_click():
     be, *_, page = _qt_backend()
     assert be._perform_act({"action": "click", "index": 2}) == "clicked"
-    assert page.calls[1] == _HIGHLIGHT_JS.format(i=2)
-    assert page.calls[2] == _CLICK_JS.format(i=2)
+    assert page.calls[1] == _with_find(_HIGHLIGHT_JS, i=2)
+    assert page.calls[2] == _with_find(_CLICK_JS, i=2)
 
 
 def test_perform_act_type_and_select():
     be, *_, page = _qt_backend()
     assert be._perform_act({"action": "type", "index": 1, "text": "hi"}) == "ok"
-    assert _TYPE_JS.format(i=1, text=json.dumps("hi")) in page.calls
+    assert _with_find(_TYPE_JS, i=1, text=json.dumps("hi")) in page.calls
     assert be._perform_act({"action": "select", "index": 1, "text": "b"}) == "ok"
-    assert _SELECT_JS.format(i=1, text=json.dumps("b")) in page.calls
+    assert _with_find(_SELECT_JS, i=1, text=json.dumps("b")) in page.calls
 
 
 def test_perform_act_press_substitutes_key_and_runs():

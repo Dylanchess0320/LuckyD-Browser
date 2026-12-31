@@ -1944,7 +1944,7 @@ def _click_templates():
     global _click_templates_cache
     if _click_templates_cache is None:
         cs = _load_cs()
-        _click_templates_cache = [cs._CLICK_JS.format(i=i) for i in range(64)]
+        _click_templates_cache = [cs._with_find(cs._CLICK_JS, i=i) for i in range(64)]
     return _click_templates_cache
 
 
@@ -3018,7 +3018,7 @@ def test_perform_act_click_no_push_when_url_unchanged():
 def test_perform_act_type_element_not_found_not_recorded():
     cs = _load_cs()
     be, *_rest, page = _qt_backend()
-    type_js = cs._TYPE_JS.format(i=1, text=json.dumps("hi"))
+    type_js = cs._with_find(cs._TYPE_JS, i=1, text=json.dumps("hi"))
     page._exact_results[type_js] = "element not found: [1]"
     result = be._perform_act({"action": "type", "index": 1, "text": "hi"})
     assert result == "element not found: [1]"
@@ -3050,7 +3050,7 @@ def test_perform_act_type_success_recorded():
 def test_perform_act_select_failure_not_recorded(select_result):
     cs = _load_cs()
     be, *_rest, page = _qt_backend()
-    select_js = cs._SELECT_JS.format(i=1, text=json.dumps("zz"))
+    select_js = cs._with_find(cs._SELECT_JS, i=1, text=json.dumps("zz"))
     page._exact_results[select_js] = select_result
     result = be._perform_act({"action": "select", "index": 1, "text": "zz"})
     assert result == select_result
@@ -3060,7 +3060,7 @@ def test_perform_act_select_failure_not_recorded(select_result):
 def test_perform_act_select_success_recorded():
     cs = _load_cs()
     be, *_rest, page = _qt_backend()
-    select_js = cs._SELECT_JS.format(i=1, text=json.dumps("b"))
+    select_js = cs._with_find(cs._SELECT_JS, i=1, text=json.dumps("b"))
     page._exact_results[select_js] = "selected Beta"
     assert be._perform_act({"action": "select", "index": 1, "text": "b"}) == "selected Beta"
     entries = be.undo_stack()
@@ -3076,7 +3076,7 @@ def test_perform_act_select_failure_leaves_undo_useful():
     previous one)."""
     cs = _load_cs()
     be, *_rest, page = _qt_backend()
-    select_js = cs._SELECT_JS.format(i=1, text=json.dumps("zz"))
+    select_js = cs._with_find(cs._SELECT_JS, i=1, text=json.dumps("zz"))
     page._exact_results[select_js] = "no matching option"
     assert be._perform_act({"action": "select", "index": 1, "text": "zz"}) == "no matching option"
     assert be._perform_act({"action": "undo"}) == "nothing to undo"

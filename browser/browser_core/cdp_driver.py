@@ -69,6 +69,7 @@ _VK_NAMED = {
     "ArrowLeft": 37,
     "ArrowRight": 39,
     " ": 32,
+    **{f"F{n}": 111 + n for n in range(1, 13)},
 }
 
 # Center coordinates of an indexed element, in MAIN-frame viewport space

@@ -76,7 +76,9 @@ def test_action_templates_use_find_helper():
 
 def test_with_find_prepends_finder_and_formats():
     script = _with_find(_CLICK_JS, i=3)
-    assert script.startswith("const __ldFind")
+    # Guarded window assignment (not top-level const): action scripts are
+    # re-evaluated in the same page realm and a const redeclaration throws.
+    assert script.startswith("window.__ldFind=window.__ldFind||")
     assert "__ldFind(3)" in script
 
 
@@ -127,7 +129,7 @@ async def test_jsdriver_click_script_includes_finder():
     assert "clicked" in result
     joined = "\n".join(bridge.scripts)
     assert "__ldFind" in joined
-    assert "const __ldFind" in joined
+    assert "window.__ldFind=window.__ldFind||" in joined
 
 
 async def test_jsdriver_snapshot_passthrough_cross_origin():

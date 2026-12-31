@@ -182,8 +182,12 @@ _SNAPSHOT_JS = r"""
 # through this one helper so indexes mean the same thing everywhere.
 # Cross-origin frames are unreachable here by construction (the try/catch
 # skips them); the snapshot counts/reports them instead.
+# Installed as a guarded window property, NOT a top-level const: scripts
+# are evaluated repeatedly in the same page realm, and a const would
+# throw "already declared" on the second action (proven by the real-page
+# prompt-injection test, 2026-12-31).
 _FIND_JS = (
-    "const __ldFind=(i)=>{"
+    "window.__ldFind=window.__ldFind||function(i){"
     "const pick=r=>{try{return r.querySelector('[data-ld-agent=\"'+i+'\"]');}catch(_){return null;}};"
     "const walk=r=>{try{for(const h of r.querySelectorAll('*')){"
     "if(h.shadowRoot){const hit=pick(h.shadowRoot)||walk(h.shadowRoot);if(hit)return hit;}"
