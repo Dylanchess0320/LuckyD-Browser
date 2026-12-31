@@ -201,8 +201,13 @@ pre-restart and verified + committed this session.)
   Harness tests: 15 passed. Two harness bugs found+fixed by the live
   run itself: snapshot load race (now polls URL) and the
   `{"snapshot": {...}}` envelope unwrap.
-- **Gates after Phase 2:** see commit-time verification below; full
-  suite + ruff + mypy + bandit re-run at this milestone.
+- **Gates after Phase 2 (all executed):** `ruff format --check .` pass
+  (581 files); `ruff check .` pass; `mypy …` pass, 0 errors, 236 files;
+  `bandit … --severity medium` rc=0; full suite
+  `pytest -m "not llm and not slow"` **5,311 passed, 12 skipped**
+  (xdist `-n 4`, 75 s, rc=0). Pre-existing standalone-file failures in
+  `tests/test_jules_mesh.py` (sys.path import quirk) verified present
+  at `4be2dcf` — not a Phase 2 regression; suite-wide runs are green.
 
 ## External blockers (owner-only; never faked)
 
