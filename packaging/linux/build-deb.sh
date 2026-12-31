@@ -12,7 +12,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT_DIR="${1:-$REPO_ROOT/dist/linux}"
-VERSION="${2:-11.3.4}"
+VERSION="${2:-11.3.5}"
 cd "$REPO_ROOT"
 
 echo "==> PyInstaller onedir build (luckyd-code.spec)"

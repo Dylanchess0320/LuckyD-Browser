@@ -5,6 +5,48 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [11.3.5] - 2026-12-31
+
+The to-10 overhaul (27 commits since 11.3.4, measured gates in
+`docs/TO_10_BASELINE.md`): 5,377 passed / 12 skipped, ruff + mypy clean
+(238 files), 87% measured coverage.
+
+### Added
+- Sandbox: OS-level isolation via bubblewrap on Linux (pid+net
+  namespaces, read-only system tree, tmpfs home) with honest
+  `OS-isolated` vs `restricted-fallback` tiers reported by `doctor`;
+  adversarial escape tests. macOS Seatbelt / Windows Job Objects not
+  yet wrapped and labelled as fallback.
+- Updater: detached Ed25519 signature verification, fail-closed
+  (tampered/undecodable/no-pinned-key/non-HTTPS all refuse). No
+  release public key pinned yet, so releases honestly report
+  "unsigned" until the owner generates the keypair.
+- Passwords: cross-platform OS-keyring credential encryption
+  (AES-256-GCM under a keyring-held data key on Linux/macOS; DPAPI
+  unchanged on Windows).
+- Doctor: hardware-aware local-model recommendation (CPU/RAM/GPU
+  probe) and an honest Ollama server probe instead of trusting
+  provider config.
+- Evals: opt-in live-LLM coding eval (first measured run 6/6 PASS,
+  $0) and live-browser eval against fixture pages, approval-honest,
+  with JSON/Markdown scorecards kept separate from scripted results.
+- Browser agent: snapshot pierces shadow DOM and same-origin iframes;
+  dblclick/hover/drag/key-combos/contenteditable typing/file upload
+  across drivers with approval gating; step timeline, multi-tab
+  actions, Set-of-Mark grounding, CDP loopback-only scope.
+- Sync: zero-knowledge encrypted sync bundle (scrypt + AES-GCM) for
+  user-owned local/HTTPS storage.
+- VS Code extension 2.3.0: diff rendering, test runner, and real
+  checkpoint-revert commands.
+- Docs/packaging: engine ADR (stay on Qt WebEngine for 11.x),
+  architecture doc, Linux packaging recipes, README truth fixes.
+
+### Changed
+- File tools: atomic writes (temp + fsync + replace), unified diffs
+  in Write/Edit results, near-miss hints for not-found edits.
+- Decomposition: doctor CLI, control route catalog, and web auth
+  extracted from monoliths, behavior-preserving.
+
 ## [11.3.4] - 2026-12-26
 
 ### Fixed

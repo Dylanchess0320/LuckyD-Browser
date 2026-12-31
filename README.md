@@ -23,7 +23,7 @@
 
 Most AI browsers rent you a chatbot. LuckyD runs the AI where you do — on your machine with Ollama, on free gateways when they're available, or on your own keys. No account required to start. No telemetry. MIT licensed.
 
-**By the numbers (v11.3.4 base; dev branch measured 2026-12-31):** **125 tools** · **18 provider entries** · **5,377 tests passing** · **87% measured coverage** (core+browser+tools+llm+memory+project+features; CI gate 60%) · **11 permission scopes** · **15 mesh backends**
+**By the numbers (v11.3.5, measured 2026-12-31):** **125 tools** · **18 provider entries** · **5,377 tests passing** · **87% measured coverage** (core+browser+tools+llm+memory+project+features; CI gate 60%) · **11 permission scopes** · **15 mesh backends**
 
 - 🆓 **Free AI, no catch** — no account, no API key, no subscription. The first-run setup installs Ollama and a local model, so the assistant works without an account or key.
 - 🌐 **A real browser** — Chromium engine, tabs, bookmarks, workspaces, built-in ad blocking, private mode.
@@ -166,7 +166,7 @@ Element indices in `/snapshot` and `/act` are the same ones the sidebar agent us
 - Installs to `%LOCALAPPDATA%\Programs\LuckyDBrowser`
 - Start Menu shortcut, optional desktop icon, **Settings > Apps** uninstall entry
 - Portable ZIP available on the releases page
-- Silent install: `LuckyDBrowserSetup-11.3.4.exe /VERYSILENT /NORESTART`
+- Silent install: `LuckyDBrowserSetup-11.3.5.exe /VERYSILENT /NORESTART`
 - Data folder: `%LOCALAPPDATA%\LuckyDBrowser` (settings, history/bookmarks DB, userscripts)
 
 ### Linux (Linux Mint / Ubuntu / Debian)
@@ -194,7 +194,11 @@ curl -fsSL https://raw.githubusercontent.com/Dylanchess0320/LuckyD-Browser/main/
 
 ---
 
-## 🆕 What's new in 11.3.4
+## 🆕 What's new in 11.3.5
+
+**The to-10 overhaul: OS-level sandbox isolation (bubblewrap on Linux, honest fallback tiers elsewhere), detached Ed25519 signed-update verification (fail-closed; no release key pinned yet, so releases still report unsigned), cross-platform OS-keyring password encryption, hardware-aware local-model recommendations in `doctor`, atomic file edits with unified diffs, opt-in live-LLM coding + live-browser eval suites with measured scorecards, a much stronger browser agent (shadow DOM + same-origin iframe piercing, dblclick/hover/drag/key-combos/file upload, multi-tab actions, step timeline, Set-of-Mark grounding), zero-knowledge encrypted sync bundles, and a VS Code extension upgrade (diff rendering, test runner, checkpoint revert). 5,377 tests passing, 87% measured coverage.**
+
+## What's new in 11.3.4
 
 **One-shot runs fail loudly (exit 1 on provider/API/empty-reply failures, `-p` flag no longer sent to the model), command blocklist hardened against split/abbreviated flag spellings, Dependabot alerts cleared. 5,209 tests passing.**
 
@@ -315,7 +319,7 @@ The installer script (`browser\installer\LuckyDBrowser.iss`) and the AI bootstra
 
 ---
 
-## ⚠ Current limitations (v11.3.4)
+## ⚠ Current limitations (v11.3.5)
 
 - **Packaged installer is Windows 10/11 x64 only.** On Linux Mint / Ubuntu / Debian use `install-linux.sh` (source install, POSIX terminal backend); the coding-agent CLI is cross-platform Python.
 - **No Chrome Web Store extensions.** Built-in userscripts are supported under Tools → Extensions.

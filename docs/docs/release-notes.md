@@ -1,5 +1,12 @@
 # LuckyD Browser - Release Notes
 
+## [11.3.5] - the to-10 overhaul: sandbox, signed updates, browser agent - 2026-12-31
+
+**[`LuckyDBrowserSetup-11.3.5.exe`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.3.5/LuckyDBrowserSetup-11.3.5.exe)** - Windows 10/11 x64, per-user install, no admin needed.
+**[`LuckyDBrowser-Portable-11.3.5.zip`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.3.5/LuckyDBrowser-Portable-11.3.5.zip)** - unzip and run, for locked-down PCs.
+
+OS-level sandbox isolation, detached Ed25519 update-signature verification (fail-closed), cross-platform keyring passwords, hardware-aware local-model recommendations, atomic edits with diffs, opt-in live evals, shadow-DOM/iframe-piercing browser agent with multi-tab actions and step timeline, encrypted sync bundles, VS Code extension upgrade. 5,377 tests passing, 87% measured coverage. Honest limits: Windows-first packaged installer, unsigned installer, no H.264/AAC or Chrome Web Store extensions.
+
 ## [11.3.4] - one-shot failures, blocklist hardening - 2026-12-23
 
 **[`LuckyDBrowserSetup-11.3.4.exe`](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.3.4/LuckyDBrowserSetup-11.3.4.exe)** - Windows 10/11 x64, per-user install, no admin needed.

@@ -48,14 +48,14 @@
 
 ## Install the browser
 
-1. Download [**LuckyDBrowserSetup-11.3.4.exe**](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.3.4/LuckyDBrowserSetup-11.3.4.exe)
+1. Download [**LuckyDBrowserSetup-11.3.5.exe**](https://github.com/Dylanchess0320/LuckyD-Browser/releases/download/v11.3.5/LuckyDBrowserSetup-11.3.5.exe)
 2. Run it — installs to `%LOCALAPPDATA%\Programs\LuckyDBrowser`
 3. Optional: run `ollama_setup.ps1` from the install folder for free offline AI (Ollama + `llama3.2:3b`, ~2 GB one-time download)
 
 Silent install for scripts and fleets:
 
 ```powershell
-LuckyDBrowserSetup-11.3.4.exe /VERYSILENT /NORESTART
+LuckyDBrowserSetup-11.3.5.exe /VERYSILENT /NORESTART
 ```
 
 ## First launch in 60 seconds
@@ -87,11 +87,11 @@ browser\run_browser.bat
 
 # Shareable installer (needs Inno Setup 6)
 powershell -NoProfile -ExecutionPolicy Bypass -File browser\installer\build_installer.ps1
-# → browser\installer\output\LuckyDBrowserSetup-11.3.4.exe
+# → browser\installer\output\LuckyDBrowserSetup-11.3.5.exe
 ```
 
 ## Upgrading
 
-**Help → Check for Updates** checks GitHub releases and, on the frozen Windows build, downloads and runs the installer silently before relaunching; your profile, settings, and workspaces carry over. You can also turn the startup check on/off in **Settings → Updates**, or install a new `LuckyDBrowserSetup-11.3.4.exe` right over your existing install.
+**Help → Check for Updates** checks GitHub releases and, on the frozen Windows build, downloads and runs the installer silently before relaunching; your profile, settings, and workspaces carry over. You can also turn the startup check on/off in **Settings → Updates**, or install a new `LuckyDBrowserSetup-11.3.5.exe` right over your existing install.
 
 Next: [Features →](features.md)
