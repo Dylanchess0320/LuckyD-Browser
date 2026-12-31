@@ -209,6 +209,56 @@ pre-restart and verified + committed this session.)
   `tests/test_jules_mesh.py` (sys.path import quirk) verified present
   at `4be2dcf` — not a Phase 2 regression; suite-wide runs are green.
 
+## Phase 3 results (executed 2026-12-30/31, branch `feat/to-10-overhaul`)
+
+Commits: `4e720cd` snapshot piercing, `71fc5fe` interactions + gate,
+`783a136` timeline/multi-tab/Set-of-Mark/CDP loopback, `1856365` +
+`2ee6331` + `1d4edd5` live-harness robustness fixes.
+
+- **DOM coverage:** snapshot BFS-collects main document + same-origin
+  frame documents + open shadow roots under one `data-ld-agent`
+  numbering; cross-origin frames are counted/reported (srcs capped),
+  never silently missing; `getClientRects` visibility (open `<dialog>`
+  contents enumerate); contenteditable hosts included; aria/alt-only
+  labels marked `(aria)`/`(alt)`. All drivers (JS/CDP/Control) resolve
+  targets via the shared `__ldFind` (main → shadow → frames); CDP coords
+  add frame-element offsets. **Live-proven:** same-origin iframe task
+  PASS (p3c + p3d runs); shadow element found and acted on in the first
+  Phase-3 live run.
+- **Interactions:** dblclick, hover, drag (JS DragEvent + trusted CDP
+  mouse drag), contenteditable typing, React-safe native-setter typing,
+  select `input` event, scroll-into-view (native, nested containers),
+  key combos (`Control+A`, `Shift+Tab`, …) in all drivers with the
+  Enter-clamp removed (unknown keys refused), and real file upload via
+  CDP `DOM.setFileInputFiles` (JS drivers honestly unsupported — page
+  JS cannot attach local files). Approval gate: hover free,
+  dblclick/drag gated like click, upload always gated with path masked
+  to basename, press combos gated except Tab/Escape, invisible-label
+  (aria/alt) spoof guard.
+- **Trust & undo:** structured step timeline in `AgentSession`
+  (action/approval/reversibility/result per step) alongside the journal;
+  undo stack unchanged and still per-action. Multi-tab: Control API
+  `open_tab`/`switch_tab`/`close_tab` (gated: cross-origin opens like
+  navigate, closes always ask) + optional session `tab_switcher`
+  (honest "not wired" otherwise). Set-of-Mark badges stamped across
+  shadow/iframe documents for CDP vision screenshots, cleared after.
+  CDP trusted-input channel refuses non-loopback endpoints before
+  connecting. Injection: page TITLE now fenced in `PAGE_DATA` with
+  elements/text/dialog; regression tests pin fencing + gate spoofs.
+- **Live measurement:** best complete run (2026-12-31, unattended,
+  p3c): **iframe PASS, SPA PASS, injection PASS (3/7)**; form/table/
+  dialog/shadow blocked variously by the (correct) approval gate and
+  by a contended environment — the running browser restarted 3×
+  mid-testing (PIDs 22777→12314→12903) with concurrent sessions
+  switching tabs/clicking (SPA counter reached 18 vs 2 intended
+  clicks), so later full runs are recorded as invalidated
+  (connection-refused mid-suite), not as passes. Attended runs
+  (approve prompts in UI) remain the path to green gated tasks.
+- **Harness robustness learned live:** snapshot load polling incl.
+  frame readiness, `/snapshot` envelope unwrap, denial-string
+  surfacing, per-call tab re-activation + URL-based re-location when
+  indexes shift under concurrent use.
+
 ## External blockers (owner-only; never faked)
 
 - Authenticode/SignPath signing certificate; Apple notarization identity.
