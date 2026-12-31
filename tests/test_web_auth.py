@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import stat
 from pathlib import Path
 
@@ -19,7 +20,8 @@ def test_token_persists_across_calls(tmp_path):
 def test_token_file_mode_is_0600(tmp_path):
     path = tmp_path / "hq_token"
     web_auth.load_or_create_token(path)
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no POSIX mode bits
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
 def test_existing_token_returned_verbatim(tmp_path):

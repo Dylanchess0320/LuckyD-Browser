@@ -53,7 +53,8 @@ async def test_write_overwrite_preserves_mode_and_carries_diff(write_tool, tmp_p
     result = await write_tool.execute(file_path=str(target), content="version: 2\n")
     assert not result.error
     assert target.read_text(encoding="utf-8") == "version: 2\n"
-    assert stat.S_IMODE(target.stat().st_mode) == 0o640
+    if os.name != "nt":  # Windows has no POSIX mode bits
+        assert stat.S_IMODE(target.stat().st_mode) == 0o640
     assert _leftovers(tmp_path) == []
     assert "-version: 1" in result.text and "+version: 2" in result.text
     assert result.metadata.get("diff", "").endswith("version: 2\n") or (
@@ -73,7 +74,8 @@ async def test_edit_atomic_mode_preserved_and_diff(edit_tool, tmp_path):
     )
     assert not result.error
     assert target.read_text(encoding="utf-8") == 'GREETING = "hello"\nprint(GREETING)\n'
-    assert stat.S_IMODE(target.stat().st_mode) == 0o644
+    if os.name != "nt":  # Windows has no POSIX mode bits
+        assert stat.S_IMODE(target.stat().st_mode) == 0o644
     assert _leftovers(tmp_path) == []
     assert result.metadata.get("replacements") == 1
     assert '-GREETING = "hi"' in result.text

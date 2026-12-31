@@ -180,8 +180,11 @@ def _detect_ram_gb() -> float:
     except Exception:
         pass
     try:
-        pages = os.sysconf("SC_PHYS_PAGES")  # POSIX
-        page_size = os.sysconf("SC_PAGE_SIZE")
+        sysconf = getattr(os, "sysconf", None)  # POSIX only
+        if sysconf is None:
+            raise AttributeError("os.sysconf unavailable")
+        pages = sysconf("SC_PHYS_PAGES")
+        page_size = sysconf("SC_PAGE_SIZE")
         return float(pages * page_size) / 1024**3
     except (AttributeError, OSError, ValueError):
         return 0.0

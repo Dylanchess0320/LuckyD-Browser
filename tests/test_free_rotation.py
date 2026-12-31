@@ -474,6 +474,9 @@ def _bridge_state(monkeypatch, env, local, cline_token: str | None = None):
     else:
         monkeypatch.setattr(cline_session, "has_session", lambda: False)
     monkeypatch.setattr(ai_bridge, "_route_task", None)
+    # No background detection refresh in tests: its daemon thread races
+    # later tests by rewriting whichever cache path the env then points at.
+    monkeypatch.setattr(ai_bridge, "_ensure_fresh_detection", None)
     return AIBridge()
 
 

@@ -233,7 +233,13 @@ def _bwrap_argv(argv: list[str], *, tmpdir: str, python_executable: str) -> list
     try:
         import pwd
 
-        pw_dir = pwd.getpwuid(os.getuid()).pw_dir
+        getuid = getattr(os, "getuid", None)  # POSIX only
+        if getuid is None:
+            raise AttributeError("os.getuid unavailable")
+        getpwuid = getattr(pwd, "getpwuid", None)  # POSIX only
+        if getpwuid is None:
+            raise AttributeError("pwd.getpwuid unavailable")
+        pw_dir = getpwuid(getuid()).pw_dir
         if pw_dir and pw_dir not in homes:
             homes.append(pw_dir)
     except Exception:
@@ -437,7 +443,7 @@ class CodeExecutionSandbox:
             cmd = [self.python, "-I", str(script_path)]  # -I: isolated mode
             kwargs: dict[str, Any] = {
                 "cwd": tmpdir,
-                "env": self._build_env(env),
+                "env": self._build_env(env, home=tmpdir),
                 "text": True,
                 "encoding": "utf-8",
                 "errors": "replace",
@@ -724,7 +730,7 @@ class CodeExecutionSandbox:
             cmd = [self.python, "-I", "-m", "cProfile", "-o", str(prof_path), str(script_path)]
             kwargs: dict[str, Any] = {
                 "cwd": tmpdir,
-                "env": self._build_env(None),
+                "env": self._build_env(None, home=tmpdir),
                 "text": True,
                 "encoding": "utf-8",
                 "errors": "replace",
@@ -815,8 +821,14 @@ class CodeExecutionSandbox:
             "        sys.exit(1)\n"
         )
 
-    def _build_env(self, extra: dict[str, str] | None) -> dict[str, str]:
-        """Child environment: inherit PATH/SystemRoot, drop secrets-ish vars."""
+    def _build_env(self, extra: dict[str, str] | None, home: str | None = None) -> dict[str, str]:
+        """Child environment: inherit PATH/SystemRoot, drop secrets-ish vars.
+
+        HOME/USERPROFILE point at the sandbox tmpdir so ``~/`` writes are
+        confined there on every platform (Windows expanduser needs
+        USERPROFILE; without it the child crashes or escapes to the real
+        profile).
+        """
         keep = {
             "PATH",
             "SYSTEMROOT",
@@ -830,6 +842,9 @@ class CodeExecutionSandbox:
         }
         env = {k: v for k, v in os.environ.items() if k.upper() in keep}
         env["PYTHONIOENCODING"] = "utf-8"
+        if home:
+            env["HOME"] = home
+            env["USERPROFILE"] = home
         if extra:
             env.update(extra)
         return env
