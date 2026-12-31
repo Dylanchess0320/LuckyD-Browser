@@ -25,7 +25,6 @@ import contextlib
 import hmac
 import json
 import os
-import secrets
 import tempfile
 import threading
 import time
@@ -112,34 +111,15 @@ _HARNESS_PID = os.getpid()
 # sent Access-Control-Allow-Origin: * on every response, so any webpage open
 # in any browser on the machine could drive it. A random per-install token is
 # generated once and persisted under .luckyd-code/ (already gitignored).
-_TOKEN_PATH = PROJECT_DIR / ".luckyd-code" / "hq_token"
+from web_auth import HQ_COOKIE, load_or_create_token
+from web_auth import token_path as _web_token_path
 
-# Name of the HttpOnly session cookie the browser sets on its own profile so
-# the in-browser HQ tab authenticates without a JS-visible token (4.0).
-HQ_COOKIE = "luckyd_hq"
+_TOKEN_PATH = _web_token_path(PROJECT_DIR)
 
 
 def _load_or_create_token() -> str:
-    try:
-        if _TOKEN_PATH.exists():
-            tok = _TOKEN_PATH.read_text(encoding="utf-8").strip()
-            if tok:
-                return tok
-        _TOKEN_PATH.parent.mkdir(parents=True, exist_ok=True)
-        tok = secrets.token_urlsafe(32)
-        fd = os.open(str(_TOKEN_PATH), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                fh.write(tok)
-        except Exception:
-            raise
-        with contextlib.suppress(OSError):
-            os.chmod(_TOKEN_PATH, 0o600)
-        return tok
-    except OSError:
-        # Can't persist (read-only fs, etc.) — fall back to a per-run token.
-        # Sessions won't survive a restart, but the server is never unauthenticated.
-        return secrets.token_urlsafe(32)
+    # Extracted to web_auth.py (Phase 4); wrapper keeps existing callers/tests.
+    return load_or_create_token(_TOKEN_PATH)
 
 
 _TOKEN = _load_or_create_token()
