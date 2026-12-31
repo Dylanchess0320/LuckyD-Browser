@@ -23,7 +23,7 @@
 
 Most AI browsers rent you a chatbot. LuckyD runs the AI where you do — on your machine with Ollama, on free gateways when they're available, or on your own keys. No account required to start. No telemetry. MIT licensed.
 
-**By the numbers (v11.3.4):** **125 tools** · **18 provider entries** · **5,200+ tests** · **~90% measured coverage** · **11 permission scopes** · **15 mesh backends**
+**By the numbers (v11.3.4 base; dev branch measured 2026-12-31):** **125 tools** · **18 provider entries** · **5,368 tests passing** · **87% measured coverage** (core+browser+tools+llm+memory+project+features; CI gate 60%) · **11 permission scopes** · **15 mesh backends**
 
 - 🆓 **Free AI, no catch** — no account, no API key, no subscription. The first-run setup installs Ollama and a local model, so the assistant works without an account or key.
 - 🌐 **A real browser** — Chromium engine, tabs, bookmarks, workspaces, built-in ad blocking, private mode.
@@ -208,7 +208,7 @@ curl -fsSL https://raw.githubusercontent.com/Dylanchess0320/LuckyD-Browser/main/
 
 ## What's new in 11.3.0
 
-**64 gated improvement cycles: trust approvals, sandbox, downloads, adblock and reliability fixes; 5,056 tests**
+**Trust approvals, sandbox, downloads, adblock and reliability fixes.**
 
 # LuckyD 11.2.4
 
@@ -309,7 +309,7 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-**5,200+ tests · ~90% measured coverage · mypy clean on all 235 source files (zero grandfathering) · ruff check + format clean.**
+**5,368 tests passing (measured 2026-12-31) · 87% measured coverage (CI gate 60%) · mypy clean on all 236 source files (zero grandfathering) · ruff check + format clean.**
 
 The installer script (`browser\installer\LuckyDBrowser.iss`) and the AI bootstrap (`browser\installer\ollama_setup.ps1`) are plain text — tweak away.
 
@@ -321,7 +321,7 @@ The installer script (`browser\installer\LuckyDBrowser.iss`) and the AI bootstra
 - **No Chrome Web Store extensions.** Built-in userscripts are supported under Tools → Extensions.
 - **No H.264/AAC decoders** in the bundled Qt WebEngine build — some video and game-audio sites won't play.
 - **Installer signing is wired but needs a certificate**: `browser/installer/sign_binaries.ps1` signs and then verifies every binary (CI maps the `LUCKYD_CERT_PFX_B64` / `LUCKYD_CERT_PASSWORD` secrets onto it), but until a code-signing certificate is configured builds stay unsigned and Windows SmartScreen may warn.
-- **Updates**: **Help → Check for Updates** (and the opt-out startup check in **Settings → Updates**) queries GitHub releases with an API rate-limit-free Atom fallback. Frozen Windows builds download the installer, verify size and GitHub's SHA-256 asset digest when published, run it silently and relaunch; source/Linux/macOS builds open the release page.
+- **Updates**: **Help → Check for Updates** (and the opt-out startup check in **Settings → Updates**) queries GitHub releases with an API rate-limit-free Atom fallback. Frozen Windows builds download the installer, verify size and GitHub's SHA-256 asset digest when published, run it silently and relaunch; source/Linux/macOS builds open the release page. The updater also verifies detached Ed25519 signatures (`<installer>.sig`) against a pinned release key when present and refuses tampered downloads — no release key is pinned yet, so current builds honestly report "unsigned" (see `docs/PACKAGING.md`).
 - **Chromium 140** is pinned via PySide6 6.11.3 for rendering stability; security patches follow Qt's release cadence.
 
 ---
