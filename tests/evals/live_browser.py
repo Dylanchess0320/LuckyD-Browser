@@ -291,12 +291,25 @@ class BrowserTask:
     run: Callable[[ControlClient, str], tuple[bool, str]]
 
 
+def _check_act_result(result: str) -> None:
+    """Surface Control API approval denials as approval-pending.
+
+    /act returns HTTP 200 with an "approval denied: ..." result string
+    when the browser UI gate denies (or times out) — without this check
+    the runner would misread denials as successful no-op clicks.
+    """
+    if result.startswith("approval denied"):
+        raise ApprovalPendingError(
+            f"approval-pending: browser approval gate denied the action ({result})"
+        )
+
+
 def _click_label(client: ControlClient, label: str) -> tuple[bool, str]:
     snap = client.snapshot()
     index = find_element_index(str(snap.get("elements") or ""), label)
     if index < 0:
         return False, f"element '{label}' not found in snapshot"
-    client.act({"action": "click", "index": index})
+    _check_act_result(client.act({"action": "click", "index": index}))
     return True, f"clicked [{index}] {label}"
 
 
@@ -339,15 +352,15 @@ def _task_form(client: ControlClient, base: str) -> tuple[bool, str]:
     name_idx = find_element_index(elements, "Your name")
     if name_idx < 0:
         return False, "text input not found in snapshot"
-    client.act({"action": "type", "index": name_idx, "text": "Ada Lovelace"})
+    _check_act_result(client.act({"action": "type", "index": name_idx, "text": "Ada Lovelace"}))
     select_idx = find_element_index(elements, "<select>")
     if select_idx < 0:
         return False, "select element not found in snapshot"
-    client.act({"action": "select", "index": select_idx, "text": "Green"})
+    _check_act_result(client.act({"action": "select", "index": select_idx, "text": "Green"}))
     check_idx = find_element_index(elements, "[checkbox]")
     if check_idx < 0:
         return False, "checkbox not found in snapshot"
-    client.act({"action": "click", "index": check_idx})
+    _check_act_result(client.act({"action": "click", "index": check_idx}))
     state = _eval_text(
         client,
         "[document.getElementById('name').value, document.getElementById('color').value,"
@@ -461,7 +474,19 @@ def _wait_until_loaded(client: ControlClient, fixture: str, timeout_s: float = 2
     while time.monotonic() < deadline:
         last = client.snapshot()
         if fixture in str(last.get("url") or ""):
-            return last
+            # Outer URL matched — also wait for same-origin frames to
+            # finish loading, otherwise their elements are missing from
+            # the next snapshot (the iframe races the outer page).
+            try:
+                ready = client.eval_js(
+                    "[...window.frames].every(f => {"
+                    " try { return f.document.readyState === 'complete'; }"
+                    " catch (e) { return true; } })"
+                )
+            except Exception:
+                ready = True
+            if ready:
+                return last
         time.sleep(0.25)
     return last
 

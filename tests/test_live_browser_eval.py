@@ -180,6 +180,8 @@ class FakeTransport:
             return 200, {"ok": True, "result": "ok"}
         if path == "/eval":
             js = body.get("js", "")
+            if "window.frames" in js and "readyState" in js:
+                return 200, {"ok": True, "result": True}  # frames-ready poll
             if "getElementById('count')" in js:
                 return 200, {"ok": True, "result": f"Count: {self.count}"}
             if "getElementById('result')" in js:
@@ -224,10 +226,14 @@ def test_wait_until_loaded_polls_past_blank():
     def transport(method, url, body, headers):
         from urllib.parse import urlparse
 
-        if urlparse(url).path == "/snapshot":
+        path = urlparse(url).path
+        if path == "/snapshot":
             calls["snapshots"] += 1
             page_url = "http://127.0.0.1:9/spa.html" if calls["snapshots"] >= 3 else "about:blank"
-            return 200, {"ok": True, "url": page_url, "elements": "", "text": ""}
+            # Real /snapshot envelope (client unwraps it).
+            return 200, {"ok": True, "snapshot": {"url": page_url, "elements": "", "text": ""}}
+        if path == "/eval":
+            return 200, {"ok": True, "result": True}  # frames-ready poll
         return 200, {"ok": True}
 
     client = _client(transport)
@@ -287,6 +293,28 @@ def test_act_timeout_reported_as_approval_pending():
     assert "approval-pending" in (result.error or "")
     assert "never" in (result.error or "")
     assert transport.tabs_closed == [7]  # cleanup even on gated actions
+
+
+def test_approval_denial_string_surfaced_not_ignored():
+    """Control /act returns 200 + 'approval denied: ...' on gate denial;
+    the runner must label that approval-pending, not proceed as if the
+    click happened."""
+
+    class DenyTransport(FakeTransport):
+        def __call__(self, method, url, body, headers):
+            from urllib.parse import urlparse
+
+            if urlparse(url).path == "/act":
+                return 200, {"ok": True, "result": "approval denied: Click [0] on http://x/"}
+            return super().__call__(method, url, body, headers)
+
+    transport = DenyTransport(shadow_visible=True)
+    client = _client(transport)
+    task = next(t for t in live.TASKS if t.id == "spa_counter")
+    result = live.run_one_task(task, client, "http://127.0.0.1:9")
+    assert result.success is False
+    assert "approval-pending" in (result.error or "")
+    assert transport.tabs_closed == [7]
 
 
 # ── scorecards ───────────────────────────────────────────────────────────
